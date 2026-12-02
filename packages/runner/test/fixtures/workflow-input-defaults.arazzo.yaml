@@ -134,6 +134,14 @@ workflows:
         properties:
           timeout:
             default: 5
+      else:
+        properties:
+          timeout:
+            default: 9
+      not:
+        properties:
+          never:
+            default: nope
     steps:
       - stepId: only
         operationId: getInventory
@@ -141,6 +149,56 @@ workflows:
       mode: $inputs.mode
       retries: $inputs.retries
       timeout: $inputs.timeout
+      never: $inputs.never
+
+  # the same schema is an allOf member in two places, through a schema that
+  # wraps it: its later place is the one that counts.
+  - workflowId: repeatedAllOfMember
+    inputs:
+      allOf:
+        - $ref: "#/components/inputs/wrapsPaging"
+        - type: object
+          properties:
+            limit:
+              default: 20
+        - $ref: "#/components/inputs/wrapsPaging"
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      limit: $inputs.limit
+
+  # a default on the inputs schema itself is not applied.
+  - workflowId: rootDefault
+    inputs:
+      type: object
+      default:
+        limit: 7
+      properties:
+        limit:
+          type: integer
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      limit: $inputs.limit
+
+  # passes its own optional input on to echoInputs: when it has none, the
+  # mapped parameter resolves to nothing and the callee's default stays.
+  - workflowId: passesStatusOn
+    inputs:
+      type: object
+      properties:
+        status:
+          type: string
+    steps:
+      - stepId: call
+        workflowId: echoInputs
+        parameters:
+          - name: status
+            value: $inputs.status
+    outputs:
+      childStatus: $workflows.echoInputs.outputs.status
 
   # calls echoInputs with one input mapped; the other keeps its default, and
   # the caller reads the inputs the call ran with.
@@ -228,6 +286,9 @@ components:
         limit:
           type: integer
           default: 50
+    wrapsPaging:
+      allOf:
+        - $ref: "#/components/inputs/paging"
     tree:
       type: object
       allOf:

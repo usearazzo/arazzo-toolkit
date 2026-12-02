@@ -163,6 +163,23 @@ describe('WorkflowExecutor input defaults', function () {
       assert.strictEqual(result.outputs.overridden, 'second');
       assert.strictEqual(result.outputs.ownWins, 'own');
     });
+
+    specify('should count the later place of a schema that is a member twice', async function () {
+      const { executor } = makeExecutor();
+
+      const result = await executor.execute('repeatedAllOfMember');
+
+      // the wrapped schema's 50 comes after the 20 between its two places.
+      assert.strictEqual(result.outputs.limit, 50);
+    });
+
+    specify('should not apply a default of the inputs schema itself', async function () {
+      const { executor } = makeExecutor();
+
+      const result = await executor.execute('rootDefault');
+
+      assert.isUndefined(result.outputs.limit);
+    });
   });
 
   context('given a schema that refers to itself', function () {
@@ -188,6 +205,15 @@ describe('WorkflowExecutor input defaults', function () {
       });
 
       assert.deepEqual(result.outputs.paging, { limit: 5, offset: 0 });
+    });
+
+    specify('should not change an object it was given', async function () {
+      const { executor } = makeExecutor();
+      const paging = { limit: 5 };
+
+      await executor.execute('nestedInputs', { inputs: { paging } });
+
+      assert.deepEqual(paging, { limit: 5 });
     });
 
     specify('should not create an object that was not given', async function () {
@@ -219,6 +245,16 @@ describe('WorkflowExecutor input defaults', function () {
       assert.isUndefined(result.outputs.timeout);
     });
 
+    specify('should not apply a default from else or not', async function () {
+      const { executor } = makeExecutor();
+
+      // `mode` is not "fast", so `else` is the branch that holds.
+      const result = await executor.execute('conditionalInputs', { inputs: { mode: 'slow' } });
+
+      assert.isUndefined(result.outputs.timeout);
+      assert.isUndefined(result.outputs.never);
+    });
+
     specify('should leave an input whose only defaults are in oneOf absent', async function () {
       const { executor } = makeExecutor();
 
@@ -235,6 +271,25 @@ describe('WorkflowExecutor input defaults', function () {
       const result = await executor.execute('callsEcho');
 
       assert.strictEqual(result.outputs.childStatus, 'available');
+    });
+
+    specify(
+      'should keep the default when a mapped parameter resolves to nothing',
+      async function () {
+        const { executor } = makeExecutor();
+
+        const result = await executor.execute('passesStatusOn');
+
+        assert.strictEqual(result.outputs.childStatus, 'available');
+      },
+    );
+
+    specify('should pass a mapped parameter that resolves to a value', async function () {
+      const { executor } = makeExecutor();
+
+      const result = await executor.execute('passesStatusOn', { inputs: { status: 'sold' } });
+
+      assert.strictEqual(result.outputs.childStatus, 'sold');
     });
 
     specify('should record the inputs a called workflow ran with', async function () {

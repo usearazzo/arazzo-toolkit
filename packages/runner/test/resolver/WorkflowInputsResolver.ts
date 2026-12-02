@@ -1,4 +1,5 @@
 import { assert } from 'chai';
+import type { ArrayElement } from '@speclynx/apidom-datamodel';
 import { refractJSONSchema } from '@speclynx/apidom-ns-arazzo-1';
 
 import { WorkflowInputsResolver } from '../../src/index.ts';
@@ -71,6 +72,14 @@ describe('WorkflowInputsResolver', function () {
 
       assert.isTrue(Object.hasOwn(result, '__proto__'));
       assert.strictEqual(Object.getPrototypeOf(result), Object.prototype);
+    });
+
+    specify('should end on a schema that is its own allOf member', function () {
+      // what a normalizer that keeps circular references leaves behind.
+      const schema = refractJSONSchema({ allOf: [], properties: { a: { default: 1 } } });
+      (schema.get('allOf') as ArrayElement).push(schema);
+
+      assert.deepEqual(resolver.resolve(schema, {}), { a: 1 });
     });
 
     specify('should ignore an allOf or properties that is not well formed', function () {

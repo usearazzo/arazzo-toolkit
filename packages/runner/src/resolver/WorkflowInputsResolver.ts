@@ -9,7 +9,9 @@ import { isArrayElement, isObjectElement, type ObjectElement } from '@speclynx/a
  * application, so the rule is the runner's own:
  *
  * - an input is not given when its name is absent or its value is `undefined`;
- *   an explicit `null` is given;
+ *   an explicit `null` is given. That holds for an input a step or an action
+ *   maps too: a parameter whose expression resolves to nothing, such as an
+ *   optional input passed on, leaves the default in place;
  * - its default is the `default` of the schema its name has under
  *   `properties`, looked up through `allOf`, whose members always apply. The
  *   schema's own `default` wins over its members', a later member over an
@@ -19,7 +21,9 @@ import { isArrayElement, isObjectElement, type ObjectElement } from '@speclynx/a
  *   them;
  * - a `default` under `oneOf`, `anyOf`, `if`, `then`, `else` or `not` is not
  *   applied: which branch holds depends on the value, so picking one would be
- *   a guess.
+ *   a guess;
+ * - a `default` of the `inputs` schema itself is not applied: a run always has
+ *   an inputs object, if an empty one.
  *
  * The schema is read as the workflow normalizer leaves it, dereferenced, so a
  * `default` behind a reference is found. A reference back into a schema it is
@@ -43,18 +47,20 @@ class WorkflowInputsResolver {
    * of its `allOf`, flattened and in order, then `schema` itself. So the last
    * one that carries a keyword is the one that wins.
    *
-   * `seen` stops at a schema already on the way: a normalizer configured to
-   * keep circular references leaves a schema that refers to itself as a cycle
-   * of elements.
+   * `path` holds the schemas being walked, and stops at one that is its own
+   * member: a normalizer configured to keep circular references leaves a
+   * schema that refers to itself as a cycle of elements. Only the path, not
+   * every schema met: one that is a member in two places applies in both, and
+   * its later place is the one that counts.
    */
-  #applicable(schema: unknown, seen: Set<ObjectElement> = new Set()): ObjectElement[] {
-    if (!isObjectElement(schema) || seen.has(schema)) return [];
-    seen.add(schema);
-
+  #applicable(schema: unknown, path: Set<ObjectElement> = new Set()): ObjectElement[] {
+    if (!isObjectElement(schema) || path.has(schema)) return [];
+    path.add(schema);
     const allOf = schema.get('allOf');
     const members = isArrayElement(allOf)
-      ? [...allOf].flatMap((member) => this.#applicable(member, seen))
+      ? [...allOf].flatMap((member) => this.#applicable(member, path))
       : [];
+    path.delete(schema);
     return [...members, schema];
   }
 
