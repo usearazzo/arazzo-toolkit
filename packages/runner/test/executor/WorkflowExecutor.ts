@@ -1565,7 +1565,7 @@ describe('WorkflowExecutor', function () {
     );
 
     specify(
-      'should keep earlier recorded inputs for a retry reference without parameters',
+      'should record the inputs a retry reference without parameters ran with',
       async function () {
         // seed's sub-workflow step, the failing call, the reference's step,
         // then the call again.
@@ -1580,7 +1580,9 @@ describe('WorkflowExecutor', function () {
 
         assert.strictEqual(result.status, 'completed');
         assert.strictEqual(result.steps[1].retryReferences?.length, 1);
-        assert.strictEqual(result.outputs.recordedCode, 1);
+        // `seed` recorded { code: 1 }; the reference ran with no inputs, and
+        // the record describes that run, like the outputs beside it.
+        assert.isUndefined(result.outputs.recordedCode);
       },
     );
 

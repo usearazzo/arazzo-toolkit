@@ -350,5 +350,25 @@ describe('WorkflowExecutor input defaults', function () {
       assert.strictEqual(result.outputs.recordedStatus, 'available');
       assert.strictEqual(result.outputs.recordedNote, 'repair');
     });
+
+    specify(
+      'should record the defaults a retry reference without parameters ran on',
+      async function () {
+        // the first call's step, the failing call, the reference's own step,
+        // then the call again.
+        const { executor } = makeExecutor([
+          okResponse,
+          serverErrorResponse,
+          okResponse,
+          okResponse,
+        ]);
+
+        const result = await executor.execute('retryReferenceAfterCall');
+
+        // not the earlier call's "sold": inputs and outputs describe one run.
+        assert.strictEqual(result.outputs.recordedStatus, 'available');
+        assert.strictEqual(result.outputs.lastStatus, 'available');
+      },
+    );
   });
 });

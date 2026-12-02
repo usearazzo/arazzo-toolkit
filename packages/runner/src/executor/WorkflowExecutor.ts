@@ -1341,12 +1341,11 @@ class WorkflowExecutor {
    *   action's `parameters` (`#115`), resolved again on every firing
    *   against the attempt that fired it — `{}` without them. Its outputs are
    *   recorded via `state.setWorkflow`, which *is* "context transfers back",
-   *   together with the inputs it ran with when the action carries
-   *   `parameters`. Without them, the recorded `inputs` are preserved rather
-   *   than overwritten with `{}` when this workflowId was already recorded
-   *   (by an earlier `dependsOn` prerequisite or sub-workflow step sharing
-   *   the id): this call's own lack of a real inputs value must not erase one
-   *   a different, better-informed caller already gave.
+   *   together with the inputs it ran with, the defaults of its `inputs`
+   *   schema included. That holds without `parameters` too, where the
+   *   reference runs on those defaults alone: the recorded inputs and
+   *   outputs then describe the same run, and an earlier run sharing the id
+   *   (a `dependsOn` prerequisite, a sub-workflow step) is replaced whole.
    * - a `stepId` reference must name a step of the current workflow (checked
    *   lazily, at fire time, via the same lookup a `goto` target uses) and
    *   runs as one more attempt at that step, through
@@ -1415,9 +1414,7 @@ class WorkflowExecutor {
         // the key run state is recorded under, whichever document owns it.
         const refId = result.workflowId;
         state.setWorkflow(refId, {
-          inputs: action.hasKey('parameters')
-            ? this.#inputsOf(result, inputs)
-            : (state.getWorkflow(refId)?.inputs ?? {}),
+          inputs: this.#inputsOf(result, inputs),
           outputs: result.outputs,
         });
         const successful = !this.#settledFailed(result);

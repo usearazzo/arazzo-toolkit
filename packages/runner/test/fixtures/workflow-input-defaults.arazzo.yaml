@@ -257,6 +257,28 @@ workflows:
       recordedStatus: $workflows.echoInputs.inputs.status
       recordedNote: $workflows.echoInputs.inputs.note
 
+  # an earlier call gives echoInputs a status; a retry reference without
+  # parameters then runs it on its defaults, and the record follows that run.
+  - workflowId: retryReferenceAfterCall
+    steps:
+      - stepId: first
+        workflowId: echoInputs
+        parameters:
+          - name: status
+            value: sold
+      - stepId: call
+        operationId: getInventory
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - name: repair
+            type: retry
+            retryLimit: 1
+            workflowId: echoInputs
+    outputs:
+      recordedStatus: $workflows.echoInputs.inputs.status
+      lastStatus: $workflows.echoInputs.outputs.status
+
   # a schema that refers to itself: defaults are filled in down to where it
   # repeats.
   - workflowId: recursiveInputs

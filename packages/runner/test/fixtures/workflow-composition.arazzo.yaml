@@ -349,8 +349,8 @@ workflows:
         operationId: getInventory
 
   # dependsOn feeds real inputs into $workflows.<id>.inputs; a later retry's
-  # workflowId reference to the same id must refresh only its outputs, not
-  # clobber those inputs with {}.
+  # workflowId reference to the same id runs without parameters, and the
+  # record then describes that run: its outputs and the inputs it ran with.
   - workflowId: echoInput
     inputs:
       type: object
@@ -365,7 +365,7 @@ workflows:
     outputs:
       touched: $steps.only.outputs.touched
 
-  - workflowId: retryReferenceDoesNotClobberDependencyInputs
+  - workflowId: retryReferenceReplacesDependencyInputs
     dependsOn:
       - echoInput
     steps:
