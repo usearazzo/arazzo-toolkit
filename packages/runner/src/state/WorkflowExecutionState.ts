@@ -74,6 +74,14 @@ class WorkflowExecutionState {
   }
 
   /**
+   * The inputs the workflow runs with, read via `$inputs.{name}`. Treat the
+   * returned object as immutable.
+   */
+  get inputs(): Readonly<Record<string, unknown>> {
+    return this.#inputs;
+  }
+
+  /**
    * The workflow's own accumulated outputs. Read-only by contract, like the
    * context produced by `toContext`; treat the returned object as immutable.
    */

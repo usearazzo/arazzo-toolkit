@@ -31,6 +31,7 @@ import RuntimeExpressionEvaluator from '../expression/RuntimeExpressionEvaluator
 import ArazzoWorkflowExtractor from '../extractor/ArazzoWorkflowExtractor.ts';
 import ArazzoWorkflowNormalizer from '../normalizer/ArazzoWorkflowNormalizer.ts';
 import OutputResolver from '../resolver/OutputResolver.ts';
+import WorkflowInputsResolver from '../resolver/WorkflowInputsResolver.ts';
 import WorkflowParameterResolver from '../resolver/WorkflowParameterResolver.ts';
 import WorkflowExecutionState from '../state/WorkflowExecutionState.ts';
 import StepExecutor, {
@@ -148,7 +149,9 @@ export interface WorkflowExecutorOptions {
  */
 export interface WorkflowExecuteOptions {
   /**
-   * The workflow's inputs, read via `$inputs`.
+   * The workflow's inputs, read via `$inputs`. An input that is not given
+   * takes the `default` its name has in the workflow's `inputs` schema, see
+   * {@link WorkflowInputsResolver}.
    */
   readonly inputs?: Record<string, unknown>;
   /**
@@ -619,6 +622,14 @@ class WorkflowExecutor {
   readonly #normalizer: ArazzoWorkflowNormalizer;
   readonly #outputResolver = new OutputResolver();
   readonly #parameterResolver = new WorkflowParameterResolver();
+  readonly #inputsResolver = new WorkflowInputsResolver();
+  // the inputs each workflow run ran with, defaults filled in, by its result:
+  // what a caller records under `$workflows.{id}.inputs`. Beside the result
+  // and not on it, since the events a trace is rebuilt from carry no inputs.
+  readonly #inputsByResult = new WeakMap<
+    WorkflowExecutionResult,
+    Readonly<Record<string, unknown>>
+  >();
   readonly #stepExecutor: StepExecutor;
   readonly #retryRunner: StepRetryRunner;
   readonly #interpreter = new StepTransitionInterpreter();
@@ -815,10 +826,11 @@ class WorkflowExecutor {
     // define never starts, and the event can say where the one it runs is.
     const extracted = this.#extractWorkflow(locator);
     const location = locator.document.locationOf(extracted);
-    const invocation: WorkflowInvocation = {
+    // without its state: the inputs it runs with are known only once the
+    // workflow is normalized, which happens inside `workflow:start`.
+    const entered: Omit<WorkflowInvocation, 'state'> = {
       workflowId,
       document: locator.document,
-      state: new WorkflowExecutionState({ inputs }),
       callStack: nested,
       via,
       frame,
@@ -838,7 +850,7 @@ class WorkflowExecutor {
           if (this.#events.hasObservers) {
             this.#events.emit({ type: 'workflow:start', ...frame, via, location }, startedAt);
           }
-          result = await this.#runInvocation(locator, extracted, invocation, scope, startedAt);
+          result = await this.#runInvocation(locator, extracted, entered, inputs, scope, startedAt);
         } catch (error: unknown) {
           this.#settleThrown({
             type: 'workflow:settled',
@@ -875,12 +887,21 @@ class WorkflowExecutor {
   async #runInvocation(
     locator: ArazzoWorkflowLocator,
     extracted: WorkflowElement,
-    invocation: WorkflowInvocation,
+    entered: Omit<WorkflowInvocation, 'state'>,
+    inputs: Record<string, unknown>,
     scope: RunScope,
     startedAt: number,
   ): Promise<WorkflowExecutionResult> {
-    const { workflowId, callStack: nested, frame } = invocation;
+    const { workflowId, callStack: nested, frame } = entered;
     const workflow = await this.#resolveWorkflow(locator, extracted, scope, frame);
+    // the defaults of the workflow's `inputs` schema, read from the normalized
+    // workflow so that one behind a reference is found.
+    const invocation: WorkflowInvocation = {
+      ...entered,
+      state: new WorkflowExecutionState({
+        inputs: this.#inputsResolver.resolve(workflow.inputs, inputs),
+      }),
+    };
 
     // validated before any prerequisite runs: a malformed `steps` is an
     // authoring error, and discovering it only after the dependencies have
@@ -1195,6 +1216,7 @@ class WorkflowExecutor {
             status: outcome.status,
             settledStatus: outcome.status,
           };
+    this.#inputsByResult.set(result, invocation.state.inputs);
     return result;
   }
 
@@ -1393,7 +1415,9 @@ class WorkflowExecutor {
         // the key run state is recorded under, whichever document owns it.
         const refId = result.workflowId;
         state.setWorkflow(refId, {
-          inputs: action.hasKey('parameters') ? inputs : (state.getWorkflow(refId)?.inputs ?? {}),
+          inputs: action.hasKey('parameters')
+            ? this.#inputsOf(result, inputs)
+            : (state.getWorkflow(refId)?.inputs ?? {}),
           outputs: result.outputs,
         });
         const successful = !this.#settledFailed(result);
@@ -1533,7 +1557,10 @@ class WorkflowExecutor {
       // workflow's, which would misattribute values to a declaration that
       // never ran. Keyed by the bare id even for a cross-document dependency:
       // `$workflows.{id}` is the only form an expression can read it back by.
-      state.setWorkflow(dependency.locator.workflowId, { inputs, outputs: result.outputs });
+      state.setWorkflow(dependency.locator.workflowId, {
+        inputs: this.#inputsOf(result, inputs),
+        outputs: result.outputs,
+      });
       if (this.#events.hasObservers) {
         this.#events.emit({
           type: 'dependency:settled',
@@ -1682,7 +1709,10 @@ class WorkflowExecutor {
 
       const result = await this.#run(locator, inputs, scope, callStack, 'step');
       subWorkflows.push(result);
-      state.setWorkflow(subWorkflowId, { inputs, outputs: result.outputs });
+      state.setWorkflow(subWorkflowId, {
+        inputs: this.#inputsOf(result, inputs),
+        outputs: result.outputs,
+      });
 
       // resolved after the sub-run is recorded, so the step's outputs can map
       // out of `$workflows.{subWorkflowId}.outputs`. The called workflow is the
@@ -1915,6 +1945,17 @@ class WorkflowExecutor {
       );
     }
     return this.#extractor.extract(document, workflowId);
+  }
+
+  /**
+   * The inputs the run behind `result` ran with: the ones it was `given`, with
+   * the defaults of its workflow's `inputs` schema filled in.
+   */
+  #inputsOf(
+    result: WorkflowExecutionResult,
+    given: Record<string, unknown>,
+  ): Record<string, unknown> {
+    return this.#inputsByResult.get(result) ?? given;
   }
 
   /**
