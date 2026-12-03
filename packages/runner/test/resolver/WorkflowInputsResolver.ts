@@ -167,6 +167,15 @@ describe('WorkflowInputsResolver', function () {
       assert.deepEqual(resolver.resolve(schema, {}).inputs, { a: 1 });
     });
 
+    specify("should end on two schemas that are each other's allOf member", function () {
+      const first = refractJSONSchema({ allOf: [], properties: { a: { default: 1 } } });
+      const second = refractJSONSchema({ allOf: [], properties: { b: { default: 2 } } });
+      (first.get('allOf') as ArrayElement).push(second);
+      (second.get('allOf') as ArrayElement).push(first);
+
+      assert.deepEqual(resolver.resolve(first, {}).inputs, { a: 1, b: 2 });
+    });
+
     specify('should ignore an allOf or properties that is not well formed', function () {
       const schema = refractJSONSchema({ allOf: 'nope', properties: ['nope'] });
 

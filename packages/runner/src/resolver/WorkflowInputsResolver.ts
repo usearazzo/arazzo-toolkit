@@ -1,5 +1,7 @@
 import { toValue } from '@speclynx/apidom-core';
-import { isArrayElement, isObjectElement, type ObjectElement } from '@speclynx/apidom-datamodel';
+import { isObjectElement, type Element, type MemberElement } from '@speclynx/apidom-datamodel';
+import { isJSONSchemaElement, type JSONSchemaElement } from '@speclynx/apidom-ns-arazzo-1';
+import { type Path, traverse } from '@speclynx/apidom-traverse';
 
 /**
  * The inputs a workflow runs with, as {@link WorkflowInputsResolver} resolves
@@ -65,23 +67,73 @@ class WorkflowInputsResolver {
   /**
    * The schemas that always apply to a value `schema` describes, the one
    * whose keywords win first: `schema` itself, then the members of its
-   * `allOf` from the last to the first, each followed by its own.
+   * `allOf` from the last to the first, each before its own.
    *
-   * Each schema is taken once, where it is first met. Walking from the last
-   * member back, that is its last place in the document, the one that counts
-   * for a schema that is a member in two places. It also keeps the walk as
-   * long as the schema is large, however often its members repeat, and ends
-   * it on a schema that is its own member: a normalizer configured to keep
-   * circular references leaves one as a cycle of elements.
+   * The schema is traversed in document order, into `allOf` only, and every
+   * schema left is collected. One collected again moves to the end, so the
+   * collection ends with the schema whose keywords win, and is returned from
+   * that end.
+   *
+   * A dereferenced schema shares structure: a schema referenced in two places
+   * is one subtree under two parents. The traversal walks such a subtree once
+   * (`skipVisited`), or the walk would double with every level that repeats
+   * its members. Where it meets the subtree again, the schemas the subtree
+   * produced are collected again from `produced`, which moves them to that
+   * later place: the one that counts for a schema that is a member twice.
    */
-  #applicable(schema: unknown, seen: Set<ObjectElement> = new Set()): ObjectElement[] {
-    if (!isObjectElement(schema) || seen.has(schema)) return [];
-    seen.add(schema);
-    const allOf = schema.get('allOf');
-    const members = isArrayElement(allOf)
-      ? [...allOf].reverse().flatMap((member) => this.#applicable(member, seen))
-      : [];
-    return [schema, ...members];
+  #applicable(schema: unknown): JSONSchemaElement[] {
+    if (!isJSONSchemaElement(schema)) return [];
+
+    const collected = new Set<JSONSchemaElement>();
+    const produced = new WeakMap<Element, JSONSchemaElement[]>();
+    // one per node being walked, holding what its subtree has produced so far
+    const walking: Set<JSONSchemaElement>[] = [];
+
+    const collect = (found: JSONSchemaElement): void => {
+      for (const schemas of [collected, ...walking]) {
+        schemas.delete(found);
+        schemas.add(found);
+      }
+    };
+    const enter = (path: Path<Element>): void => {
+      const again = produced.get(path.node);
+      if (again === undefined) walking.push(new Set());
+      else again.forEach(collect);
+    };
+    const leave = (path: Path<Element>): void => {
+      if (produced.has(path.node)) return;
+      if (isJSONSchemaElement(path.node)) collect(path.node);
+      produced.set(path.node, [...(walking.pop() as Set<JSONSchemaElement>)]);
+    };
+    const isAllOf = (member: MemberElement): boolean => toValue(member.key) === 'allOf';
+
+    traverse(
+      schema,
+      {
+        // a schema written in the Arazzo document, or referenced from an
+        // OpenAPI 2.0 or 3.0 one
+        JSONSchemaElement: { enter, leave },
+        // a schema referenced from an OpenAPI 3.1 document
+        SchemaElement: { enter, leave },
+        // the members of `allOf`
+        ArrayElement: { enter, leave },
+        MemberElement: {
+          // every other keyword either describes a different value
+          // (`properties`, `items`) or applies only to some values (`oneOf`,
+          // `anyOf`, `if`)
+          enter(path: Path<MemberElement>): void {
+            if (isAllOf(path.node)) enter(path);
+            else path.skip();
+          },
+          leave(path: Path<MemberElement>): void {
+            if (isAllOf(path.node)) leave(path);
+          },
+        },
+      },
+      { skipVisited: 'enter-only' },
+    );
+
+    return [...collected].reverse();
   }
 
   /**
@@ -93,36 +145,35 @@ class WorkflowInputsResolver {
    * contains itself as it is where it repeats.
    */
   #withDefaults(
-    schemas: ObjectElement[],
+    schemas: JSONSchemaElement[],
     value: Record<string, unknown>,
     filling: Set<object> = new Set(),
   ): ResolvedWorkflowInputs {
     if (filling.has(value)) return { inputs: value, defaults: {} };
     filling.add(value);
 
-    const properties = new Map<string, { schemas: ObjectElement[]; seen: Set<ObjectElement> }>();
+    const properties = new Map<string, JSONSchemaElement[]>();
     for (const schema of schemas) {
-      const declared = schema.get('properties');
-      if (!isObjectElement(declared)) continue;
-      declared.forEach((property, key) => {
+      if (!isObjectElement(schema.properties)) continue;
+      schema.properties.forEach((property, key) => {
         const name = toValue(key) as string;
-        const collected = properties.get(name) ?? { schemas: [], seen: new Set() };
-        collected.schemas.push(...this.#applicable(property, collected.seen));
-        properties.set(name, collected);
+        const declared = properties.get(name) ?? [];
+        declared.push(...this.#applicable(property));
+        properties.set(name, declared);
       });
     }
 
     const inputs = { ...value };
     const defaults: Record<string, unknown> = {};
-    for (const [name, { schemas: propertySchemas }] of properties) {
+    for (const [name, propertySchemas] of properties) {
       const given = Object.hasOwn(value, name) ? value[name] : undefined;
       if (given === undefined) {
-        const withDefault = propertySchemas.find((schema) => schema.hasKey('default'));
+        const withDefault = propertySchemas.find((schema) => schema.default !== undefined);
         if (withDefault === undefined) continue;
         // read twice: each gets a value of its own, so changing one does not
         // change the other.
-        this.#define(inputs, name, toValue(withDefault.get('default')));
-        this.#define(defaults, name, toValue(withDefault.get('default')));
+        this.#define(inputs, name, toValue(withDefault.default));
+        this.#define(defaults, name, toValue(withDefault.default));
       } else if (this.#isPlainObject(given)) {
         const member = this.#withDefaults(propertySchemas, given, filling);
         // an object nothing was filled into stays the one that was given.

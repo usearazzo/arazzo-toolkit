@@ -1,0 +1,22 @@
+openapi: 3.1.0
+info:
+  title: Schemas for the workflow input defaults tests
+  version: "1.0.0"
+paths: {}
+components:
+  schemas:
+    Filter:
+      type: object
+      allOf:
+        - type: object
+          properties:
+            tenant:
+              type: string
+              default: main
+            status:
+              type: string
+              default: member
+      properties:
+        status:
+          type: string
+          default: available

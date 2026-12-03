@@ -212,6 +212,16 @@ describe('WorkflowExecutor input defaults', function () {
       assert.strictEqual(result.outputs.limit, 50);
     });
 
+    specify('should find defaults in a schema of an OpenAPI 3.1 document', async function () {
+      const { executor } = makeExecutor();
+
+      const result = await executor.execute('openAPISchemaInputs');
+
+      // through its allOf, and with its own default over the member's.
+      assert.strictEqual(result.outputs.tenant, 'main');
+      assert.strictEqual(result.outputs.status, 'available');
+    });
+
     specify('should find defaults declared through allOf', async function () {
       const { executor } = makeExecutor();
 

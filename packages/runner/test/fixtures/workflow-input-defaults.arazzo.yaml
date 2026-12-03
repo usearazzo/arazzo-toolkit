@@ -44,6 +44,18 @@ workflows:
     outputs:
       limit: $inputs.limit
 
+  # the inputs schema is a schema of an OpenAPI 3.1 document, with its own
+  # allOf: it arrives as that document's kind of schema element.
+  - workflowId: openAPISchemaInputs
+    inputs:
+      $ref: "./workflow-input-defaults.openapi-3-1.yaml#/components/schemas/Filter"
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      tenant: $inputs.tenant
+      status: $inputs.status
+
   # defaults declared through allOf: the schema's own default wins over its
   # members', a later member over an earlier one.
   - workflowId: allOfInputs
