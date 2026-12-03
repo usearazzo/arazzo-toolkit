@@ -265,6 +265,18 @@ describe('WorkflowExecutor input defaults', function () {
     });
   });
 
+  context('given a default beside a reference back into its schema', function () {
+    specify('should not apply it', async function () {
+      const { executor } = makeExecutor();
+
+      const result = await executor.execute('recursiveInputs', { inputs: { root: {} } });
+
+      // `child` is declared as that reference with a default beside it; the
+      // normalizer cuts the reference and its siblings together.
+      assert.deepEqual(result.outputs.tree, { label: 'node' });
+    });
+  });
+
   context('given an object input', function () {
     specify('should fill in the missing members of an object that was given', async function () {
       const { executor } = makeExecutor();

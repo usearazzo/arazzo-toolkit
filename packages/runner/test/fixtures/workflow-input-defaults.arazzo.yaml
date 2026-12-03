@@ -280,7 +280,7 @@ workflows:
       lastStatus: $workflows.echoInputs.outputs.status
 
   # a schema that refers to itself: defaults are filled in down to where it
-  # repeats.
+  # repeats, and the default written beside that reference is lost with it.
   - workflowId: recursiveInputs
     inputs:
       type: object
@@ -321,3 +321,5 @@ components:
           default: node
         child:
           $ref: "#/components/inputs/tree"
+          default:
+            label: leaf

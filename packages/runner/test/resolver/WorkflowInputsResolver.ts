@@ -1,5 +1,5 @@
 import { assert } from 'chai';
-import type { ArrayElement } from '@speclynx/apidom-datamodel';
+import type { ArrayElement, ObjectElement } from '@speclynx/apidom-datamodel';
 import { refractJSONSchema } from '@speclynx/apidom-ns-arazzo-1';
 
 import { WorkflowInputsResolver } from '../../src/index.ts';
@@ -116,6 +116,47 @@ describe('WorkflowInputsResolver', function () {
       assert.strictEqual(Object.getPrototypeOf(inputs), Object.prototype);
       assert.isTrue(Object.hasOwn(defaults, '__proto__'));
       assert.strictEqual(Object.getPrototypeOf(defaults), Object.prototype);
+    });
+
+    specify('should keep a given object it filled nothing into', function () {
+      const schema = refractJSONSchema({
+        properties: { plain: { properties: { a: {} } }, bare: { properties: { a: {} } } },
+      });
+      const plain = { a: 1 };
+      const bare = Object.assign(Object.create(null) as Record<string, unknown>, { a: 1 });
+
+      const { inputs } = resolver.resolve(schema, { plain, bare });
+
+      assert.strictEqual(inputs.plain, plain);
+      // one without a prototype stays without one.
+      assert.strictEqual(inputs.bare, bare);
+      assert.isNull(Object.getPrototypeOf(inputs.bare));
+    });
+
+    specify('should take each schema once however often allOf repeats it', function () {
+      // every level names the level below twice: walked once per place, the
+      // 40 levels would be 2^40 walks.
+      let level = refractJSONSchema({ properties: { a: { default: 1 } } });
+      for (let depth = 0; depth < 40; depth += 1) {
+        const next = refractJSONSchema({ allOf: [] });
+        (next.get('allOf') as ArrayElement).push(level, level);
+        level = next;
+      }
+
+      assert.deepEqual(resolver.resolve(level, {}).inputs, { a: 1 });
+    });
+
+    specify('should end on a given object that contains itself', function () {
+      // a schema kept circular describes it at every depth.
+      const schema = refractJSONSchema({ properties: { label: { default: 'node' } } });
+      (schema.get('properties') as ObjectElement).set('child', schema);
+      const given: Record<string, unknown> = {};
+      given.child = given;
+
+      const { inputs } = resolver.resolve(schema, given);
+
+      assert.strictEqual(inputs.label, 'node');
+      assert.strictEqual(inputs.child, given);
     });
 
     specify('should end on a schema that is its own allOf member', function () {

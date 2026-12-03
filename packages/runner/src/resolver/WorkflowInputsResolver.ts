@@ -46,8 +46,10 @@ export interface ResolvedWorkflowInputs {
  * The schema is read as the workflow normalizer leaves it, dereferenced, so a
  * `default` behind a reference is found. A reference back into a schema it is
  * already inside is cut there by the normalizer, so in a schema that refers to
- * itself the defaults are filled in down to where it repeats. Neither the
- * schema nor the given inputs are changed.
+ * itself the defaults are filled in down to where it repeats, and a `default`
+ * written beside such a reference is lost with it. Neither the schema nor the
+ * given inputs are changed: an object that was given is copied only when a
+ * default is filled into it.
  * @public
  */
 class WorkflowInputsResolver {
@@ -61,57 +63,76 @@ class WorkflowInputsResolver {
   }
 
   /**
-   * The schemas that always apply to a value `schema` describes: the members
-   * of its `allOf`, flattened and in order, then `schema` itself. So the last
-   * one that carries a keyword is the one that wins.
+   * The schemas that always apply to a value `schema` describes, the one
+   * whose keywords win first: `schema` itself, then the members of its
+   * `allOf` from the last to the first, each followed by its own.
    *
-   * `path` holds the schemas being walked, and stops at one that is its own
-   * member: a normalizer configured to keep circular references leaves a
-   * schema that refers to itself as a cycle of elements. Only the path, not
-   * every schema met: one that is a member in two places applies in both, and
-   * its later place is the one that counts.
+   * Each schema is taken once, where it is first met. Walking from the last
+   * member back, that is its last place in the document, the one that counts
+   * for a schema that is a member in two places. It also keeps the walk as
+   * long as the schema is large, however often its members repeat, and ends
+   * it on a schema that is its own member: a normalizer configured to keep
+   * circular references leaves one as a cycle of elements.
    */
-  #applicable(schema: unknown, path: Set<ObjectElement> = new Set()): ObjectElement[] {
-    if (!isObjectElement(schema) || path.has(schema)) return [];
-    path.add(schema);
+  #applicable(schema: unknown, seen: Set<ObjectElement> = new Set()): ObjectElement[] {
+    if (!isObjectElement(schema) || seen.has(schema)) return [];
+    seen.add(schema);
     const allOf = schema.get('allOf');
     const members = isArrayElement(allOf)
-      ? [...allOf].flatMap((member) => this.#applicable(member, path))
+      ? [...allOf].reverse().flatMap((member) => this.#applicable(member, seen))
       : [];
-    path.delete(schema);
-    return [...members, schema];
+    return [schema, ...members];
   }
 
-  #withDefaults(schemas: ObjectElement[], value: Record<string, unknown>): ResolvedWorkflowInputs {
-    const properties = new Map<string, ObjectElement[]>();
+  /**
+   * Fills the defaults `schemas` declare into `value`. `schemas` come as
+   * {@link WorkflowInputsResolver.#applicable} orders them, so for each name
+   * the first schema that carries a `default` is the one that wins.
+   *
+   * `filling` holds the given objects being filled, and leaves one that
+   * contains itself as it is where it repeats.
+   */
+  #withDefaults(
+    schemas: ObjectElement[],
+    value: Record<string, unknown>,
+    filling: Set<object> = new Set(),
+  ): ResolvedWorkflowInputs {
+    if (filling.has(value)) return { inputs: value, defaults: {} };
+    filling.add(value);
+
+    const properties = new Map<string, { schemas: ObjectElement[]; seen: Set<ObjectElement> }>();
     for (const schema of schemas) {
       const declared = schema.get('properties');
       if (!isObjectElement(declared)) continue;
       declared.forEach((property, key) => {
         const name = toValue(key) as string;
-        properties.set(name, [...(properties.get(name) ?? []), ...this.#applicable(property)]);
+        const collected = properties.get(name) ?? { schemas: [], seen: new Set() };
+        collected.schemas.push(...this.#applicable(property, collected.seen));
+        properties.set(name, collected);
       });
     }
 
     const inputs = { ...value };
     const defaults: Record<string, unknown> = {};
-    for (const [name, propertySchemas] of properties) {
+    for (const [name, { schemas: propertySchemas }] of properties) {
       const given = Object.hasOwn(value, name) ? value[name] : undefined;
       if (given === undefined) {
-        const withDefault = propertySchemas.findLast((schema) => schema.hasKey('default'));
+        const withDefault = propertySchemas.find((schema) => schema.hasKey('default'));
         if (withDefault === undefined) continue;
         // read twice: each gets a value of its own, so changing one does not
         // change the other.
         this.#define(inputs, name, toValue(withDefault.get('default')));
         this.#define(defaults, name, toValue(withDefault.get('default')));
       } else if (this.#isPlainObject(given)) {
-        const member = this.#withDefaults(propertySchemas, given);
+        const member = this.#withDefaults(propertySchemas, given, filling);
+        // an object nothing was filled into stays the one that was given.
+        if (Object.keys(member.defaults).length === 0) continue;
         this.#define(inputs, name, member.inputs);
-        if (Object.keys(member.defaults).length > 0) {
-          this.#define(defaults, name, member.defaults);
-        }
+        this.#define(defaults, name, member.defaults);
       }
     }
+
+    filling.delete(value);
     return { inputs, defaults };
   }
 

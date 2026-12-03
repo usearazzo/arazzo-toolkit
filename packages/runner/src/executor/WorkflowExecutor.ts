@@ -641,10 +641,7 @@ class WorkflowExecutor {
   // the inputs each workflow run ran with, defaults filled in, by its result:
   // what a caller records under `$workflows.{id}.inputs`. Beside the result
   // and not on it, since the events a trace is rebuilt from carry no inputs.
-  readonly #inputsByResult = new WeakMap<
-    WorkflowExecutionResult,
-    Readonly<Record<string, unknown>>
-  >();
+  readonly #inputsByResult = new WeakMap<WorkflowExecutionResult, Record<string, unknown>>();
   readonly #stepExecutor: StepExecutor;
   readonly #retryRunner: StepRetryRunner;
   readonly #interpreter = new StepTransitionInterpreter();
@@ -1435,7 +1432,7 @@ class WorkflowExecutor {
         // the key run state is recorded under, whichever document owns it.
         const refId = result.workflowId;
         state.setWorkflow(refId, {
-          inputs: this.#inputsOf(result, inputs),
+          inputs: this.#inputsByResult.get(result),
           outputs: result.outputs,
         });
         const successful = !this.#settledFailed(result);
@@ -1576,7 +1573,7 @@ class WorkflowExecutor {
       // never ran. Keyed by the bare id even for a cross-document dependency:
       // `$workflows.{id}` is the only form an expression can read it back by.
       state.setWorkflow(dependency.locator.workflowId, {
-        inputs: this.#inputsOf(result, inputs),
+        inputs: this.#inputsByResult.get(result),
         outputs: result.outputs,
       });
       if (this.#events.hasObservers) {
@@ -1728,7 +1725,7 @@ class WorkflowExecutor {
       const result = await this.#run(locator, inputs, scope, callStack, 'step');
       subWorkflows.push(result);
       state.setWorkflow(subWorkflowId, {
-        inputs: this.#inputsOf(result, inputs),
+        inputs: this.#inputsByResult.get(result),
         outputs: result.outputs,
       });
 
@@ -1963,17 +1960,6 @@ class WorkflowExecutor {
       );
     }
     return this.#extractor.extract(document, workflowId);
-  }
-
-  /**
-   * The inputs the run behind `result` ran with: the ones it was `given`, with
-   * the defaults of its workflow's `inputs` schema filled in.
-   */
-  #inputsOf(
-    result: WorkflowExecutionResult,
-    given: Record<string, unknown>,
-  ): Record<string, unknown> {
-    return this.#inputsByResult.get(result) ?? given;
   }
 
   /**
