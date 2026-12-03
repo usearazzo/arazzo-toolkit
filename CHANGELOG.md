@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.39](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.38...v1.0.1-alpha.39) (2026-12-03)
+
+### Features
+
+- **runner:** apply the defaults of a workflow's inputs schema ([#402](https://github.com/usearazzo/arazzo-toolkit/issues/402)) ([23ece2f](https://github.com/usearazzo/arazzo-toolkit/commit/23ece2f7ec9d35dee432ec55439f39af52fa5797)), closes [#97](https://github.com/usearazzo/arazzo-toolkit/issues/97)
+
 ## [1.0.1-alpha.38](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.37...v1.0.1-alpha.38) (2026-11-27)
 
 ### Bug Fixes
