@@ -142,7 +142,7 @@ workflows:
       recordedName: $workflows.repairEcho.inputs.name
 
   # `seed` records inputs for repairEcho; a retry reference without
-  # parameters must not erase them.
+  # parameters runs with none, and its own inputs replace them.
   - workflowId: retryReferenceWithoutParameters
     steps:
       - stepId: seed
@@ -162,8 +162,8 @@ workflows:
     outputs:
       recordedCode: $workflows.repairEcho.inputs.code
 
-  # the same, with `parameters: []`: present, so the recorded inputs become
-  # the empty inputs the reference actually ran with.
+  # the same, with `parameters: []`: the recorded inputs are the empty
+  # inputs the reference ran with, as they are without `parameters`.
   - workflowId: retryReferenceEmptyParameters
     steps:
       - stepId: seed

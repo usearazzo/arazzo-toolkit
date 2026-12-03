@@ -1,0 +1,353 @@
+arazzo: "1.0.1"
+info:
+  title: Workflow input defaults test workflows
+  version: "1.0.0"
+  summary: >-
+    Minimal workflows exercising the defaults of a workflow's inputs schema —
+    for the workflow that is run, and for one reached as a sub-workflow, a
+    dependency, a transfer target and a retry reference — against the petstore
+    API.
+sourceDescriptions:
+  - name: petstoreAPI
+    url: ./petstore.openapi.json
+    type: openapi
+workflows:
+  # echoes its inputs as outputs, so a test reads what `$inputs` resolved to.
+  - workflowId: echoInputs
+    inputs:
+      type: object
+      properties:
+        status:
+          type: string
+          default: available
+        limit:
+          type: integer
+          default: 10
+        note:
+          type: string
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      status: $inputs.status
+      limit: $inputs.limit
+      note: $inputs.note
+
+  # the inputs schema is a reference into components: the default is found
+  # behind it.
+  - workflowId: referencedInputs
+    inputs:
+      $ref: "#/components/inputs/paging"
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      limit: $inputs.limit
+
+  # the inputs schema is a schema of an OpenAPI 3.1 document, with its own
+  # allOf: it arrives as that document's kind of schema element.
+  - workflowId: openAPISchemaInputs
+    inputs:
+      $ref: "./workflow-input-defaults.openapi-3-1.yaml#/components/schemas/Filter"
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      tenant: $inputs.tenant
+      status: $inputs.status
+
+  # `properties` written beside a reference replace the ones behind it, so the
+  # defaults behind it are not seen.
+  - workflowId: referenceWithSiblings
+    inputs:
+      $ref: "#/components/inputs/paging"
+      properties:
+        extra:
+          type: string
+          default: beside
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      extra: $inputs.extra
+      limit: $inputs.limit
+
+  # defaults declared through allOf: the schema's own default wins over its
+  # members', an earlier member over a later one.
+  - workflowId: allOfInputs
+    inputs:
+      allOf:
+        - type: object
+          properties:
+            fromMember:
+              type: string
+              default: member
+            overridden:
+              type: string
+              default: first
+            ownWins:
+              type: string
+              default: member
+        - $ref: "#/components/inputs/paging"
+        - type: object
+          properties:
+            overridden:
+              default: second
+      properties:
+        ownWins:
+          default: own
+        viaPropertyAllOf:
+          allOf:
+            - type: string
+              default: nested-member
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      fromMember: $inputs.fromMember
+      overridden: $inputs.overridden
+      ownWins: $inputs.ownWins
+      viaPropertyAllOf: $inputs.viaPropertyAllOf
+      limit: $inputs.limit
+
+  # an object input with defaults for its own members.
+  - workflowId: nestedInputs
+    inputs:
+      type: object
+      properties:
+        paging:
+          type: object
+          properties:
+            limit:
+              type: integer
+              default: 10
+            offset:
+              type: integer
+              default: 0
+        filter:
+          type: object
+          default:
+            status: available
+          properties:
+            status:
+              type: string
+              default: unused
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      paging: $inputs.paging
+      filter: $inputs.filter
+
+  # defaults that hold only for one branch are not applied.
+  - workflowId: conditionalInputs
+    inputs:
+      type: object
+      properties:
+        mode:
+          oneOf:
+            - type: string
+              default: fast
+            - type: integer
+              default: 1
+        retries:
+          anyOf:
+            - type: integer
+              default: 3
+      if:
+        properties:
+          mode:
+            const: fast
+      then:
+        properties:
+          timeout:
+            default: 5
+      else:
+        properties:
+          timeout:
+            default: 9
+      not:
+        properties:
+          never:
+            default: nope
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      mode: $inputs.mode
+      retries: $inputs.retries
+      timeout: $inputs.timeout
+      never: $inputs.never
+
+  # the same schema is an allOf member in two places, through a schema that
+  # wraps it: it counts where it comes first.
+  - workflowId: repeatedAllOfMember
+    inputs:
+      allOf:
+        - $ref: "#/components/inputs/wrapsPaging"
+        - type: object
+          properties:
+            limit:
+              default: 20
+        - $ref: "#/components/inputs/wrapsPaging"
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      limit: $inputs.limit
+
+  # a default on the inputs schema itself is not applied.
+  - workflowId: rootDefault
+    inputs:
+      type: object
+      default:
+        limit: 7
+      properties:
+        limit:
+          type: integer
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      limit: $inputs.limit
+
+  # passes its own optional input on to echoInputs: when it has none, the
+  # mapped parameter resolves to nothing and the callee's default stays.
+  - workflowId: passesStatusOn
+    inputs:
+      type: object
+      properties:
+        status:
+          type: string
+    steps:
+      - stepId: call
+        workflowId: echoInputs
+        parameters:
+          - name: status
+            value: $inputs.status
+    outputs:
+      childStatus: $workflows.echoInputs.outputs.status
+
+  # calls echoInputs with one input mapped; the other keeps its default, and
+  # the caller reads the inputs the call ran with.
+  - workflowId: callsEcho
+    steps:
+      - stepId: call
+        workflowId: echoInputs
+        parameters:
+          - name: limit
+            value: 25
+    outputs:
+      childStatus: $workflows.echoInputs.outputs.status
+      recordedStatus: $workflows.echoInputs.inputs.status
+      recordedLimit: $workflows.echoInputs.inputs.limit
+
+  # a prerequisite run without any dependencyInputs entry runs on its defaults.
+  - workflowId: dependsOnEcho
+    dependsOn:
+      - echoInputs
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      dependencyStatus: $workflows.echoInputs.outputs.status
+      recordedStatus: $workflows.echoInputs.inputs.status
+
+  # a goto transfer passing one input; the target fills in the other.
+  - workflowId: transfersToEcho
+    steps:
+      - stepId: only
+        operationId: getInventory
+        onSuccess:
+          - name: jump
+            type: goto
+            workflowId: echoInputs
+            parameters:
+              - name: note
+                value: transferred
+
+  # a retry reference passing one input; the reference fills in the others.
+  - workflowId: retryReferencesEcho
+    steps:
+      - stepId: call
+        operationId: getInventory
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - name: repair
+            type: retry
+            retryLimit: 1
+            workflowId: echoInputs
+            parameters:
+              - name: note
+                value: repair
+    outputs:
+      recordedStatus: $workflows.echoInputs.inputs.status
+      recordedNote: $workflows.echoInputs.inputs.note
+
+  # an earlier call gives echoInputs a status; a retry reference without
+  # parameters then runs it on its defaults, and the record follows that run.
+  - workflowId: retryReferenceAfterCall
+    steps:
+      - stepId: first
+        workflowId: echoInputs
+        parameters:
+          - name: status
+            value: sold
+      - stepId: call
+        operationId: getInventory
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - name: repair
+            type: retry
+            retryLimit: 1
+            workflowId: echoInputs
+    outputs:
+      recordedStatus: $workflows.echoInputs.inputs.status
+      lastStatus: $workflows.echoInputs.outputs.status
+
+  # a schema that refers to itself: defaults are filled in down to where it
+  # repeats, and the default written beside that reference is lost with it.
+  - workflowId: recursiveInputs
+    inputs:
+      type: object
+      properties:
+        root:
+          $ref: "#/components/inputs/tree"
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      tree: $inputs.root
+
+  # no inputs schema at all: inputs pass through as given.
+  - workflowId: withoutSchema
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      anything: $inputs.anything
+components:
+  inputs:
+    paging:
+      type: object
+      properties:
+        limit:
+          type: integer
+          default: 50
+    wrapsPaging:
+      allOf:
+        - $ref: "#/components/inputs/paging"
+    tree:
+      type: object
+      allOf:
+        - $ref: "#/components/inputs/tree"
+      properties:
+        label:
+          type: string
+          default: node
+        child:
+          $ref: "#/components/inputs/tree"
+          default:
+            label: leaf

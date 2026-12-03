@@ -447,21 +447,20 @@ describe('WorkflowExecutor composition', function () {
     });
 
     specify(
-      "should not let a retry's workflowId reference clobber a dependency's recorded inputs",
+      "should record a retry's workflowId reference over a dependency's recorded inputs",
       async function () {
         // echoInput is recorded once by dependsOn, with real inputs. doomed's
-        // retry then references the same workflowId — its own reference has no
-        // input channel and runs with {}, but that must refresh only the
-        // recorded outputs, not erase the inputs the dependency actually ran
-        // with.
+        // retry then references the same workflowId without parameters, so
+        // it runs with none. The record follows the latest run: its outputs,
+        // and the inputs that run had, not the dependency's.
         const { executor } = makeExecutor(serverErrorResponse);
 
-        const result = await executor.execute('retryReferenceDoesNotClobberDependencyInputs', {
+        const result = await executor.execute('retryReferenceReplacesDependencyInputs', {
           dependencyInputs: { echoInput: { seed: 'abc' } },
         });
 
         assert.strictEqual(result.status, 'failed');
-        assert.strictEqual(result.outputs.seed, 'abc');
+        assert.isUndefined(result.outputs.seed);
       },
     );
 
