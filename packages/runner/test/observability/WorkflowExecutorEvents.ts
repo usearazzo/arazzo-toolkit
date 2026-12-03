@@ -29,6 +29,7 @@ const inputs = { status: 'available', value: 'x', petId: 7, seed: 1 };
 const controlFlowPath = path.join(fixturesPath, 'workflow-control-flow.arazzo.yaml');
 const compositionPath = path.join(fixturesPath, 'workflow-composition.arazzo.yaml');
 const crossDocumentPath = path.join(fixturesPath, 'cross-document.arazzo.yaml');
+const inputDefaultsPath = path.join(fixturesPath, 'workflow-input-defaults.arazzo.yaml');
 
 type CannedStatus = 200 | 500 | 503;
 
@@ -79,6 +80,7 @@ const fold = (events: readonly WorkflowExecutionEvent[]): WorkflowExecutionResul
         const frame = stack.pop() as WorkflowFrame;
         const result: WorkflowExecutionResult = {
           workflowId: event.workflowId,
+          ...(event.inputDefaults === undefined ? {} : { inputDefaults: event.inputDefaults }),
           outputs: event.outputs,
           steps: frame.steps,
           status: event.status,
@@ -217,10 +219,12 @@ describe('WorkflowExecutor events', function () {
   let controlFlow: ArazzoDocument;
   let composition: ArazzoDocument;
   let crossDocument: ArazzoDocument;
+  let inputDefaults: ArazzoDocument;
   const documents = (): Record<string, ArazzoDocument> => ({
     'control-flow': controlFlow,
     composition,
     'cross-document': crossDocument,
+    'input-defaults': inputDefaults,
   });
 
   before(async function () {
@@ -233,6 +237,7 @@ describe('WorkflowExecutor events', function () {
     };
     composition = await acquire(compositionPath);
     crossDocument = await acquire(crossDocumentPath);
+    inputDefaults = await acquire(inputDefaultsPath);
   });
 
   /**
@@ -323,6 +328,11 @@ describe('WorkflowExecutor events', function () {
     ['cross-document', 'crossDocumentGotoWithDeps', [200]],
     ['cross-document', 'collisionCaller', [200]],
     ['cross-document', 'deepEntry', [200]],
+    ['input-defaults', 'echoInputs', [200]],
+    ['input-defaults', 'callsEcho', [200]],
+    ['input-defaults', 'dependsOnEcho', [200]],
+    ['input-defaults', 'transfersToEcho', [200]],
+    ['input-defaults', 'retryReferencesEcho', [500, 200]],
   ];
 
   context('fold', function () {

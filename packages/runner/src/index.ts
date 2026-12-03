@@ -114,6 +114,7 @@ export { default as StepParameterResolver } from './resolver/StepParameterResolv
 export { default as OpenAPIOperationParameterResolver } from './resolver/OpenAPIOperationParameterResolver.ts';
 export { default as WorkflowParameterResolver } from './resolver/WorkflowParameterResolver.ts';
 export { default as WorkflowInputsResolver } from './resolver/WorkflowInputsResolver.ts';
+export type { ResolvedWorkflowInputs } from './resolver/WorkflowInputsResolver.ts';
 export { default as OutputResolver } from './resolver/OutputResolver.ts';
 export type { StepScope, ResolverScope } from './resolver/ResolverScope.ts';
 export { default as RequestBodyResolver } from './resolver/RequestBodyResolver.ts';

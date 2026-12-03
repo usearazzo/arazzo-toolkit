@@ -2,6 +2,24 @@ import { toValue } from '@speclynx/apidom-core';
 import { isArrayElement, isObjectElement, type ObjectElement } from '@speclynx/apidom-datamodel';
 
 /**
+ * The inputs a workflow runs with, as {@link WorkflowInputsResolver} resolves
+ * them.
+ * @public
+ */
+export interface ResolvedWorkflowInputs {
+  /**
+   * The inputs that were given, with the defaults filled in.
+   */
+  readonly inputs: Record<string, unknown>;
+  /**
+   * The members of `inputs` that came from a default and were not given, in
+   * the shape of `inputs`: a default filled into an object that was given
+   * sits under that object's name. Empty when no default was filled in.
+   */
+  readonly defaults: Record<string, unknown>;
+}
+
+/**
  * Resolves the inputs a workflow runs with: the inputs it was given, with the
  * `default` of its `inputs` schema filled in for every input it was not given.
  *
@@ -34,11 +52,11 @@ import { isArrayElement, isObjectElement, type ObjectElement } from '@speclynx/a
  */
 class WorkflowInputsResolver {
   /**
-   * Returns `inputs` with the defaults of `schema` filled in. A workflow
-   * without an `inputs` schema, or with one that is not an object, gets its
-   * inputs back as given.
+   * Returns `inputs` with the defaults of `schema` filled in, and those
+   * defaults on their own. A workflow without an `inputs` schema, or with one
+   * that is not an object, gets its inputs back as given.
    */
-  resolve(schema: unknown, inputs: Record<string, unknown>): Record<string, unknown> {
+  resolve(schema: unknown, inputs: Record<string, unknown>): ResolvedWorkflowInputs {
     return this.#withDefaults(this.#applicable(schema), inputs);
   }
 
@@ -64,7 +82,7 @@ class WorkflowInputsResolver {
     return [...members, schema];
   }
 
-  #withDefaults(schemas: ObjectElement[], value: Record<string, unknown>): Record<string, unknown> {
+  #withDefaults(schemas: ObjectElement[], value: Record<string, unknown>): ResolvedWorkflowInputs {
     const properties = new Map<string, ObjectElement[]>();
     for (const schema of schemas) {
       const declared = schema.get('properties');
@@ -75,30 +93,40 @@ class WorkflowInputsResolver {
       });
     }
 
-    const result = { ...value };
+    const inputs = { ...value };
+    const defaults: Record<string, unknown> = {};
     for (const [name, propertySchemas] of properties) {
       const given = Object.hasOwn(value, name) ? value[name] : undefined;
-      let resolved: unknown;
       if (given === undefined) {
         const withDefault = propertySchemas.findLast((schema) => schema.hasKey('default'));
         if (withDefault === undefined) continue;
-        resolved = toValue(withDefault.get('default'));
+        // read twice: each gets a value of its own, so changing one does not
+        // change the other.
+        this.#define(inputs, name, toValue(withDefault.get('default')));
+        this.#define(defaults, name, toValue(withDefault.get('default')));
       } else if (this.#isPlainObject(given)) {
-        resolved = this.#withDefaults(propertySchemas, given);
-      } else {
-        continue;
+        const member = this.#withDefaults(propertySchemas, given);
+        this.#define(inputs, name, member.inputs);
+        if (Object.keys(member.defaults).length > 0) {
+          this.#define(defaults, name, member.defaults);
+        }
       }
-      // defined rather than assigned: a name like `__proto__` hits the
-      // Object.prototype accessor on bracket assignment, so no own property
-      // would be created.
-      Object.defineProperty(result, name, {
-        value: resolved,
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
     }
-    return result;
+    return { inputs, defaults };
+  }
+
+  /**
+   * Sets `target[name]` as an own property. Defined rather than assigned: a
+   * name like `__proto__` hits the Object.prototype accessor on bracket
+   * assignment, so no own property would be created.
+   */
+  #define(target: Record<string, unknown>, name: string, value: unknown): void {
+    Object.defineProperty(target, name, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
 
   /**

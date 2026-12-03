@@ -72,6 +72,7 @@ export interface WorkflowSettledEvent extends WorkflowExecutionEventBase {
   readonly type: 'workflow:settled';
   readonly status: WorkflowExecutionResult['status'];
   readonly settledStatus: WorkflowExecutionResult['settledStatus'];
+  readonly inputDefaults?: WorkflowExecutionResult['inputDefaults'];
   readonly outputs: WorkflowExecutionResult['outputs'];
   /**
    * What the invocation threw, as `execute` rejects with it: an

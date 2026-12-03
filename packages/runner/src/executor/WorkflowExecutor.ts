@@ -339,6 +339,16 @@ export interface StepRunRecord {
  */
 export interface WorkflowExecutionResult {
   readonly workflowId: string;
+  /**
+   * The inputs the workflow was not given and took from the `default` of its
+   * `inputs` schema, in the shape of the inputs: a default filled into an
+   * object that was given sits under that object's name. Present only when
+   * at least one default was filled in.
+   *
+   * The inputs the workflow was given are not reported: they are the
+   * caller's, and may hold credentials. A default is part of the document.
+   */
+  readonly inputDefaults?: Record<string, unknown>;
   readonly outputs: Record<string, unknown>;
   readonly steps: readonly StepRunRecord[];
   readonly status: 'completed' | 'ended' | 'failed' | 'transferred';
@@ -522,6 +532,11 @@ interface WorkflowInvocation {
    */
   readonly document: ArazzoDocument;
   readonly state: WorkflowExecutionState;
+  /**
+   * The inputs the workflow took from the defaults of its `inputs` schema,
+   * as its result reports them.
+   */
+  readonly inputDefaults: Record<string, unknown>;
   /**
    * The chain of workflows in progress, this one included — extended for each
    * workflow this invocation calls or depends on.
@@ -828,7 +843,7 @@ class WorkflowExecutor {
     const location = locator.document.locationOf(extracted);
     // without its state: the inputs it runs with are known only once the
     // workflow is normalized, which happens inside `workflow:start`.
-    const entered: Omit<WorkflowInvocation, 'state'> = {
+    const entered: Omit<WorkflowInvocation, 'state' | 'inputDefaults'> = {
       workflowId,
       document: locator.document,
       callStack: nested,
@@ -869,6 +884,9 @@ class WorkflowExecutor {
               ...frame,
               status: result.status,
               settledStatus: result.settledStatus,
+              ...(result.inputDefaults === undefined
+                ? {}
+                : { inputDefaults: result.inputDefaults }),
               outputs: result.outputs,
             },
             startedAt + result.durationMs,
@@ -887,7 +905,7 @@ class WorkflowExecutor {
   async #runInvocation(
     locator: ArazzoWorkflowLocator,
     extracted: WorkflowElement,
-    entered: Omit<WorkflowInvocation, 'state'>,
+    entered: Omit<WorkflowInvocation, 'state' | 'inputDefaults'>,
     inputs: Record<string, unknown>,
     scope: RunScope,
     startedAt: number,
@@ -896,11 +914,11 @@ class WorkflowExecutor {
     const workflow = await this.#resolveWorkflow(locator, extracted, scope, frame);
     // the defaults of the workflow's `inputs` schema, read from the normalized
     // workflow so that one behind a reference is found.
+    const resolved = this.#inputsResolver.resolve(workflow.inputs, inputs);
     const invocation: WorkflowInvocation = {
       ...entered,
-      state: new WorkflowExecutionState({
-        inputs: this.#inputsResolver.resolve(workflow.inputs, inputs),
-      }),
+      state: new WorkflowExecutionState({ inputs: resolved.inputs }),
+      inputDefaults: resolved.defaults,
     };
 
     // validated before any prerequisite runs: a malformed `steps` is an
@@ -1193,6 +1211,9 @@ class WorkflowExecutor {
     const settledAt = this.#now();
     const shared = {
       workflowId: invocation.workflowId,
+      ...(Object.keys(invocation.inputDefaults).length > 0
+        ? { inputDefaults: invocation.inputDefaults }
+        : {}),
       steps,
       durationMs: settledAt - startedAt,
       ...(dependencies.length > 0 ? { dependencies } : {}),

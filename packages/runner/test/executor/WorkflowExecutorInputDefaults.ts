@@ -134,6 +134,75 @@ describe('WorkflowExecutor input defaults', function () {
     });
   });
 
+  context('given the defaults a run reports', function () {
+    specify('should report the defaults it filled in as inputDefaults', async function () {
+      const { executor } = makeExecutor();
+
+      const result = await executor.execute('echoInputs', { inputs: { note: 'mine' } });
+
+      // what was given is not reported, only what came from the document.
+      assert.deepEqual(result.inputDefaults, { status: 'available', limit: 10 });
+    });
+
+    specify('should report no inputDefaults when every default was given', async function () {
+      const { executor } = makeExecutor();
+
+      const result = await executor.execute('echoInputs', {
+        inputs: { status: 'sold', limit: 1 },
+      });
+
+      assert.notProperty(result, 'inputDefaults');
+    });
+
+    specify('should report no inputDefaults for a workflow without defaults', async function () {
+      const { executor } = makeExecutor();
+
+      const result = await executor.execute('withoutSchema', { inputs: { anything: 1 } });
+
+      assert.notProperty(result, 'inputDefaults');
+    });
+
+    specify('should report a default filled into a given object under its name', async function () {
+      const { executor } = makeExecutor();
+
+      const result = await executor.execute('nestedInputs', {
+        inputs: { paging: { limit: 5 } },
+      });
+
+      assert.deepEqual(result.inputDefaults, {
+        paging: { offset: 0 },
+        filter: { status: 'available' },
+      });
+    });
+
+    specify('should report the defaults of a called workflow on its own result', async function () {
+      const { executor } = makeExecutor();
+
+      const result = await executor.execute('callsEcho');
+
+      // callsEcho has no defaults of its own; the workflow it calls does, and
+      // was given `limit`.
+      assert.notProperty(result, 'inputDefaults');
+      assert.deepEqual(result.steps[0].subWorkflows?.[0].inputDefaults, { status: 'available' });
+    });
+
+    specify('should report the defaults of a dependency and a transfer target', async function () {
+      const { executor } = makeExecutor();
+
+      const dependent = await executor.execute('dependsOnEcho');
+      const transferred = await executor.execute('transfersToEcho');
+
+      assert.deepEqual(dependent.dependencies?.[0].inputDefaults, {
+        status: 'available',
+        limit: 10,
+      });
+      assert.deepEqual(transferred.transferredTo?.inputDefaults, {
+        status: 'available',
+        limit: 10,
+      });
+    });
+  });
+
   context('given a default behind a reference or allOf', function () {
     specify('should find a default behind a reference', async function () {
       const { executor } = makeExecutor();
