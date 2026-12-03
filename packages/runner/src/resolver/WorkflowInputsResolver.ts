@@ -50,12 +50,20 @@ export interface ResolvedWorkflowInputs {
  *   an inputs object, if an empty one.
  *
  * The schema is read as the workflow normalizer leaves it, dereferenced, so a
- * `default` behind a reference is found. A reference back into a schema it is
- * already inside is cut there by the normalizer, so in a schema that refers to
- * itself the defaults are filled in down to where it repeats, and a `default`
- * written beside such a reference is lost with it. Neither the schema nor the
- * given inputs are changed: an object that was given is copied only when a
- * default is filled into it.
+ * `default` behind a reference is found. Two things follow from how it
+ * dereferences:
+ *
+ * - a keyword written beside a reference replaces the same keyword of the
+ *   schema referenced, so `properties` beside a reference hide the
+ *   `properties` behind it, and their defaults with them;
+ * - a reference back into a schema it is already inside is cut there, so in a
+ *   schema that refers to itself the defaults are filled in down to where it
+ *   repeats, and a `default` written beside such a reference is lost with it.
+ *
+ * Neither the schema nor the given inputs are changed. Inputs no default is
+ * filled into come back as the object that was given, and so does an object
+ * among them; one a default is filled into is copied. A given object that
+ * contains itself is not supported.
  * @public
  */
 class WorkflowInputsResolver {
@@ -121,9 +129,13 @@ class WorkflowInputsResolver {
 
     const defaults: [string, unknown][] = [];
     for (const name of names) {
-      const propertySchemas = schemas.flatMap((schema) =>
-        this.#applicable(this.#properties(schema)?.get(name)),
-      );
+      // each once: schemas dereferenced from one reference share their
+      // `properties`, and would bring the same property schema once each.
+      const propertySchemas = [
+        ...new Set(
+          schemas.flatMap((schema) => this.#applicable(this.#properties(schema)?.get(name))),
+        ),
+      ];
 
       if (!this.#isGiven(value, name)) {
         const declaring = propertySchemas.find((schema) => schema.default !== undefined);
@@ -138,21 +150,29 @@ class WorkflowInputsResolver {
   }
 
   /**
-   * `value` with `defaults` filled in. A default is copied, so the result
-   * shares nothing with `defaults`; an object that was given is replaced by
-   * one that has its members' defaults too.
+   * `value` with `defaults` filled in: `value` itself when there are none,
+   * otherwise a copy of it that has them. A default is copied too, so the
+   * result shares nothing with `defaults`, and an object that was given is
+   * replaced by one that has its members' defaults.
    */
   #filled(
     value: Record<string, unknown>,
     defaults: Record<string, unknown>,
   ): Record<string, unknown> {
+    if (Object.keys(defaults).length === 0) return value;
+
     const filled = Object.entries(defaults).map(([name, found]) => [
       name,
       this.#isGiven(value, name)
         ? this.#filled(value[name] as Record<string, unknown>, found as Record<string, unknown>)
         : structuredClone(found),
     ]);
-    return { ...value, ...Object.fromEntries(filled) };
+    // spread, so a name like `__proto__` stays an own property; the copy
+    // keeps the prototype of what was given, which may be none.
+    return Object.setPrototypeOf(
+      { ...value, ...Object.fromEntries(filled) },
+      Object.getPrototypeOf(value) as object | null,
+    ) as Record<string, unknown>;
   }
 
   /**

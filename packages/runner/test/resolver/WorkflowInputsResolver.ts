@@ -1,5 +1,5 @@
 import { assert } from 'chai';
-import type { ArrayElement } from '@speclynx/apidom-datamodel';
+import type { ArrayElement, MemberElement, ObjectElement } from '@speclynx/apidom-datamodel';
 import { refractJSONSchema } from '@speclynx/apidom-ns-arazzo-1';
 
 import { WorkflowInputsResolver } from '../../src/index.ts';
@@ -14,6 +14,36 @@ describe('WorkflowInputsResolver', function () {
   context('resolve', function () {
     specify('should return the inputs as given without a schema', function () {
       assert.deepEqual(resolver.resolve(undefined, { a: 1 }), { inputs: { a: 1 }, defaults: {} });
+    });
+
+    specify('should return the given inputs object when it fills nothing in', function () {
+      const schema = refractJSONSchema({ properties: { a: { default: 1 } } });
+      const given = { a: 2 };
+
+      assert.strictEqual(resolver.resolve(undefined, given).inputs, given);
+      assert.strictEqual(resolver.resolve(schema, given).inputs, given);
+    });
+
+    specify('should copy the given inputs object when it fills a default in', function () {
+      const schema = refractJSONSchema({ properties: { a: { default: 1 } } });
+      const given = { b: 2 };
+
+      const { inputs } = resolver.resolve(schema, given);
+
+      assert.notStrictEqual(inputs, given);
+      assert.deepEqual(given, { b: 2 });
+    });
+
+    specify('should keep a given object without a prototype without one', function () {
+      const schema = refractJSONSchema({
+        properties: { o: { properties: { a: { default: 1 } } } },
+      });
+      const o = Object.create(null) as Record<string, unknown>;
+
+      const { inputs } = resolver.resolve(schema, { o });
+
+      assert.isNull(Object.getPrototypeOf(inputs.o));
+      assert.strictEqual((inputs.o as Record<string, unknown>).a, 1);
     });
 
     specify('should return the inputs as given for a boolean schema', function () {
@@ -144,6 +174,32 @@ describe('WorkflowInputsResolver', function () {
       }
 
       assert.deepEqual(resolver.resolve(level, {}).inputs, { a: 1 });
+    });
+
+    specify('should take a property schema once when two schemas share it', function () {
+      // two schemas dereferenced from one reference are two elements that
+      // share their `properties`. Every level is such a pair, and the given
+      // value is as deep: taken once per schema, 30 levels would be 2^30 walks.
+      let level = refractJSONSchema({ properties: { leaf: { default: 1 } } });
+      let given: Record<string, unknown> = {};
+      for (let depth = 0; depth < 30; depth += 1) {
+        const first = refractJSONSchema({ properties: {} });
+        (first.get('properties') as ObjectElement).set('child', level);
+        const second = refractJSONSchema({});
+        (second.content as MemberElement[]).push(first.getMember('properties') as MemberElement);
+        const next = refractJSONSchema({ allOf: [] });
+        (next.get('allOf') as ArrayElement).push(first, second);
+        level = next;
+        given = { child: given };
+      }
+
+      const { defaults } = resolver.resolve(level, given);
+
+      let innermost: unknown = defaults;
+      for (let depth = 0; depth < 30; depth += 1) {
+        innermost = (innermost as Record<string, unknown>).child;
+      }
+      assert.deepEqual(innermost, { leaf: 1 });
     });
 
     specify('should end on a schema that is its own allOf member', function () {

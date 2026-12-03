@@ -222,6 +222,20 @@ describe('WorkflowExecutor input defaults', function () {
       assert.strictEqual(result.outputs.status, 'available');
     });
 
+    specify(
+      'should not see defaults behind a reference with properties beside it',
+      async function () {
+        const { executor } = makeExecutor();
+
+        const result = await executor.execute('referenceWithSiblings');
+
+        // the normalizer lets the keyword beside the reference replace the one
+        // behind it.
+        assert.strictEqual(result.outputs.extra, 'beside');
+        assert.isUndefined(result.outputs.limit);
+      },
+    );
+
     specify('should find defaults declared through allOf', async function () {
       const { executor } = makeExecutor();
 

@@ -56,6 +56,22 @@ workflows:
       tenant: $inputs.tenant
       status: $inputs.status
 
+  # `properties` written beside a reference replace the ones behind it, so the
+  # defaults behind it are not seen.
+  - workflowId: referenceWithSiblings
+    inputs:
+      $ref: "#/components/inputs/paging"
+      properties:
+        extra:
+          type: string
+          default: beside
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      extra: $inputs.extra
+      limit: $inputs.limit
+
   # defaults declared through allOf: the schema's own default wins over its
   # members', an earlier member over a later one.
   - workflowId: allOfInputs
