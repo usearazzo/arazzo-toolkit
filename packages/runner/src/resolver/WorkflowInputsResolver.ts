@@ -1,5 +1,9 @@
 import { toValue } from '@speclynx/apidom-core';
-import { isObjectElement, type Element, type MemberElement } from '@speclynx/apidom-datamodel';
+import {
+  isObjectElement,
+  type MemberElement,
+  type ObjectElement,
+} from '@speclynx/apidom-datamodel';
 import { isJSONSchemaElement, type JSONSchemaElement } from '@speclynx/apidom-ns-arazzo-1';
 import { type Path, traverse } from '@speclynx/apidom-traverse';
 
@@ -34,8 +38,8 @@ export interface ResolvedWorkflowInputs {
  *   optional input passed on, leaves the default in place;
  * - its default is the `default` of the schema its name has under
  *   `properties`, looked up through `allOf`, whose members always apply. The
- *   schema's own `default` wins over its members', a later member over an
- *   earlier one;
+ *   schema's own `default` wins over its members', an earlier member over a
+ *   later one;
  * - an object that was given has the defaults of its own missing members
  *   filled in the same way. One that was not given is not created to hold
  *   them;
@@ -61,144 +65,109 @@ class WorkflowInputsResolver {
    * that is not an object, gets its inputs back as given.
    */
   resolve(schema: unknown, inputs: Record<string, unknown>): ResolvedWorkflowInputs {
-    return this.#withDefaults(this.#applicable(schema), inputs);
+    const defaults = this.#defaults(this.#applicable(schema), inputs);
+    return { inputs: this.#filled(inputs, defaults), defaults };
   }
 
   /**
    * The schemas that always apply to a value `schema` describes, the one
    * whose keywords win first: `schema` itself, then the members of its
-   * `allOf` from the last to the first, each before its own.
+   * `allOf` as written, each before its own.
    *
-   * The schema is traversed in document order, into `allOf` only, and every
-   * schema left is collected. One collected again moves to the end, so the
-   * collection ends with the schema whose keywords win, and is returned from
-   * that end.
-   *
-   * A dereferenced schema shares structure: a schema referenced in two places
-   * is one subtree under two parents. The traversal walks such a subtree once
-   * (`skipVisited`), or the walk would double with every level that repeats
-   * its members. Where it meets the subtree again, the schemas the subtree
-   * produced are collected again from `produced`, which moves them to that
-   * later place: the one that counts for a schema that is a member twice.
+   * The traversal goes into `allOf` only: every other keyword either
+   * describes a different value (`properties`, `items`) or applies only to
+   * some values (`oneOf`, `anyOf`, `if`). It takes each schema once
+   * (`skipVisited`), where it is first met: a dereferenced schema shares
+   * structure, and a schema referenced in two places would otherwise be walked
+   * again at each of them.
    */
   #applicable(schema: unknown): JSONSchemaElement[] {
     if (!isJSONSchemaElement(schema)) return [];
 
-    const collected = new Set<JSONSchemaElement>();
-    const produced = new WeakMap<Element, JSONSchemaElement[]>();
-    // one per node being walked, holding what its subtree has produced so far
-    const walking: Set<JSONSchemaElement>[] = [];
-
-    const collect = (found: JSONSchemaElement): void => {
-      for (const schemas of [collected, ...walking]) {
-        schemas.delete(found);
-        schemas.add(found);
-      }
+    const applicable: JSONSchemaElement[] = [];
+    const collect = (path: Path<JSONSchemaElement>): void => {
+      applicable.push(path.node);
     };
-    const enter = (path: Path<Element>): void => {
-      const again = produced.get(path.node);
-      if (again === undefined) walking.push(new Set());
-      else again.forEach(collect);
-    };
-    const leave = (path: Path<Element>): void => {
-      if (produced.has(path.node)) return;
-      if (isJSONSchemaElement(path.node)) collect(path.node);
-      produced.set(path.node, [...(walking.pop() as Set<JSONSchemaElement>)]);
-    };
-    const isAllOf = (member: MemberElement): boolean => toValue(member.key) === 'allOf';
 
     traverse(
       schema,
       {
         // a schema written in the Arazzo document, or referenced from an
         // OpenAPI 2.0 or 3.0 one
-        JSONSchemaElement: { enter, leave },
+        JSONSchemaElement: collect,
         // a schema referenced from an OpenAPI 3.1 document
-        SchemaElement: { enter, leave },
-        // the members of `allOf`
-        ArrayElement: { enter, leave },
-        MemberElement: {
-          // every other keyword either describes a different value
-          // (`properties`, `items`) or applies only to some values (`oneOf`,
-          // `anyOf`, `if`)
-          enter(path: Path<MemberElement>): void {
-            if (isAllOf(path.node)) enter(path);
-            else path.skip();
-          },
-          leave(path: Path<MemberElement>): void {
-            if (isAllOf(path.node)) leave(path);
-          },
+        SchemaElement: collect,
+        MemberElement(path: Path<MemberElement>): void {
+          if (toValue(path.node.key) !== 'allOf') path.skip();
         },
       },
-      { skipVisited: 'enter-only' },
+      { skipVisited: 'skip' },
     );
 
-    return [...collected].reverse();
+    return applicable;
   }
 
   /**
-   * Fills the defaults `schemas` declare into `value`. `schemas` come as
-   * {@link WorkflowInputsResolver.#applicable} orders them, so for each name
-   * the first schema that carries a `default` is the one that wins.
-   *
-   * `filling` holds the given objects being filled, and leaves one that
-   * contains itself as it is where it repeats.
+   * The defaults `schemas` declare for what `value` was not given, in the
+   * shape of `value`: the default of an input that is missing, and, for an
+   * object that was given, the defaults of its own missing members under its
+   * name. `schemas` come as {@link WorkflowInputsResolver.#applicable} orders
+   * them, so the first one that declares a default for a name wins.
    */
-  #withDefaults(
-    schemas: JSONSchemaElement[],
-    value: Record<string, unknown>,
-    filling: Set<object> = new Set(),
-  ): ResolvedWorkflowInputs {
-    if (filling.has(value)) return { inputs: value, defaults: {} };
-    filling.add(value);
+  #defaults(schemas: JSONSchemaElement[], value: Record<string, unknown>): Record<string, unknown> {
+    const names = new Set(
+      schemas.flatMap((schema) => (this.#properties(schema)?.keys() ?? []) as string[]),
+    );
 
-    const properties = new Map<string, JSONSchemaElement[]>();
-    for (const schema of schemas) {
-      if (!isObjectElement(schema.properties)) continue;
-      schema.properties.forEach((property, key) => {
-        const name = toValue(key) as string;
-        const declared = properties.get(name) ?? [];
-        declared.push(...this.#applicable(property));
-        properties.set(name, declared);
-      });
-    }
+    const defaults: [string, unknown][] = [];
+    for (const name of names) {
+      const propertySchemas = schemas.flatMap((schema) =>
+        this.#applicable(this.#properties(schema)?.get(name)),
+      );
 
-    const inputs = { ...value };
-    const defaults: Record<string, unknown> = {};
-    for (const [name, propertySchemas] of properties) {
-      const given = Object.hasOwn(value, name) ? value[name] : undefined;
-      if (given === undefined) {
-        const withDefault = propertySchemas.find((schema) => schema.default !== undefined);
-        if (withDefault === undefined) continue;
-        // read twice: each gets a value of its own, so changing one does not
-        // change the other.
-        this.#define(inputs, name, toValue(withDefault.default));
-        this.#define(defaults, name, toValue(withDefault.default));
-      } else if (this.#isPlainObject(given)) {
-        const member = this.#withDefaults(propertySchemas, given, filling);
-        // an object nothing was filled into stays the one that was given.
-        if (Object.keys(member.defaults).length === 0) continue;
-        this.#define(inputs, name, member.inputs);
-        this.#define(defaults, name, member.defaults);
+      if (!this.#isGiven(value, name)) {
+        const declaring = propertySchemas.find((schema) => schema.default !== undefined);
+        if (declaring !== undefined) defaults.push([name, toValue(declaring.default)]);
+      } else if (this.#isPlainObject(value[name])) {
+        const members = this.#defaults(propertySchemas, value[name]);
+        if (Object.keys(members).length > 0) defaults.push([name, members]);
       }
     }
-
-    filling.delete(value);
-    return { inputs, defaults };
+    // an entry list, so a name like `__proto__` becomes an own property.
+    return Object.fromEntries(defaults);
   }
 
   /**
-   * Sets `target[name]` as an own property. Defined rather than assigned: a
-   * name like `__proto__` hits the Object.prototype accessor on bracket
-   * assignment, so no own property would be created.
+   * `value` with `defaults` filled in. A default is copied, so the result
+   * shares nothing with `defaults`; an object that was given is replaced by
+   * one that has its members' defaults too.
    */
-  #define(target: Record<string, unknown>, name: string, value: unknown): void {
-    Object.defineProperty(target, name, {
-      value,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
+  #filled(
+    value: Record<string, unknown>,
+    defaults: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const filled = Object.entries(defaults).map(([name, found]) => [
+      name,
+      this.#isGiven(value, name)
+        ? this.#filled(value[name] as Record<string, unknown>, found as Record<string, unknown>)
+        : structuredClone(found),
+    ]);
+    return { ...value, ...Object.fromEntries(filled) };
+  }
+
+  /**
+   * The `properties` of `schema`, when it declares them as a map.
+   */
+  #properties(schema: JSONSchemaElement): ObjectElement | undefined {
+    return isObjectElement(schema.properties) ? schema.properties : undefined;
+  }
+
+  /**
+   * Whether `value` was given an input of that name: present, and not
+   * `undefined`.
+   */
+  #isGiven(value: Record<string, unknown>, name: string): boolean {
+    return Object.hasOwn(value, name) && value[name] !== undefined;
   }
 
   /**

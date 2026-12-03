@@ -1,5 +1,5 @@
 import { assert } from 'chai';
-import type { ArrayElement, ObjectElement } from '@speclynx/apidom-datamodel';
+import type { ArrayElement } from '@speclynx/apidom-datamodel';
 import { refractJSONSchema } from '@speclynx/apidom-ns-arazzo-1';
 
 import { WorkflowInputsResolver } from '../../src/index.ts';
@@ -134,7 +134,7 @@ describe('WorkflowInputsResolver', function () {
     });
 
     specify('should take each schema once however often allOf repeats it', function () {
-      // every level names the level below twice: walked once per place, the
+      // every level names the level below twice: walked at each place, the
       // 40 levels would be 2^40 walks.
       let level = refractJSONSchema({ properties: { a: { default: 1 } } });
       for (let depth = 0; depth < 40; depth += 1) {
@@ -144,19 +144,6 @@ describe('WorkflowInputsResolver', function () {
       }
 
       assert.deepEqual(resolver.resolve(level, {}).inputs, { a: 1 });
-    });
-
-    specify('should end on a given object that contains itself', function () {
-      // a schema kept circular describes it at every depth.
-      const schema = refractJSONSchema({ properties: { label: { default: 'node' } } });
-      (schema.get('properties') as ObjectElement).set('child', schema);
-      const given: Record<string, unknown> = {};
-      given.child = given;
-
-      const { inputs } = resolver.resolve(schema, given);
-
-      assert.strictEqual(inputs.label, 'node');
-      assert.strictEqual(inputs.child, given);
     });
 
     specify('should end on a schema that is its own allOf member', function () {

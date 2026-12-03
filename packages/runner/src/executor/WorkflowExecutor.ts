@@ -450,15 +450,6 @@ interface StepRun {
 }
 
 /**
- * One completed `dependsOn` run, remembered with the inputs it was actually
- * given — see {@link RunScope.dependencyRuns}.
- */
-interface DependencyRun {
-  readonly result: WorkflowExecutionResult;
-  readonly inputs: Record<string, unknown>;
-}
-
-/**
  * One `executeOptions` entry and the canonical URI of the document its name
  * points at.
  */
@@ -499,15 +490,14 @@ interface RunScope {
    * `{documentURI}#{workflowId}` — a dependency reached again (a diamond) is
    * satisfied from here rather than run twice. Qualified because two
    * documents may each define a workflow of one id, and a run of one must
-   * not satisfy a precondition naming the other. Each entry carries the
-   * inputs the run was actually given alongside its result: a later
-   * dependent may spell the same dependency differently (the bare id inside
-   * the owning document, the `$sourceDescriptions` expression outside it),
-   * and its own `dependencyInputs` entry — keyed by that spelling — is not
-   * what the memoized run received, so recording it under `$workflows` would
-   * attribute inputs to a run that never got them.
+   * not satisfy a precondition naming the other. A later dependent may spell
+   * the same dependency differently (the bare id inside the owning document,
+   * the `$sourceDescriptions` expression outside it), and its own
+   * `dependencyInputs` entry — keyed by that spelling — is not what the
+   * remembered run received: what is recorded under `$workflows` is the
+   * inputs that run ran with.
    */
-  readonly dependencyRuns: Map<string, DependencyRun>;
+  readonly dependencyRuns: Map<string, WorkflowExecutionResult>;
   /**
    * Workflows already extracted and normalized in this run, keyed by
    * `{documentURI}#{workflowId}`. Normalization dereferences the whole
@@ -1556,13 +1546,18 @@ class WorkflowExecutor {
       // precondition holds once met, and a diamond (two dependents sharing one
       // dependency) must not duplicate its live side effects. Every dependent
       // still reports and reads that one run — including the inputs the run
-      // was actually given, not whatever this dependent's own
-      // `dependencyInputs` entry would have supplied had it run it.
+      // ran with, not whatever this dependent's own `dependencyInputs` entry
+      // would have supplied had it run it.
       const memoized = scope.dependencyRuns.get(qualifiedId);
-      const inputs = memoized?.inputs ?? scope.dependencyInputs[dependency.inputsKey] ?? {};
       const result =
-        memoized?.result ??
-        (await this.#run(dependency.locator, inputs, scope, callStack, 'dependsOn'));
+        memoized ??
+        (await this.#run(
+          dependency.locator,
+          scope.dependencyInputs[dependency.inputsKey] ?? {},
+          scope,
+          callStack,
+          'dependsOn',
+        ));
       results.push(result);
       // recorded whether or not it completed: a failed prerequisite still
       // resolved (possibly partial) outputs, and the parent resolves its own
@@ -1590,7 +1585,7 @@ class WorkflowExecutor {
       // only a dependency whose chain settled non-`failed` is remembered as
       // satisfied — a failure, transferred or not, must never let a later
       // dependent skip running it.
-      scope.dependencyRuns.set(qualifiedId, { result, inputs });
+      scope.dependencyRuns.set(qualifiedId, result);
     }
     return results;
   }

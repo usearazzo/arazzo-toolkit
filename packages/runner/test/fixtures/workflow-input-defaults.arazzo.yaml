@@ -57,7 +57,7 @@ workflows:
       status: $inputs.status
 
   # defaults declared through allOf: the schema's own default wins over its
-  # members', a later member over an earlier one.
+  # members', an earlier member over a later one.
   - workflowId: allOfInputs
     inputs:
       allOf:
@@ -164,7 +164,7 @@ workflows:
       never: $inputs.never
 
   # the same schema is an allOf member in two places, through a schema that
-  # wraps it: its later place is the one that counts.
+  # wraps it: it counts where it comes first.
   - workflowId: repeatedAllOfMember
     inputs:
       allOf:

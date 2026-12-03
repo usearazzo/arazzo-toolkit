@@ -234,21 +234,21 @@ describe('WorkflowExecutor input defaults', function () {
       assert.strictEqual(result.outputs.viaPropertyAllOf, 'nested-member');
     });
 
-    specify('should prefer a later allOf member, and the schema itself', async function () {
+    specify('should prefer an earlier allOf member, and the schema itself', async function () {
       const { executor } = makeExecutor();
 
       const result = await executor.execute('allOfInputs');
 
-      assert.strictEqual(result.outputs.overridden, 'second');
+      assert.strictEqual(result.outputs.overridden, 'first');
       assert.strictEqual(result.outputs.ownWins, 'own');
     });
 
-    specify('should count the later place of a schema that is a member twice', async function () {
+    specify('should take a schema that is a member twice where it comes first', async function () {
       const { executor } = makeExecutor();
 
       const result = await executor.execute('repeatedAllOfMember');
 
-      // the wrapped schema's 50 comes after the 20 between its two places.
+      // the wrapped schema's 50 comes before the 20 between its two places.
       assert.strictEqual(result.outputs.limit, 50);
     });
 
