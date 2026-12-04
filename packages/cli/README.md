@@ -61,7 +61,7 @@ usearazzo run-workflow petstore-order.arazzo.yaml --workflow-id authenticateAndO
 | :----- | :----------- |
 | `-w, --workflow-id <id>` | The `workflowId` of the workflow to run. |
 | `--inputs <file\|json>` | The workflow's inputs. A value starting with `{` is a JSON object, anything else the path of a JSON or YAML file (a file whose name starts with `{` is given as `./{name}`). Given once. |
-| `--server <[source=]url>` | `source=url` sets the server of the source description named `source`; a bare URL sets the server of every OpenAPI source description of the document, and covers no workflow of another Arazzo document it references (a warning names those). Repeatable, once per source. |
+| `--server <[source=]url>` | `source=url` sets the server of the source description named `source`; a bare URL sets the server of every OpenAPI document the document names. Other OpenAPI documents, used by workflows of an Arazzo document it references, keep the servers they declare (a warning names the Arazzo source descriptions). An HTTP(S) URL. Repeatable, once per source. |
 | `--no-validate-inputs` | Skip the check of the inputs against the `inputs` schema. |
 | `--verbose` | Also show, under each step and before its criteria, the request as sent (`METHOD URL`, a header per line, an empty line, the body: pasteable into an `.http` file) and the response (the status code and its reason phrase, such as `200 OK` (HTTP/2 sends none), with the time it took and the size of its body, a header per line, an empty line, the body), and the output values, with credentials masked. The runner then captures the bodies for every observer, so a `runner.load.observer` of the configuration receives them too. Stylish format only: with `--format json` or `--json` it is a usage error (exit code 2). |
 | `-f, --format <stylish\|json>`, `--json` | `json` prints nothing while the workflow runs and writes the runner's result as one JSON document at the end, with credentials in the output and criterion values masked as in the stylish output. |
@@ -73,7 +73,7 @@ Inline JSON goes in single quotes, so a POSIX shell passes it on as one argument
 usearazzo run-workflow adopt-pet.arazzo.yaml -w adoptPet --inputs '{"petId": 7}'
 ```
 
-Credentials and inputs that are secrets do not go on the command line, where they end up in shell history, the process list and CI logs. They go in the configuration file's `runner` section, which holds the options of the runner's `ArazzoRunner.load` (`load`) and `execute` (`execute`), and which a JavaScript configuration can fill from the environment. The secrets of the credentials under `securities` (not a username that has a password) are masked wherever they occur in the output, except for values shorter than 4 characters and the keys of the JSON result. The command-line options are laid over it: `--inputs` deep-merged over `execute.inputs`, and `--server` over the `server` of each `execute.executeOptions` entry, keeping the rest of the entry.
+Credentials and inputs that are secrets do not go on the command line, where they end up in shell history, the process list and CI logs. They go in the configuration file's `runner` section, which holds the options of the runner's `ArazzoRunner.load` (`load`) and `execute` (`execute`), and which a JavaScript configuration can fill from the environment. The secrets of the credentials under `securities` (not a username that has a password) and those in the document's URL (userinfo, and query parameters such as `token`) are masked wherever they occur in the output, except for values shorter than 4 characters and the keys of the JSON result. The command-line options are laid over it: `--inputs` deep-merged over `execute.inputs`, and `--server` over the `server` of each `execute.executeOptions` entry, keeping the rest of the entry.
 
 ```js
 // usearazzo.config.mjs
@@ -90,7 +90,7 @@ export default {
 };
 ```
 
-A `runner.load.inputsValidator` replaces the built-in input validation, which needs Node.js 22 or newer: on an older one the inputs are not validated, with a warning on stderr.
+A `runner.load.inputsValidator` replaces the built-in input validation, which needs Node.js 22 or newer and the CLI's optional dependencies (`@hyperjump/*`): without them the inputs are not validated, with a warning on stderr.
 
 | Exit code | Meaning |
 | :-------- | :------ |

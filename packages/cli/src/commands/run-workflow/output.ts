@@ -1,6 +1,7 @@
+import { unescape } from 'node:querystring';
 import { omit } from 'ramda';
 import { isPlainObject } from 'ramda-adjunct';
-import type { OpenAPIOperationSecurities } from '@usearazzo/runner';
+import type { OpenAPIOperationSecurities, Redactor } from '@usearazzo/runner';
 
 // Redactor.CENSOR, written out as the runner is loaded lazily
 export const CENSOR = 'REDACTED';
@@ -11,15 +12,17 @@ export type Mask = (text: string) => string;
 // erase lines or print a fake result: every control character but the line feed
 // and the tab is written visibly, as \x1b. Applied before any styling, so the
 // CLI's own colours stay.
-export const sanitize = (text: string): string =>
-  text.replace(
+// The values the runner reports can be of another type than declared, such as the
+// number an integer header parameter is sent with.
+export const sanitize = (text: unknown): string =>
+  String(text).replace(
     /(?![\n\t])\p{Cc}/gu,
     (char) => `\\x${char.charCodeAt(0).toString(16).padStart(2, '0')}`,
   );
 
 // for text printed within a line (an id, a URL, a condition), where a line feed
 // could also start a fake line of output
-export const sanitizeLine = (text: string): string => sanitize(text).replaceAll('\n', '\\n');
+export const sanitizeLine = (text: unknown): string => sanitize(text).replaceAll('\n', '\\n');
 
 // masking a shorter string wherever it occurs would garble the output
 const MIN_SECRET_LENGTH = 4;
@@ -52,6 +55,28 @@ const secretsIn = (credential: unknown): string[] => {
   return secrets;
 };
 
+/**
+ * The values the Redactor masks in a URL: the userinfo, and the parameters whose
+ * name looks secret. Decoded, as the mask finds every encoded form.
+ */
+export const secretsInURL = (text: string, redactor: Redactor): string[] => {
+  if (!URL.canParse(text)) return [];
+  const paramsOf = ({ search, hash }: URL): string[] =>
+    [search, hash].flatMap((params) => [...new URLSearchParams(params.slice(1)).values()]);
+  const url = new URL(text);
+  // the Redactor masks events, so the URL travels as the one of a loading document
+  const { uri } = redactor.event({ type: 'document:load:start', timestamp: 0, uri: text });
+  const masked = paramsOf(new URL(uri));
+  const secrets = paramsOf(url).filter((value, index) => value !== masked[index]);
+
+  const [username, password] = [url.username, url.password].map(unescape);
+  secrets.push(...secretsIn({ username, password }));
+  // a username that has a password is masked together with it only: on its own it
+  // can be any word of the output
+  if (password !== '') secrets.push(`${username}:${password}`);
+  return secrets;
+};
+
 // a character as it is, JSON-escaped or percent-encoded (a space also as `+`).
 // Per character, as a URL in the output may have only some of them encoded.
 const charPattern = (char: string): string => {
@@ -65,17 +90,19 @@ const charPattern = (char: string): string => {
 };
 
 /**
- * Masks the credentials of the configuration wherever they occur in a text. The
- * Redactor masks by field name, and the name a credential travels under is chosen
- * by the OpenAPI document, so it can be any.
+ * Masks the credentials of the configuration, and any other secrets given, wherever
+ * they occur in a text. The Redactor masks by field name, and the name a credential
+ * travels under is chosen by the OpenAPI document, so it can be any.
  */
 export const maskSecrets = (
   executeOptions: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+  otherSecrets: readonly string[] = [],
 ): Mask => {
   const secrets = Object.values(executeOptions)
     .map((options) => options?.securities as Partial<OpenAPIOperationSecurities> | undefined)
     .flatMap((securities) => Object.values(securities?.authorized ?? {}))
     .flatMap(secretsIn)
+    .concat(otherSecrets)
     // by line: YAML block text ends in a line feed, which is not sent
     .flatMap((secret) => secret.split('\n'))
     .map((secret) => secret.trim())

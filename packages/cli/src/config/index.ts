@@ -118,6 +118,14 @@ export const loadConfig = async ({
   }
 
   checkShape(config as Record<string, unknown>, configShape, absPath);
+  // the one option of the runner the CLI merges with its own: merging would spread
+  // a string or an array into inputs
+  const inputs = (config as Config).runner?.execute?.inputs;
+  if (inputs !== undefined && !isPlainObject(inputs)) {
+    throw new Error(
+      `invalid configuration file ${absPath}: 'runner.execute.inputs' must be a mapping`,
+    );
+  }
 
   return config as Config;
 };

@@ -17,6 +17,14 @@ export const program = new Command();
 // lets win
 if ((process.env.NO_COLOR ?? '') !== '') chalk.level = 0;
 
+// a reader that closes the pipe early (`| head -1`) ends the output, not the command:
+// without a listener the error ends the process, in the middle of a workflow run
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error;
+  });
+}
+
 program
   .name('usearazzo')
   .description('UseArazzo CLI for Arazzo documents')

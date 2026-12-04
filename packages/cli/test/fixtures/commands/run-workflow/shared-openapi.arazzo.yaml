@@ -1,0 +1,44 @@
+arazzo: 1.0.1
+info:
+  title: Two names for one OpenAPI document, which another Arazzo document uses too
+  version: 1.0.0
+sourceDescriptions:
+  - name: petstore
+    url: ./petstore.openapi.yaml
+    type: openapi
+  - name: samePetstore
+    url: ./petstore.openapi.yaml
+    type: openapi
+  - name: adoption
+    url: ./adopt-pet.arazzo.yaml
+    type: arazzo
+workflows:
+  - workflowId: lookUp
+    inputs:
+      type: object
+    steps:
+      - stepId: first
+        operationId: $sourceDescriptions.petstore.getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+        successCriteria:
+          - condition: $statusCode == 401
+      - stepId: second
+        operationId: $sourceDescriptions.samePetstore.getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 2
+        successCriteria:
+          - condition: $statusCode == 401
+      - stepId: adopt
+        workflowId: $sourceDescriptions.adoption.adoptPet
+        parameters:
+          - name: username
+            value: $inputs.username
+          - name: password
+            value: $inputs.password
+          - name: petId
+            value: $inputs.petId

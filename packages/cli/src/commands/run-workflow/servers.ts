@@ -16,6 +16,9 @@ type ExecuteOptions = Record<string, Record<string, unknown>>;
 const isArazzoSource = (document: ArazzoDocument, name: string): boolean =>
   document.resolveSourceDescriptionField(name, 'type') === 'arazzo';
 
+// `localhost:8080` is a URL too, of the scheme `localhost:`
+const isHTTP = (url: string): boolean => /^https?:\/\//i.test(url);
+
 // `name=url` when a source description of the document has that name, which can
 // hold any character, else a bare URL: one with a query string has a `=` as well
 export const readServers = (
@@ -29,13 +32,14 @@ export const readServers = (
     const server: ServerOption = isNamed
       ? { source: name, url: value.slice(name.length + 1) }
       : { url: value };
-    if (isNamed && server.url === '') {
-      throw new Error(`--server "${value}" needs a URL`);
+    // not parsed: it can be the template of a server the description declares
+    if (isNamed && !isHTTP(server.url)) {
+      throw new Error(`--server "${value}" needs an HTTP(S) URL`);
     }
-    if (!isNamed && !URL.canParse(value)) {
+    if (!isNamed && !(isHTTP(value) && URL.canParse(value))) {
       const names = [...document.sourceDescriptionIndex.keys()].join(', ');
       throw new Error(
-        `--server "${value}" is neither a URL nor source=url with a source description of the document (${names || 'it has none'})`,
+        `--server "${value}" is neither an HTTP(S) URL nor source=url with a source description of the document (${names || 'it has none'})`,
       );
     }
     // an error rather than "the last one wins", as for --inputs
@@ -51,8 +55,8 @@ export const readServers = (
   return servers;
 };
 
-// the source descriptions a bare URL does not cover: the runner takes servers for
-// the OpenAPI source descriptions of the entry document only
+// the source descriptions whose workflows a bare URL may not cover: the runner takes
+// servers for the OpenAPI documents the entry document names, and these may use others
 export const uncoveredSources = (
   document: ArazzoDocument,
   servers: readonly ServerOption[],
@@ -62,10 +66,10 @@ export const uncoveredSources = (
     : [];
 
 // the runner's servers are per source description, in the `executeOptions` entry
-// of each name. A bare URL therefore becomes the server of every OpenAPI source
-// description of the entry document, and a named one, more specific, wins over it.
-// Both are laid over the configuration's entries, keeping the rest of them
-// (securities, serverVariables).
+// of each name. A bare URL therefore becomes the server of every OpenAPI document
+// the entry document names, and a named one, more specific, wins over it. Both are
+// laid over the configuration's entries, keeping the rest of them (securities,
+// serverVariables).
 export const withServers = (
   document: ArazzoDocument,
   executeOptions: ExecuteOptions,
@@ -73,14 +77,22 @@ export const withServers = (
 ): ExecuteOptions => {
   const bare = servers.find((server) => server.source === undefined);
   const named = servers.filter((server) => server.source !== undefined);
-  const everySource =
-    bare === undefined
-      ? []
-      : [...document.sourceDescriptionIndex.keys()].filter(
-          (name) =>
-            document.resolveSourceDescriptionURI(name) !== undefined &&
-            !isArazzoSource(document, name),
-        );
+  const sources = [...document.sourceDescriptionIndex.keys()].filter(
+    (name) =>
+      document.resolveSourceDescriptionURI(name) !== undefined && !isArazzoSource(document, name),
+  );
+  // several names can point at one OpenAPI document. One entry serves all of them,
+  // and a second one would be an error for a step that reaches the document without
+  // such a name: a new entry is made only for a document that has none, or beside a
+  // named server, which the other names must not get.
+  const isCovered = (name: string): boolean => {
+    const uri = document.resolveSourceDescriptionURI(name);
+    const names = sources.filter((other) => document.resolveSourceDescriptionURI(other) === uri);
+    if (names.some((other) => named.some((server) => server.source === other))) return true;
+    const configured = names.filter((other) => Object.hasOwn(executeOptions, other));
+    return configured.length > 0 ? configured.includes(name) : name === names[0];
+  };
+  const everySource = bare === undefined ? [] : sources.filter(isCovered);
 
   const overrides: ExecuteOptions = Object.fromEntries([
     ...everySource.map((name) => [name, { server: bare?.url }]),

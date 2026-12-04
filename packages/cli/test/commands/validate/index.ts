@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -792,6 +792,18 @@ describe('usearazzo validate', function () {
         expect(stdout.length).to.be.greaterThan(65536);
         expect(JSON.parse(stdout)).to.be.an('array').with.length.greaterThan(300);
       });
+    });
+  });
+
+  describe('closed output', function () {
+    it('should not change the exit code', async function () {
+      const child = spawn('node', [bin, 'validate', validYAML], { env, cwd: emptyCwd });
+      child.stdout.destroy();
+      child.stderr.destroy();
+      const code = await new Promise<number | null>((resolve) => {
+        child.on('close', resolve);
+      });
+      expect(code).to.equal(0);
     });
   });
 

@@ -4,10 +4,18 @@ import type { ArazzoRunner, ArazzoRunnerObserver, SchemaValidator } from '@usear
 import type { Hyperjump, HyperjumpErrors } from '@usearazzo/runner/schema-validation/hyperjump';
 
 import { writeBanner } from '../../banner.ts';
+import { isModuleNotFound } from '../../config/hooks.ts';
 import { loadConfig } from '../../config/index.ts';
 import { errorMessage } from '../validate/action.ts';
 import { readInputs } from './inputs.ts';
-import { maskSecrets, sanitize, sanitizeLine, toMaskedJSON, type Mask } from './output.ts';
+import {
+  maskSecrets,
+  sanitize,
+  sanitizeLine,
+  secretsInURL,
+  toMaskedJSON,
+  type Mask,
+} from './output.ts';
 import { readServers, uncoveredSources, withServers } from './servers.ts';
 import StylishReporter from './reporter.ts';
 
@@ -46,13 +54,22 @@ const ERRORS = '@hyperjump/json-schema-errors';
 export const supportsBuiltInValidator = (set: object = Set.prototype): boolean =>
   'intersection' in set;
 
-const builtInInputsValidator = async (): Promise<SchemaValidator> => {
-  const [{ HyperjumpSchemaValidator }, hyperjump, hyperjumpErrors] = await Promise.all([
-    import('@usearazzo/runner/schema-validation/hyperjump'),
-    import(DRAFT_2020_12) as Promise<Hyperjump>,
-    import(ERRORS) as Promise<HyperjumpErrors>,
-  ]);
-  return new HyperjumpSchemaValidator(hyperjump, hyperjumpErrors);
+// the validator, or the reason there is none. Its packages are optional dependencies:
+// on a Node.js they do not support, an installer may leave out any of them.
+const builtInInputsValidator = async (): Promise<SchemaValidator | string> => {
+  if (!supportsBuiltInValidator()) return 'the built-in validator needs Node.js 22 or newer';
+  const { HyperjumpSchemaValidator } =
+    await import('@usearazzo/runner/schema-validation/hyperjump');
+  try {
+    const [hyperjump, hyperjumpErrors] = await Promise.all([
+      import(DRAFT_2020_12) as Promise<Hyperjump>,
+      import(ERRORS) as Promise<HyperjumpErrors>,
+    ]);
+    return new HyperjumpSchemaValidator(hyperjump, hyperjumpErrors);
+  } catch (error: unknown) {
+    if (!isModuleNotFound(error)) throw error;
+    return `the packages of the built-in validator are not installed: ${errorMessage(error)}`;
+  }
 };
 
 // the result without its undefined members: an output that was never set would
@@ -120,6 +137,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     const { ArazzoRunner, Redactor, combineObservers, settledResult } = runnerModule;
 
     const redactor = new Redactor();
+    mask = maskSecrets(execute.executeOptions ?? {}, secretsInURL(document, redactor));
     const reporter =
       format === 'stylish'
         ? new StylishReporter({ document, redactor, mask, verbose: opts.verbose === true })
@@ -128,13 +146,15 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
       (observer): observer is ArazzoRunnerObserver => observer !== undefined,
     );
 
+    // an absent --no-validate-inputs leaves the configuration's choice
+    const validateInputs = opts.validateInputs === false ? false : execute.validateInputs;
     const inputsValidator =
       load.inputsValidator ??
-      (supportsBuiltInValidator() ? await builtInInputsValidator() : undefined);
+      (validateInputs === false ? undefined : await builtInInputsValidator());
     controller.signal.throwIfAborted();
     runner = await ArazzoRunner.load(document, {
       ...load,
-      inputsValidator,
+      inputsValidator: typeof inputsValidator === 'string' ? undefined : inputsValidator,
       // the verbose output shows the response bodies, which the events carry only
       // when asked to
       captureBodies: opts.verbose ? true : load.captureBodies,
@@ -153,15 +173,11 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     const uncovered = uncoveredSources(runner.document, servers);
     if (uncovered.length > 0) {
       writeError(
-        `Warning: --server without source= does not cover the Arazzo source descriptions ${uncovered.map(sanitizeLine).join(', ')}: steps of workflows in them keep the servers their own descriptions declare`,
+        `Warning: --server without source= covers the OpenAPI documents this document names: other OpenAPI documents used by workflows of ${uncovered.map(sanitizeLine).join(', ')} keep the servers they declare`,
       );
     }
-    // an absent --no-validate-inputs leaves the configuration's choice
-    const validateInputs = opts.validateInputs === false ? false : execute.validateInputs;
-    if (inputsValidator === undefined && validateInputs !== false) {
-      writeError(
-        'Warning: inputs are not validated: the built-in validator needs Node.js 22 or newer',
-      );
+    if (typeof inputsValidator === 'string') {
+      writeError(`Warning: inputs are not validated: ${inputsValidator}`);
     }
     const result = await runner.execute(workflowId, {
       ...execute,

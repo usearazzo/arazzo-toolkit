@@ -476,6 +476,41 @@ describe('usearazzo run-workflow', function () {
     }
   });
 
+  describe('values that are not strings', function () {
+    const integerHeader = path.join(fixtures, 'integer-header.arazzo.yaml');
+
+    it('should print an integer header with --verbose', async function () {
+      const { stdout, stderr } = await run([
+        integerHeader,
+        '-w',
+        'lookUp',
+        '--server',
+        api,
+        '--verbose',
+      ]);
+      expect(stderr).to.equal('');
+      expect(stdout).to.include(`\n      GET ${api}/pets\n      X-Limit: 5\n`);
+      expect(requests).to.have.lengthOf(2);
+    });
+
+    it('should finish the run when a step cannot be printed', async function () {
+      await withTmpDir(async (dir) => {
+        // JSON has no BigInt, and the unmet criterion of the second step prints one
+        fs.writeFileSync(
+          path.join(dir, 'usearazzo.config.mjs'),
+          'export default { runner: { execute: { inputs: { limit: 1n } } } };\n',
+        );
+        const { stdout, stderr, code } = await run(
+          [integerHeader, '-w', 'lookUp', '--server', api],
+          dir,
+        );
+        expect(code).to.equal(1);
+        expect(stderr).to.match(/^Warning: part of the output is missing: TypeError: .*BigInt\n$/);
+        expect(stdout).to.include('\n✖ failed  2 steps (1 failed), 3 checks (1 failed)');
+      });
+    });
+  });
+
   describe('retry action that references a step', function () {
     it('should show the request of the retrying step, not of the referenced one', async function () {
       // the referenced step's request fails in the transport, which ends the run
@@ -559,6 +594,44 @@ describe('usearazzo run-workflow', function () {
         expect(stderr).to.include('workflow "REDACTED REDACTED x" not found');
       });
     });
+  });
+
+  describe('secrets in the URL of the document', function () {
+    const documents = http.createServer((req, res) => {
+      const file = path.join(fixtures, path.basename(new URL(req.url!, api).pathname));
+      if (!fs.existsSync(file)) res.writeHead(404);
+      res.end(fs.existsSync(file) ? fs.readFileSync(file) : '');
+    });
+
+    for (const format of [[], ['--json']]) {
+      it(`should never be printed with ${format[0] ?? 'the default output'}`, async function () {
+        await withServer(documents, async (origin) => {
+          const withUserinfo = origin.replace('://', '://alice:hunter%402@');
+          for (const url of [`${origin}/NAME?token=s3cr3t%2F1&v=2`, `${withUserinfo}/NAME?v=2`]) {
+            for (const [name, exitCode] of [
+              ['adopt-pet.arazzo.yaml', 0],
+              ['missing.yaml', 2],
+            ] as const) {
+              const { stdout, stderr, code } = await run([
+                url.replace('NAME', name),
+                '-w',
+                'adoptPet',
+                '--server',
+                api,
+                '--inputs',
+                inline(inputs),
+                ...format,
+              ]);
+              expect(code).to.equal(exitCode);
+              expect(stdout + stderr)
+                .to.include('REDACTED')
+                .and.include('v=2')
+                .and.not.match(/s3cr3t|hunter/);
+            }
+          }
+        });
+      });
+    }
   });
 
   describe('maskSecrets', function () {
@@ -783,6 +856,56 @@ describe('usearazzo run-workflow', function () {
       expect(supportsBuiltInValidator({ intersection: () => {} })).to.equal(true);
     });
 
+    describe('when a package of the built-in validator cannot be imported', function () {
+      // a configuration that makes the import fail, with inputs that fail the schema
+      const runWith = async (code: string, load: string, args: string[]): Promise<RunResult> => {
+        let result: RunResult | undefined;
+        await withTmpDir(async (dir) => {
+          fs.writeFileSync(
+            path.join(dir, 'usearazzo.config.mjs'),
+            "import { registerHooks } from 'node:module';\n" +
+              'registerHooks({ resolve: (specifier, context, nextResolve) => {\n' +
+              "  if (specifier !== '@hyperjump/browser') return nextResolve(specifier, context);\n" +
+              `  throw Object.assign(new Error('no browser'), { code: '${code}' });\n` +
+              '} });\n' +
+              `export default { runner: { load: ${load} } };\n`,
+          );
+          const unchecked = inline({ ...inputs, petId: '1' });
+          result = await run(
+            [document, '-w', 'adoptPet', '--server', api, '--inputs', unchecked, ...args],
+            dir,
+          );
+        });
+        return result!;
+      };
+
+      it('should run with one warning when it is not installed', async function () {
+        const { stderr, code } = await runWith('ERR_MODULE_NOT_FOUND', '{}', []);
+        expect(code).to.equal(0);
+        expect(stderr).to.equal(
+          'Warning: inputs are not validated: the packages of the built-in validator are not installed: no browser\n',
+        );
+      });
+
+      it('should fail with exit code 2 for any other error', async function () {
+        const { stderr, code } = await runWith('ERR_OTHER', '{}', []);
+        expect(code).to.equal(2);
+        expect(stderr).to.equal('Error: no browser\n');
+        expect(requests).to.be.empty;
+      });
+
+      it('should not matter when the built-in validator is not used', async function () {
+        const own = '{ inputsValidator: { validate: async () => [] } }';
+        for (const result of [
+          await runWith('ERR_OTHER', '{}', ['--no-validate-inputs']),
+          await runWith('ERR_OTHER', own, []),
+        ]) {
+          expect(result.stderr).to.equal('');
+          expect(result.code).to.equal(0);
+        }
+      });
+    });
+
     it('should stop before the first request when the inputs fail the schema', async function () {
       const { stdout, stderr, code } = await run([
         document,
@@ -942,7 +1065,7 @@ describe('usearazzo run-workflow', function () {
       const { stderr, code } = await run([twoDocuments, '-w', 'lookUp', '--server', api]);
       expect(code).to.equal(0);
       expect(stderr).to.equal(
-        'Warning: --server without source= does not cover the Arazzo source descriptions adoption: steps of workflows in them keep the servers their own descriptions declare\n',
+        'Warning: --server without source= covers the OpenAPI documents this document names: other OpenAPI documents used by workflows of adoption keep the servers they declare\n',
       );
       const named = await run([twoDocuments, '-w', 'lookUp', '--server', `petstore=${api}`]);
       expect(named.code).to.equal(0);
@@ -961,10 +1084,53 @@ describe('usearazzo run-workflow', function () {
       ]);
       expect(code).to.equal(2);
       expect(stderr).to.equal(
-        `Error: --server "petshop=${api}" is neither a URL nor source=url with a source description of the document (petstore)\n`,
+        `Error: --server "petshop=${api}" is neither an HTTP(S) URL nor source=url with a source description of the document (petstore)\n`,
       );
       expect(requests).to.be.empty;
     });
+
+    describe('with two source descriptions of one OpenAPI document', function () {
+      const shared = path.join(fixtures, 'shared-openapi.arazzo.yaml');
+      const args = [shared, '-w', 'lookUp', '--inputs', inline(inputs), '--server'];
+      const urls = ['/api/pets/1', '/api/pets/2', '/api/login', '/api/pets/1'];
+
+      it('should use a bare URL for both, and for a sub-workflow in another document', async function () {
+        const { code } = await run([...args, api]);
+        expect(code).to.equal(0);
+        expect(requests.map((request) => request.url)).to.deep.equal(urls);
+      });
+
+      it('should lay a bare URL over the one the configuration has an entry for', async function () {
+        await withTmpDir(async (dir) => {
+          const securities = { authorized: { apiKey: 'key-1' } };
+          fs.writeFileSync(
+            path.join(dir, '.usearazzo.json'),
+            JSON.stringify({
+              runner: { execute: { executeOptions: { samePetstore: { securities } } } },
+            }),
+          );
+          const { code } = await run([...args, api], dir);
+          expect(code).to.equal(0);
+          expect(requests.map((request) => request.url)).to.deep.equal(urls);
+          expect(requests.every((request) => request.headers['x-api-key'] === 'key-1')).to.be.true;
+        });
+      });
+
+      it('should not use the server of a named one for the other', async function () {
+        const { stdout } = await run([...args, `petstore=${api}/named`, '--server', api]);
+        expect(stdout).to.include(`first  GET ${api}/named/pets/1`);
+        const other = await run([...args, `petstore=${api}`, '--server', `${api}/bare`]);
+        expect(other.stdout).to.include(`second  GET ${api}/bare/pets/2`);
+      });
+    });
+
+    for (const value of ['localhost:8080', 'petstore=localhost:8080', 'petstore=']) {
+      it(`should fail with exit code 2 for ${value}`, async function () {
+        const { stderr, code } = await run([document, '-w', 'adoptPet', '--server', value]);
+        expect(code).to.equal(2);
+        expect(stderr).to.match(/^Error: --server "\S+" .*an HTTP\(S\) URL/);
+      });
+    }
 
     it('should fail with exit code 2 for a source description given twice', async function () {
       const { stderr, code } = await run([
@@ -1078,6 +1244,40 @@ describe('usearazzo run-workflow', function () {
         expect(code).to.equal(2);
         expect(stderr).to.include("'runner.execute' must be a mapping");
       });
+    });
+
+    for (const value of ['inputs.yaml', '[1, 2]']) {
+      it(`should fail with exit code 2 when runner.execute.inputs is ${value}`, async function () {
+        await withTmpDir(async (dir) => {
+          const file = path.join(dir, '.usearazzo.yaml');
+          fs.writeFileSync(file, `runner:\n  execute:\n    inputs: ${value}\n`);
+          const { stderr, code } = await run([document, '-w', 'adoptPet'], dir);
+          expect(code).to.equal(2);
+          expect(stderr).to.equal(
+            `Error: invalid configuration file ${file}: 'runner.execute.inputs' must be a mapping\n`,
+          );
+        });
+      });
+    }
+  });
+
+  describe('closed output', function () {
+    it('should not stop the run', async function () {
+      const child = spawn(
+        'node',
+        [
+          ...[bin, 'run-workflow', document, '-w', 'adoptPet', '--server', api],
+          ...['--inputs', inline(inputs), '--verbose'],
+        ],
+        { env, cwd: emptyCwd },
+      );
+      child.stdout.destroy();
+      child.stderr.destroy();
+      const code = await new Promise<number | null>((resolve) => {
+        child.on('close', resolve);
+      });
+      expect(code).to.equal(0);
+      expect(requests).to.have.lengthOf(2);
     });
   });
 

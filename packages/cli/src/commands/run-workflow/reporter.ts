@@ -197,7 +197,18 @@ class StylishReporter {
     this.#options = options;
   }
 
+  // an error thrown by an observer stops the run, and what cannot be printed is no
+  // reason to leave the requests of a workflow half sent
   readonly observer = (event: ArazzoRunnerEvent): void => {
+    try {
+      this.#report(event);
+    } catch (error: unknown) {
+      const warning = `Warning: part of the output is missing: ${String(error)}`;
+      process.stderr.write(`${this.#options.mask(sanitize(warning))}\n`);
+    }
+  };
+
+  #report(event: ArazzoRunnerEvent): void {
     const frame = this.#frames.at(-1);
     // a retry action's step reference runs a step within this one, without a
     // step:start: its request and criteria are not this step's. Told by the
@@ -271,7 +282,7 @@ class StylishReporter {
       default:
         break;
     }
-  };
+  }
 
   summary(result: WorkflowExecutionResult, settled: WorkflowExecutionResult): void {
     const passed = result.settledStatus !== 'failed';
