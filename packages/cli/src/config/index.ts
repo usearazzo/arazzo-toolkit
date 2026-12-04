@@ -70,8 +70,8 @@ export const loadConfig = async ({
   config: configPath,
   allowJsConfig = true,
 }: LoadConfigOptions = {}): Promise<Config> => {
-  const jsConfigEnabled = isJsConfigOnByEnv() && allowJsConfig;
-  const absPath = configPath !== undefined ? path.resolve(configPath) : discover(jsConfigEnabled);
+  const jsConfigAllowed = isJsConfigOnByEnv() && allowJsConfig;
+  const absPath = configPath !== undefined ? path.resolve(configPath) : discover(jsConfigAllowed);
 
   if (absPath === undefined) {
     return {};
@@ -79,7 +79,7 @@ export const loadConfig = async ({
 
   let config: unknown;
   if (isJavaScript(absPath)) {
-    if (!jsConfigEnabled) {
+    if (!jsConfigAllowed) {
       throw new Error(
         `cannot load configuration file ${absPath}: JavaScript configuration is turned off (--no-js-config or USEARAZZO_JS_CONFIG)`,
       );

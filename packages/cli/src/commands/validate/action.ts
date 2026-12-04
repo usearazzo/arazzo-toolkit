@@ -14,6 +14,7 @@ export interface ValidateActionOptions {
   maxProblems?: number;
   failSeverity?: string;
   config?: string;
+  // --no-js-config, under the name commander derives from the flag
   jsConfig?: boolean;
 }
 

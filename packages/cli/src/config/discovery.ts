@@ -33,9 +33,9 @@ export const isJavaScript = (filePath: string): boolean =>
 
 // the configuration file to load among those present in the current working
 // directory; reports on stderr the files it skips or ignores
-export const discover = (jsConfig: boolean): string | undefined => {
+export const discover = (allowJsConfig: boolean): string | undefined => {
   const present = CONFIG_FILENAMES.filter((filename) => fs.existsSync(path.resolve(filename)));
-  const skipped = jsConfig ? [] : present.filter(isJavaScript);
+  const skipped = allowJsConfig ? [] : present.filter(isJavaScript);
   const usable = present.filter((filename) => !skipped.includes(filename));
 
   if (skipped.length > 0) {
