@@ -1,4 +1,3 @@
-import { evaluate } from '@swaggerexpert/json-pointer';
 import ShortUniqueId from 'short-unique-id';
 import {
   InvalidSchemaError,
@@ -6,20 +5,6 @@ import {
   type SchemaValidator,
   type SchemaViolation,
 } from '@usearazzo/runner';
-
-/**
- * The part of a hyperjump output unit this validator reads.
- * @public
- */
-export interface HyperjumpOutputUnit {
-  readonly keyword: string;
-  readonly absoluteKeywordLocation: string;
-  readonly instanceLocation: string;
-  readonly errors?: readonly HyperjumpOutputUnit[];
-}
-
-// the name the library gives the unit of a boolean schema, which is no keyword
-const BOOLEAN_SCHEMA = 'validate';
 
 /**
  * The part of a `@hyperjump/json-schema` dialect module this validator uses,
@@ -33,42 +18,57 @@ const BOOLEAN_SCHEMA = 'validate';
 export interface Hyperjump {
   registerSchema(schema: never, retrievalUri: string, contextDialectId: string): void;
   unregisterSchema(retrievalUri: string): void;
-  validate(uri: string): Promise<
-    (
-      value: never,
-      outputFormat: 'DETAILED',
-    ) => {
-      readonly valid: boolean;
-      readonly errors?: readonly HyperjumpOutputUnit[];
-    }
-  >;
+  validate(
+    uri: string,
+  ): Promise<(value: never, outputFormat: 'BASIC') => { readonly valid: boolean }>;
 }
 
 /**
- * A {@link SchemaValidator} backed by `@hyperjump/json-schema`, which the
- * application installs and imports itself, and hands in:
+ * One error as `@hyperjump/json-schema-errors` describes it.
+ * @public
+ */
+export interface HyperjumpError {
+  readonly message: string;
+  readonly instanceLocation: string;
+  readonly schemaLocations: readonly string[];
+  readonly alternatives?: readonly (readonly HyperjumpError[])[];
+}
+
+/**
+ * The part of `@hyperjump/json-schema-errors` this validator uses.
+ * @public
+ */
+export interface HyperjumpErrors {
+  jsonSchemaErrors(
+    output: never,
+    schemaUri: string,
+    instance: never,
+  ): Promise<readonly HyperjumpError[]>;
+}
+
+/**
+ * A {@link SchemaValidator} backed by `@hyperjump/json-schema`, with its
+ * violations worded by `@hyperjump/json-schema-errors`. The application
+ * installs and imports both itself, and hands them in:
  *
  * ```js
  * import * as hyperjump from '@hyperjump/json-schema/draft-2020-12';
+ * import * as hyperjumpErrors from '@hyperjump/json-schema-errors';
  * import { HyperjumpSchemaValidator } from '@usearazzo/runner/schema-validation/hyperjump';
  *
- * const inputsValidator = new HyperjumpSchemaValidator(hyperjump);
+ * const inputsValidator = new HyperjumpSchemaValidator(hyperjump, hyperjumpErrors);
  * ```
  *
- * The library is an ES module. A CommonJS module loads it with
- * `await import('@hyperjump/json-schema/draft-2020-12')`.
+ * Both libraries are ES modules. A CommonJS module loads them with
+ * `await import(...)`.
  *
  * - **Dialect.** The one of the module handed in knows the schemas it is
  *   given. A schema that declares another `$schema` is read under it only if
  *   the application has imported that dialect of the library as well.
  * - **`format`.** Enforced or not as the library is set up; by default it is
  *   not, as 2020-12 has it: `format` is an annotation.
- * - **Violations.** One per keyword the value fails, at the deepest level
- *   that says something: a failing `properties` is reported as the keywords
- *   of the member that fails. A failing `anyOf`, `oneOf`, `not` or `contains`
- *   is reported as that keyword, once, since it is failed as a whole. Each
- *   member a `false` schema rejects is reported at that member, by the
- *   keyword the schema sits under, e.g. `additionalProperties`.
+ * - **Violations.** What `@hyperjump/json-schema-errors` reports, in its
+ *   words, with the locations made relative to the schema that was given.
  * - **A schema that cannot be used** (not a valid schema, an unknown dialect,
  *   a reference that cannot be resolved) makes `validate` reject with
  *   `InvalidSchemaError`, the library's error as its `cause`.
@@ -79,15 +79,14 @@ export interface Hyperjump {
  * @public
  */
 class HyperjumpSchemaValidator implements SchemaValidator {
-  // the keywords a value fails as a whole: which of the schemas under one it
-  // should have satisfied, or which item, is not for the validator to say
-  static readonly #WHOLE: ReadonlySet<string> = new Set(['anyOf', 'oneOf', 'not', 'contains']);
   static readonly #IDS = new ShortUniqueId({ length: 16 });
 
   readonly #hyperjump: Hyperjump;
+  readonly #hyperjumpErrors: HyperjumpErrors;
 
-  constructor(hyperjump: Hyperjump) {
+  constructor(hyperjump: Hyperjump, hyperjumpErrors: HyperjumpErrors) {
     this.#hyperjump = hyperjump;
+    this.#hyperjumpErrors = hyperjumpErrors;
   }
 
   async validate(
@@ -111,165 +110,37 @@ class HyperjumpSchemaValidator implements SchemaValidator {
         throw new InvalidSchemaError('The schema cannot be used to validate', { cause: error });
       }
 
-      const output = compiled(value as never, 'DETAILED');
-      const resources = this.#resources(schema, uri);
-      return this.#failed(output.errors ?? []).map((unit) =>
-        this.#violation(unit, resources, value),
+      const output = compiled(value as never, 'BASIC');
+      if (output.valid) return [];
+
+      // while the schema is still registered: the errors are worded from it
+      const errors = await this.#hyperjumpErrors.jsonSchemaErrors(
+        output as never,
+        uri,
+        value as never,
       );
+      return errors.map((error) => this.#violation(error, uri));
     } finally {
       this.#hyperjump.unregisterSchema(uri);
     }
   }
 
-  /**
-   * The units of the library's output that say what the value fails: the
-   * deepest ones, without the applicators (`properties`, `allOf`, ...) that
-   * only fail because something under them does.
-   */
-  #failed(
-    units: readonly HyperjumpOutputUnit[],
-    parent?: HyperjumpOutputUnit,
-  ): HyperjumpOutputUnit[] {
-    return units.flatMap((unit) => {
-      // a boolean schema that says no has no keyword of its own. What fails
-      // is the keyword it sits under, at the place the boolean schema names:
-      // `additionalProperties`, at each property it rejects
-      if (this.#isBooleanSchema(unit)) {
-        return parent ? [{ ...parent, instanceLocation: unit.instanceLocation }] : [unit];
-      }
-
-      const under = unit.errors ?? [];
-      if (under.length === 0 || this.#isFailedAsWhole(unit)) return [unit];
-
-      return this.#failed(under, unit);
-    });
-  }
-
-  #violation(
-    unit: HyperjumpOutputUnit,
-    resources: ReadonlyMap<string, unknown>,
-    value: unknown,
-  ): SchemaViolation {
-    // a schema that is `false` altogether sits under no keyword
-    const keyword = this.#isBooleanSchema(unit) ? 'false' : this.#keyword(unit);
-    const instanceLocation = this.#instanceLocation(unit);
-    const where = instanceLocation === '' ? 'the value' : `"${instanceLocation}"`;
-    const detail = this.#detail(unit, resources, this.#at(value, instanceLocation));
-
-    return { instanceLocation, keyword, message: `${where} fails "${keyword}"${detail}` };
-  }
-
-  /**
-   * What a message adds after the keyword: what the schema asks for there,
-   * when that reads well. Never the value itself, which may be a credential.
-   */
-  #detail(
-    unit: HyperjumpOutputUnit,
-    resources: ReadonlyMap<string, unknown>,
-    instance: unknown,
-  ): string {
-    if (this.#isBooleanSchema(unit)) return '';
-
-    const expected = this.#expected(unit, resources);
-    if (this.#keyword(unit) === 'required' && Array.isArray(expected)) {
-      // the names that are missing, not every name the schema requires
-      const missing = expected.filter(
-        (name) => typeof name === 'string' && !this.#has(instance, name),
-      );
-      return `: missing ${missing.map((name) => JSON.stringify(name)).join(', ')}`;
-    }
-    return this.#isPlain(expected) ? `: ${JSON.stringify(expected)}` : '';
-  }
-
-  /**
-   * The name of a unit's keyword: the last segment of the URI the library
-   * names it by.
-   */
-  #keyword(unit: HyperjumpOutputUnit): string {
-    return unit.keyword.slice(unit.keyword.lastIndexOf('/') + 1);
-  }
-
-  #isBooleanSchema(unit: HyperjumpOutputUnit): boolean {
-    return this.#keyword(unit) === BOOLEAN_SCHEMA;
-  }
-
-  #isFailedAsWhole(unit: HyperjumpOutputUnit): boolean {
-    return HyperjumpSchemaValidator.#WHOLE.has(this.#keyword(unit));
-  }
-
-  // where in the value a unit fails, as a JSON Pointer. The library writes it
-  // as a URI fragment, "#/paging/limit", and the name of a property with a
-  // star after the hash
-  #instanceLocation(unit: HyperjumpOutputUnit): string {
-    return decodeURIComponent(unit.instanceLocation.replace(/^#\*?/, ''));
-  }
-
-  /**
-   * What the schema asks for at the keyword that failed. The library names a
-   * keyword by the schema resource it sits in and a JSON Pointer from there.
-   */
-  #expected(unit: HyperjumpOutputUnit, resources: ReadonlyMap<string, unknown>): unknown {
-    const [base, fragment = ''] = unit.absoluteKeywordLocation.split('#');
-    const resource = resources.get(this.#normalized(base));
-    return resource === undefined ? undefined : this.#at(resource, decodeURIComponent(fragment));
-  }
-
-  /**
-   * The schema resources of `schema`, by the URI the library knows each
-   * under: `schema` itself under `uri`, and every schema with an `$id` under
-   * that `$id`, resolved against the resource it sits in.
-   */
-  #resources(schema: unknown, uri: string): Map<string, unknown> {
-    const resources = new Map([[this.#normalized(uri), schema]]);
-    this.#collectIdentified(schema, uri, resources);
-    return resources;
-  }
-
-  /**
-   * Adds every schema with an `$id` in `node` to `resources`, `node` itself
-   * included. `base` is the URI of the resource `node` sits in.
-   */
-  #collectIdentified(node: unknown, base: string, resources: Map<string, unknown>): void {
-    if (typeof node !== 'object' || node === null) return;
-
-    let within = base;
-    const { $id } = node as { $id?: unknown };
-    if (typeof $id === 'string' && URL.canParse($id, base)) {
-      within = new URL($id, base).href.split('#')[0];
-      resources.set(within, node);
-    }
-    // the items of an array, or the members of an object
-    for (const member of Object.values(node)) this.#collectIdentified(member, within, resources);
-  }
-
-  #normalized(uri: string): string {
-    return URL.canParse(uri) ? new URL(uri).href : uri;
-  }
-
-  /**
-   * Whether what a keyword asks for reads well in a message: a value that is
-   * not a schema, or a list of such values.
-   */
-  #isPlain(expected: unknown): boolean {
-    if (expected === undefined) return false;
-    if (Array.isArray(expected)) return expected.every((item) => typeof item !== 'object');
-    return typeof expected !== 'object' || expected === null;
-  }
-
-  /**
-   * The value a JSON Pointer names in `document`, or `undefined` when it names
-   * none.
-   */
-  #at(document: unknown, pointer: string): unknown {
-    try {
-      return evaluate(document, pointer);
-    } catch {
-      return undefined;
-    }
-  }
-
-  #has(value: unknown, name: string): boolean {
-    return typeof value === 'object' && value !== null && Object.hasOwn(value, name);
+  #violation(error: HyperjumpError, uri: string): SchemaViolation {
+    return {
+      // the library writes it as a URI fragment, "#/paging/limit", and the
+      // name of a property with a star after the hash
+      instanceLocation: decodeURIComponent(error.instanceLocation.replace(/^#\*?/, '')),
+      // without the URI of this call, which means nothing to anyone else
+      schemaLocations: error.schemaLocations.map((location) =>
+        location.startsWith(uri) ? location.slice(uri.length) : location,
+      ),
+      message: error.message,
+      ...(error.alternatives && {
+        alternatives: error.alternatives.map((alternative) =>
+          alternative.map((inner) => this.#violation(inner, uri)),
+        ),
+      }),
+    };
   }
 }
 

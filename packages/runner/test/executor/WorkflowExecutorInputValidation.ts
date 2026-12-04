@@ -19,7 +19,7 @@ import {
   type SchemaViolation,
 } from '../../src/index.ts';
 import { HyperjumpSchemaValidator } from '../../src/schema-validation/hyperjump/index.ts';
-import { loadHyperjump } from '../schema-validation/hyperjump.ts';
+import { loadHyperjump, loadHyperjumpErrors } from '../schema-validation/hyperjump.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fixturesPath = path.join(__dirname, '..', 'fixtures');
@@ -63,7 +63,10 @@ describe('WorkflowExecutor input validation', function () {
   before(async function () {
     registry = new DocumentRegistry();
     entry = await registry.acquireEntryDocument(entryPath);
-    hyperjumpValidator = new HyperjumpSchemaValidator(await loadHyperjump());
+    hyperjumpValidator = new HyperjumpSchemaValidator(
+      await loadHyperjump(),
+      await loadHyperjumpErrors(),
+    );
   });
 
   /**
@@ -236,14 +239,14 @@ describe('WorkflowExecutor input validation', function () {
       );
 
       assert.deepEqual(
-        error.violations.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
+        error.violations.map(({ instanceLocation, message }) => [instanceLocation, message]),
         [
-          ['', 'required'],
-          ['/limit', 'type'],
-          ['/paging/offset', 'minimum'],
+          ['', 'Missing required property: username'],
+          ['/limit', 'Expected an integer'],
+          ['/paging/offset', 'Expected a number greater than or equal to 0'],
         ],
       );
-      assert.match(error.message, /missing "username"/);
+      assert.match(error.message, /Missing required property: username/);
     });
 
     specify('should throw for a default that fails its own schema', async function () {
@@ -307,7 +310,7 @@ describe('WorkflowExecutor input validation', function () {
       const error = await captureInvalidInputs(
         executor.execute('takesDateAndFile', { inputs: { takenAt: new Date(0) } }),
       );
-      assert.match(error.message, /missing "avatar"/);
+      assert.match(error.message, /Missing required property: avatar/);
     });
   });
 
@@ -331,8 +334,8 @@ describe('WorkflowExecutor input validation', function () {
       // the workflow that was called, with the value the step passed on
       assert.strictEqual(error.workflowId, 'requiresInputs');
       assert.deepEqual(
-        error.violations.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
-        [['/limit', 'type']],
+        error.violations.map(({ instanceLocation, message }) => [instanceLocation, message]),
+        [['/limit', 'Expected an integer']],
       );
     });
   });
@@ -433,8 +436,8 @@ describe('WorkflowExecutor input validation', function () {
 
       const error = await captureInvalidInputs(executor.execute('transfersWithWrongType'));
       assert.deepEqual(
-        error.violations.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
-        [['/username', 'type']],
+        error.violations.map(({ instanceLocation, message }) => [instanceLocation, message]),
+        [['/username', 'Expected a string']],
       );
       assert.lengthOf(calls, 1);
     });
@@ -484,8 +487,8 @@ describe('WorkflowExecutor input validation', function () {
       );
 
       assert.deepEqual(
-        error.violations.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
-        [['/label', 'type']],
+        error.violations.map(({ instanceLocation, message }) => [instanceLocation, message]),
+        [['/label', 'Expected a string']],
       );
     });
 
@@ -498,7 +501,7 @@ describe('WorkflowExecutor input validation', function () {
         const error = await captureInvalidInputs(
           executor.execute('openAPI30Inputs', { inputs: { note: null } }),
         );
-        assert.strictEqual(error.violations[0].keyword, 'type');
+        assert.strictEqual(error.violations[0].message, 'Expected a string');
       },
     );
 

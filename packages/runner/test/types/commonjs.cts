@@ -7,10 +7,12 @@ import { ArazzoRunnerInstrumentation } from '@usearazzo/runner/observability/ope
 import {
   HyperjumpSchemaValidator,
   type Hyperjump,
+  type HyperjumpErrors,
 } from '@usearazzo/runner/schema-validation/hyperjump';
 
 // a CommonJS module loads the library with `await import(...)`
 declare const hyperjump: Hyperjump;
+declare const hyperjumpErrors: HyperjumpErrors;
 
 const redactor = new Redactor();
 const log = loggingObserver(({ level, message }) => console[level](message), { redactor });
@@ -18,5 +20,5 @@ const events = eventStream({ redactor });
 export const instrumentation = new ArazzoRunnerInstrumentation({ enabled: false });
 export const runner = ArazzoRunner.load('workflow.arazzo.yaml', {
   observer: combineObservers(log, events.observer),
-  inputsValidator: new HyperjumpSchemaValidator(hyperjump),
+  inputsValidator: new HyperjumpSchemaValidator(hyperjump, hyperjumpErrors),
 });

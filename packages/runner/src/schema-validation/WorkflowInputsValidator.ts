@@ -69,7 +69,9 @@ class WorkflowInputsValidator {
 
     throw new InvalidInputsError(
       `the inputs of workflow "${workflowId}" fail its "inputs" schema: ${violations
-        .map((violation) => violation.message)
+        .map(({ instanceLocation, message }) =>
+          instanceLocation === '' ? message : `"${instanceLocation}": ${message}`,
+        )
         .join('; ')}`,
       { workflowId, violations },
     );

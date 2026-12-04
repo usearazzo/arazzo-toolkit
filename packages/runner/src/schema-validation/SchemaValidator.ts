@@ -25,14 +25,22 @@ export interface SchemaViolation {
    */
   readonly instanceLocation: string;
   /**
-   * The schema keyword the value fails, e.g. `required` or `type`.
+   * Where in the schema: the keywords, or the schemas, the value fails there,
+   * each as a URI reference relative to the schema that was validated
+   * against, e.g. `#/properties/limit/type`. More than one when the validator
+   * reports several as one violation.
    */
-  readonly keyword: string;
+  readonly schemaLocations: readonly string[];
   /**
-   * Human-readable: names the location and the keyword, and what the schema
-   * asks for. Never the value itself, which may be a credential.
+   * Human-readable: what the schema asks for. Not the location, and never the
+   * value itself, which may be a credential.
    */
   readonly message: string;
+  /**
+   * For a violation of a choice (`anyOf`, `oneOf`, ...): why each of the
+   * alternatives fails, when the validator says.
+   */
+  readonly alternatives?: readonly (readonly SchemaViolation[])[];
 }
 
 /**

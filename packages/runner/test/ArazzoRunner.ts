@@ -18,7 +18,7 @@ import {
   type RequestInterceptor,
 } from '../src/index.ts';
 import { HyperjumpSchemaValidator } from '../src/schema-validation/hyperjump/index.ts';
-import { loadHyperjump } from './schema-validation/hyperjump.ts';
+import { loadHyperjump, loadHyperjumpErrors } from './schema-validation/hyperjump.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fixturesPath = path.join(__dirname, 'fixtures');
@@ -370,7 +370,10 @@ describe('ArazzoRunner', function () {
       const calls: OpenAPIOperationRequest[] = [];
       const runner = await ArazzoRunner.load(inputValidationPath, {
         httpClient: makeHTTPClient(calls),
-        inputsValidator: new HyperjumpSchemaValidator(await loadHyperjump()),
+        inputsValidator: new HyperjumpSchemaValidator(
+          await loadHyperjump(),
+          await loadHyperjumpErrors(),
+        ),
       });
 
       const error = await captureRejection(runner.execute('requiresInputs'));

@@ -4,8 +4,9 @@ import { InvalidSchemaError, SchemaDialect } from '../../src/index.ts';
 import {
   HyperjumpSchemaValidator,
   type Hyperjump,
+  type HyperjumpErrors,
 } from '../../src/schema-validation/hyperjump/index.ts';
-import { loadHyperjump } from './hyperjump.ts';
+import { loadHyperjump, loadHyperjumpErrors } from './hyperjump.ts';
 
 const options = { dialect: SchemaDialect.JSONSchema202012 };
 
@@ -20,14 +21,16 @@ const captureRejection = async (promise: Promise<unknown>): Promise<Error> => {
 
 describe('HyperjumpSchemaValidator', function () {
   let hyperjump: Hyperjump;
+  let hyperjumpErrors: HyperjumpErrors;
   let validator: HyperjumpSchemaValidator;
 
   before(async function () {
     hyperjump = await loadHyperjump();
+    hyperjumpErrors = await loadHyperjumpErrors();
   });
 
   beforeEach(function () {
-    validator = new HyperjumpSchemaValidator(hyperjump);
+    validator = new HyperjumpSchemaValidator(hyperjump, hyperjumpErrors);
   });
 
   const schema = {
@@ -57,20 +60,23 @@ describe('HyperjumpSchemaValidator', function () {
       assert.deepEqual(violations, [
         {
           instanceLocation: '',
-          keyword: 'required',
-          message: 'the value fails "required": missing "password"',
+          schemaLocations: ['#/required'],
+          message: 'Missing required property: password',
         },
       ]);
     });
 
-    specify('should report every violation, each at the keyword that fails', async function () {
+    specify('should report every violation, each where the schema fails', async function () {
       const violations = await validator.validate(schema, { username: 42 }, options);
 
-      assert.deepEqual(
-        violations.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
+      assert.sameDeepMembers(
+        violations.map(({ instanceLocation, schemaLocations }) => [
+          instanceLocation,
+          schemaLocations,
+        ]),
         [
-          ['', 'required'],
-          ['/username', 'type'],
+          ['', ['#/required']],
+          ['/username', ['#/properties/username/type']],
         ],
       );
     });
@@ -85,20 +91,22 @@ describe('HyperjumpSchemaValidator', function () {
       assert.deepEqual(violations, [
         {
           instanceLocation: '/paging/limit',
-          keyword: 'minimum',
-          message: '"/paging/limit" fails "minimum": 1',
+          schemaLocations: ['#/properties/paging/properties/limit/minimum'],
+          message: 'Expected a number greater than or equal to 1',
         },
       ]);
     });
 
     specify('should say what the schema asks for, never the value', async function () {
+      const secret = { type: 'string', minLength: 20, pattern: '^a', enum: ['x'], const: 'x' };
+
       const violations = await validator.validate(
-        schema,
-        { username: 'u', password: 'p', paging: { limit: 's3cret' } },
+        { properties: { limit: { type: 'integer' }, token: secret }, uniqueItems: true },
+        { limit: 's3cret', token: 's3cret' },
         options,
       );
 
-      assert.strictEqual(violations[0].message, '"/paging/limit" fails "type": "integer"');
+      assert.isNotEmpty(violations);
       assert.notInclude(JSON.stringify(violations), 's3cret');
     });
 
@@ -115,30 +123,9 @@ describe('HyperjumpSchemaValidator', function () {
     specify('should validate against a boolean schema', async function () {
       assert.deepEqual(await validator.validate(true, { anything: 1 }, options), []);
       assert.deepEqual(await validator.validate(false, { anything: 1 }, options), [
-        { instanceLocation: '', keyword: 'false', message: 'the value fails "false"' },
+        { instanceLocation: '', schemaLocations: ['#'], message: 'A value is not allowed here' },
       ]);
     });
-
-    specify(
-      'should report the member additionalProperties rejects, by that keyword',
-      async function () {
-        const closed = {
-          type: 'object',
-          additionalProperties: false,
-          properties: { a: { type: 'string' } },
-        };
-
-        const violations = await validator.validate(closed, { a: 'x', b: 1 }, options);
-
-        assert.deepEqual(violations, [
-          {
-            instanceLocation: '/b',
-            keyword: 'additionalProperties',
-            message: '"/b" fails "additionalProperties": false',
-          },
-        ]);
-      },
-    );
 
     specify('should report every member additionalProperties rejects', async function () {
       const closed = { type: 'object', additionalProperties: false, properties: { a: {} } };
@@ -146,30 +133,52 @@ describe('HyperjumpSchemaValidator', function () {
       const violations = await validator.validate(closed, { a: 1, b: 2, c: 3 }, options);
 
       assert.deepEqual(
-        violations.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
+        violations.map(({ instanceLocation, schemaLocations }) => [
+          instanceLocation,
+          schemaLocations,
+        ]),
         [
-          ['/b', 'additionalProperties'],
-          ['/c', 'additionalProperties'],
+          ['/b', ['#/additionalProperties']],
+          ['/c', ['#/additionalProperties']],
+        ],
+      );
+    });
+
+    specify('should report a false property schema beside other failures', async function () {
+      const violations = await validator.validate(
+        { properties: { a: false, b: { type: 'string' } } },
+        { a: 1, b: 2 },
+        options,
+      );
+
+      assert.sameDeepMembers(
+        violations.map(({ instanceLocation, schemaLocations }) => [
+          instanceLocation,
+          schemaLocations,
+        ]),
+        [
+          ['/a', ['#/properties/a']],
+          ['/b', ['#/properties/b/type']],
         ],
       );
     });
 
     specify(
-      'should report a false property schema by properties, beside other failures',
+      'should report one violation for what several keywords ask together',
       async function () {
         const violations = await validator.validate(
-          { properties: { a: false, b: { type: 'string' } } },
-          { a: 1, b: 2 },
+          { allOf: [{ required: ['a'] }, { required: ['b'] }] },
+          {},
           options,
         );
 
-        assert.deepEqual(
-          violations.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
-          [
-            ['/a', 'properties'],
-            ['/b', 'type'],
-          ],
-        );
+        assert.deepEqual(violations, [
+          {
+            instanceLocation: '',
+            schemaLocations: ['#/allOf/0/required', '#/allOf/1/required'],
+            message: 'Missing required properties: a and b',
+          },
+        ]);
       },
     );
 
@@ -180,9 +189,9 @@ describe('HyperjumpSchemaValidator', function () {
         options,
       );
 
-      assert.deepEqual(violations, [
-        { instanceLocation: '', keyword: 'contains', message: 'the value fails "contains"' },
-      ]);
+      assert.lengthOf(violations, 1);
+      assert.strictEqual(violations[0].instanceLocation, '');
+      assert.deepEqual(violations[0].schemaLocations, ['#/contains']);
     });
 
     specify('should locate a property name that propertyNames rejects', async function () {
@@ -193,22 +202,37 @@ describe('HyperjumpSchemaValidator', function () {
       );
 
       assert.deepEqual(
-        violations.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
-        [['/b', 'pattern']],
+        violations.map(({ instanceLocation, schemaLocations }) => [
+          instanceLocation,
+          schemaLocations,
+        ]),
+        [['/b', ['#/propertyNames/pattern']]],
       );
     });
 
-    specify('should report a failed anyOf once, not each of its branches', async function () {
-      const violations = await validator.validate(
-        { properties: { a: { anyOf: [{ type: 'string' }, { type: 'integer' }] } } },
-        { a: true },
-        options,
-      );
+    specify(
+      'should report a failed anyOf once, with why each alternative fails',
+      async function () {
+        const violations = await validator.validate(
+          { properties: { a: { anyOf: [{ type: 'string' }, { type: 'integer' }] } } },
+          { a: true },
+          options,
+        );
 
-      assert.deepEqual(violations, [
-        { instanceLocation: '/a', keyword: 'anyOf', message: '"/a" fails "anyOf"' },
-      ]);
-    });
+        assert.lengthOf(violations, 1);
+        assert.strictEqual(violations[0].instanceLocation, '/a');
+        assert.deepEqual(violations[0].schemaLocations, ['#/properties/a/anyOf']);
+        assert.deepEqual(
+          violations[0].alternatives?.map((alternative) =>
+            alternative.map(({ schemaLocations, message }) => [schemaLocations, message]),
+          ),
+          [
+            [[['#/properties/a/anyOf/0/type'], 'Expected a string']],
+            [[['#/properties/a/anyOf/1/type'], 'Expected an integer']],
+          ],
+        );
+      },
+    );
 
     specify(
       'should reject with InvalidSchemaError for a schema that is not valid',
@@ -256,7 +280,7 @@ describe('HyperjumpSchemaValidator', function () {
           hyperjump.unregisterSchema(uri);
         },
       };
-      const recordingValidator = new HyperjumpSchemaValidator(recording);
+      const recordingValidator = new HyperjumpSchemaValidator(recording, hyperjumpErrors);
 
       await recordingValidator.validate({ type: 'object' }, {}, options);
       await captureRejection(recordingValidator.validate({ type: 'nope' }, {}, options));
@@ -273,37 +297,52 @@ describe('HyperjumpSchemaValidator', function () {
         validator.validate(second, {}, options),
       ]);
 
-      assert.strictEqual(firstViolations[0].message, 'the value fails "required": missing "a"');
-      assert.strictEqual(secondViolations[0].message, 'the value fails "required": missing "b"');
+      assert.strictEqual(firstViolations[0].message, 'Missing required property: a');
+      assert.strictEqual(secondViolations[0].message, 'Missing required property: b');
     });
 
-    specify('should say what a schema with a relative $id asks for', async function () {
-      const violations = await validator.validate(
-        { $id: 'inputs', type: 'object', required: ['a'] },
-        {},
-        options,
-      );
+    specify(
+      'should locate a keyword of a schema with a relative $id by that $id',
+      async function () {
+        const violations = await validator.validate(
+          { $id: 'inputs', type: 'object', required: ['a'] },
+          {},
+          options,
+        );
 
-      assert.strictEqual(violations[0].message, 'the value fails "required": missing "a"');
-    });
-
-    specify('should say what a subschema with its own $id asks for', async function () {
-      const violations = await validator.validate(
-        {
-          properties: {
-            a: { $id: 'https://example.com/embedded', type: 'integer' },
-            b: { $id: 'nested/b', type: 'string' },
+        assert.deepEqual(violations, [
+          {
+            instanceLocation: '',
+            schemaLocations: ['inputs#/required'],
+            message: 'Missing required property: a',
           },
-        },
-        { a: 'x', b: 1 },
-        options,
-      );
+        ]);
+      },
+    );
 
-      assert.deepEqual(
-        violations.map(({ message }) => message),
-        ['"/a" fails "type": "integer"', '"/b" fails "type": "string"'],
-      );
-    });
+    specify(
+      'should locate a keyword of a subschema with its own $id by that $id',
+      async function () {
+        const violations = await validator.validate(
+          {
+            properties: {
+              a: { $id: 'https://example.com/embedded', type: 'integer' },
+              b: { $id: 'nested/b', type: 'string' },
+            },
+          },
+          { a: 'x', b: 1 },
+          options,
+        );
+
+        assert.sameDeepMembers(
+          violations.map(({ schemaLocations, message }) => [schemaLocations, message]),
+          [
+            [['https://example.com/embedded#/type'], 'Expected an integer'],
+            [['nested/b#/type'], 'Expected a string'],
+          ],
+        );
+      },
+    );
 
     specify('should accept the same schema again after it rejected', async function () {
       await captureRejection(validator.validate({ type: 'nope' }, {}, options));

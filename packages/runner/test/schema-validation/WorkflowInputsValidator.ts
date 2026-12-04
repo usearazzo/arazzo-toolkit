@@ -95,8 +95,8 @@ describe('WorkflowInputsValidator', function () {
 
     specify('should reject with InvalidInputsError carrying every violation', async function () {
       const violations = [
-        { instanceLocation: '', keyword: 'required', message: 'first' },
-        { instanceLocation: '/b', keyword: 'type', message: 'second' },
+        { instanceLocation: '', schemaLocations: ['#/required'], message: 'first' },
+        { instanceLocation: '/b', schemaLocations: ['#/properties/b/type'], message: 'second' },
       ];
       const { validator } = stubValidator(violations);
 
@@ -107,7 +107,7 @@ describe('WorkflowInputsValidator', function () {
       assert.instanceOf(error, InvalidInputsError);
       assert.strictEqual((error as InvalidInputsError).workflowId, 'w');
       assert.deepEqual((error as InvalidInputsError).violations, violations);
-      assert.match((error as InvalidInputsError).message, /first; second/);
+      assert.match((error as InvalidInputsError).message, /first; "\/b": second/);
     });
 
     specify('should turn an InvalidSchemaError into an ExecutionError', async function () {
