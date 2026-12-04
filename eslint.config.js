@@ -12,7 +12,7 @@ export default tseslint.config(
       '**/dist/**',
       '**/types/**',
       '**/node_modules/**',
-      '**/config/**',
+      'packages/*/config/**',
       '**/.nyc_output/**',
       '**/*.js',
       '**/*.mjs',
@@ -70,7 +70,7 @@ export default tseslint.config(
           devDependencies: [
             'packages/*/test/**/*.ts',
             'packages/*/test/**/*.tsx',
-            '**/config/**',
+            'packages/*/config/**',
             '**/*.config.js',
             '**/*.config.ts',
           ],
