@@ -18,15 +18,6 @@ export interface HyperjumpOutputUnit {
   readonly errors?: readonly HyperjumpOutputUnit[];
 }
 
-/**
- * One thing a value fails: the unit of the keyword it fails, and the unit
- * that says where.
- */
-interface Failure {
-  readonly by: HyperjumpOutputUnit;
-  readonly at: HyperjumpOutputUnit;
-}
-
 // the name the library gives the unit of a boolean schema, which is no keyword
 const BOOLEAN_SCHEMA = 'validate';
 
@@ -122,8 +113,8 @@ class HyperjumpSchemaValidator implements SchemaValidator {
 
       const output = compiled(value as never, 'DETAILED');
       const resources = this.#resources(schema, uri);
-      return this.#failures(output.errors ?? []).map((failure) =>
-        this.#violation(failure, resources, value),
+      return this.#failed(output.errors ?? []).map((unit) =>
+        this.#violation(unit, resources, value),
       );
     } finally {
       this.#hyperjump.unregisterSchema(uri);
@@ -131,25 +122,63 @@ class HyperjumpSchemaValidator implements SchemaValidator {
   }
 
   /**
-   * What the value fails, from the library's output: for each failure the
-   * unit of the keyword that is failed (`by`) and the unit that says where
-   * (`at`), which are the same unit except under a boolean schema.
-   *
-   * The deepest units are taken, without the applicators (`properties`,
-   * `allOf`, ...) that only fail because something under them does. A unit is
-   * not looked under when the value fails its keyword as a whole. A boolean
-   * schema that says no has no keyword of its own, so it is failed by the
-   * keyword it sits under: each property `additionalProperties: false`
-   * rejects is a failure of `additionalProperties`, at that property.
+   * The units of the library's output that say what the value fails: the
+   * deepest ones, without the applicators (`properties`, `allOf`, ...) that
+   * only fail because something under them does.
    */
-  #failures(units: readonly HyperjumpOutputUnit[], parent?: HyperjumpOutputUnit): Failure[] {
+  #failed(
+    units: readonly HyperjumpOutputUnit[],
+    parent?: HyperjumpOutputUnit,
+  ): HyperjumpOutputUnit[] {
     return units.flatMap((unit) => {
-      if (this.#keyword(unit) === BOOLEAN_SCHEMA) return [{ by: parent ?? unit, at: unit }];
+      // a boolean schema that says no has no keyword of its own. What fails
+      // is the keyword it sits under, at the place the boolean schema names:
+      // `additionalProperties`, at each property it rejects
+      if (this.#isBooleanSchema(unit)) {
+        return parent ? [{ ...parent, instanceLocation: unit.instanceLocation }] : [unit];
+      }
 
       const under = unit.errors ?? [];
-      const whole = HyperjumpSchemaValidator.#WHOLE.has(this.#keyword(unit));
-      return under.length === 0 || whole ? [{ by: unit, at: unit }] : this.#failures(under, unit);
+      if (under.length === 0 || this.#isFailedAsWhole(unit)) return [unit];
+
+      return this.#failed(under, unit);
     });
+  }
+
+  #violation(
+    unit: HyperjumpOutputUnit,
+    resources: ReadonlyMap<string, unknown>,
+    value: unknown,
+  ): SchemaViolation {
+    // a schema that is `false` altogether sits under no keyword
+    const keyword = this.#isBooleanSchema(unit) ? 'false' : this.#keyword(unit);
+    const instanceLocation = this.#instanceLocation(unit);
+    const where = instanceLocation === '' ? 'the value' : `"${instanceLocation}"`;
+    const detail = this.#detail(unit, resources, this.#at(value, instanceLocation));
+
+    return { instanceLocation, keyword, message: `${where} fails "${keyword}"${detail}` };
+  }
+
+  /**
+   * What a message adds after the keyword: what the schema asks for there,
+   * when that reads well. Never the value itself, which may be a credential.
+   */
+  #detail(
+    unit: HyperjumpOutputUnit,
+    resources: ReadonlyMap<string, unknown>,
+    instance: unknown,
+  ): string {
+    if (this.#isBooleanSchema(unit)) return '';
+
+    const expected = this.#expected(unit, resources);
+    if (this.#keyword(unit) === 'required' && Array.isArray(expected)) {
+      // the names that are missing, not every name the schema requires
+      const missing = expected.filter(
+        (name) => typeof name === 'string' && !this.#has(instance, name),
+      );
+      return `: missing ${missing.map((name) => JSON.stringify(name)).join(', ')}`;
+    }
+    return this.#isPlain(expected) ? `: ${JSON.stringify(expected)}` : '';
   }
 
   /**
@@ -160,32 +189,19 @@ class HyperjumpSchemaValidator implements SchemaValidator {
     return unit.keyword.slice(unit.keyword.lastIndexOf('/') + 1);
   }
 
-  #violation(
-    { by, at }: Failure,
-    resources: ReadonlyMap<string, unknown>,
-    value: unknown,
-  ): SchemaViolation {
-    // a schema that is `false` altogether sits under no keyword
-    const keyword = this.#keyword(by) === BOOLEAN_SCHEMA ? 'false' : this.#keyword(by);
-    // the library writes locations as URI fragments, `#/paging/limit`, and
-    // the name of a property as `#*/limit`
-    const instanceLocation = decodeURIComponent(at.instanceLocation.replace(/^#\*?/, ''));
-    const where = instanceLocation === '' ? 'the value' : `"${instanceLocation}"`;
-    const expected = this.#expected(by, resources);
+  #isBooleanSchema(unit: HyperjumpOutputUnit): boolean {
+    return this.#keyword(unit) === BOOLEAN_SCHEMA;
+  }
 
-    let detail = '';
-    if (keyword === 'required' && Array.isArray(expected)) {
-      // the names that are missing, not every name the schema requires
-      const instance = this.#at(value, instanceLocation);
-      const missing = expected.filter(
-        (name) => typeof name === 'string' && !this.#has(instance, name),
-      );
-      detail = `: missing ${missing.map((name) => JSON.stringify(name)).join(', ')}`;
-    } else if (keyword !== 'false' && this.#isPlain(expected)) {
-      detail = `: ${JSON.stringify(expected)}`;
-    }
+  #isFailedAsWhole(unit: HyperjumpOutputUnit): boolean {
+    return HyperjumpSchemaValidator.#WHOLE.has(this.#keyword(unit));
+  }
 
-    return { instanceLocation, keyword, message: `${where} fails "${keyword}"${detail}` };
+  // where in the value a unit fails, as a JSON Pointer. The library writes it
+  // as a URI fragment, "#/paging/limit", and the name of a property with a
+  // star after the hash
+  #instanceLocation(unit: HyperjumpOutputUnit): string {
+    return decodeURIComponent(unit.instanceLocation.replace(/^#\*?/, ''));
   }
 
   /**
@@ -203,24 +219,27 @@ class HyperjumpSchemaValidator implements SchemaValidator {
    * under: `schema` itself under `uri`, and every schema with an `$id` under
    * that `$id`, resolved against the resource it sits in.
    */
-  #resources(schema: unknown, uri: string, resources = new Map<string, unknown>()) {
-    resources.set(this.#normalized(uri), schema);
-
-    const walk = (node: unknown, base: string): void => {
-      if (Array.isArray(node)) return node.forEach((item) => walk(item, base));
-      if (typeof node !== 'object' || node === null) return;
-
-      let within = base;
-      const { $id } = node as { $id?: unknown };
-      if (typeof $id === 'string' && URL.canParse($id, base)) {
-        within = new URL($id, base).href.split('#')[0];
-        resources.set(within, node);
-      }
-      Object.values(node).forEach((member) => walk(member, within));
-    };
-    walk(schema, uri);
-
+  #resources(schema: unknown, uri: string): Map<string, unknown> {
+    const resources = new Map([[this.#normalized(uri), schema]]);
+    this.#collectIdentified(schema, uri, resources);
     return resources;
+  }
+
+  /**
+   * Adds every schema with an `$id` in `node` to `resources`, `node` itself
+   * included. `base` is the URI of the resource `node` sits in.
+   */
+  #collectIdentified(node: unknown, base: string, resources: Map<string, unknown>): void {
+    if (typeof node !== 'object' || node === null) return;
+
+    let within = base;
+    const { $id } = node as { $id?: unknown };
+    if (typeof $id === 'string' && URL.canParse($id, base)) {
+      within = new URL($id, base).href.split('#')[0];
+      resources.set(within, node);
+    }
+    // the items of an array, or the members of an object
+    for (const member of Object.values(node)) this.#collectIdentified(member, within, resources);
   }
 
   #normalized(uri: string): string {
