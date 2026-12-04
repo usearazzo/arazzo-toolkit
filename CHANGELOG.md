@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.41](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.40...v1.0.1-alpha.41) (2026-12-04)
+
+### Features
+
+- **cli:** load JavaScript configuration files ([#412](https://github.com/usearazzo/arazzo-toolkit/issues/412)) ([e21f999](https://github.com/usearazzo/arazzo-toolkit/commit/e21f99948d5f80ea669b0efda6de9ff17c6a3083)), closes [#219](https://github.com/usearazzo/arazzo-toolkit/issues/219)
+
 ## [1.0.1-alpha.40](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.39...v1.0.1-alpha.40) (2026-12-04)
 
 ### Features
