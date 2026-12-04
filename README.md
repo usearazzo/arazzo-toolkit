@@ -15,7 +15,7 @@ This monorepo contains the following packages:
 
 | Package | Description |
 |---------|-------------|
-| [@usearazzo/cli](./packages/cli) | Command-line interface for the toolkit: validate Arazzo documents from the terminal and CI |
+| [@usearazzo/cli](./packages/cli) | Command-line interface for the toolkit: validate Arazzo documents and run their workflows from the terminal and CI |
 | [@usearazzo/validator](./packages/validator) | Validator and linter for Arazzo documents, reporting LSP diagnostics |
 | [@usearazzo/runner](./packages/runner) | Runs Arazzo workflows step by step against live APIs, with a trace of every step |
 | [@usearazzo/parser](./packages/parser) | Parser for Arazzo documents, producing the [SpecLynx ApiDOM](https://github.com/speclynx/apidom) data model. [API reference](https://usearazzo.com/docs/parser/) |
@@ -25,15 +25,17 @@ This monorepo contains the following packages:
 
 ## [CLI](./packages/cli)
 
-`@usearazzo/cli` puts the toolkit behind a single `usearazzo` binary for your terminal or CI/CD pipeline. Its one command today is `validate`, which wraps `@usearazzo/validator` and exits non-zero when the document has errors.
+`@usearazzo/cli` puts the toolkit behind a single `usearazzo` binary for your terminal or CI/CD pipeline. Its `validate` command wraps `@usearazzo/validator` and exits non-zero when the document has errors; `run-workflow` runs a workflow through `@usearazzo/runner` and reports each step as it settles.
 
 ```sh
 npx @usearazzo/cli validate ./adopt-a-pet.arazzo.yaml
+npx @usearazzo/cli run-workflow https://usearazzo.com/assets/reference/runner/petstore-order.arazzo.yaml \
+  --workflow-id authenticateAndOrderPet --inputs ./inputs.yaml --server petstoreAPI=http://localhost:8080/api/v3
 ```
 
 <a href="https://usearazzo.com/cli/"><img alt="usearazzo validate reporting two duplicate stepId errors in one Arazzo document and a missing step description warning in another, each with its line range and rule code" src="https://raw.githubusercontent.com/usearazzo/arazzo-toolkit/main/packages/cli/assets/validate-demo.svg"></a>
 
-Settings for the validator can live in a JavaScript, YAML or JSON configuration file (`usearazzo.config.{js,mjs,cjs}`, `.usearazzo.yaml`, `.usearazzo.json`, and a few variants) in the working directory. See the [product page](https://usearazzo.com/cli/) for what it does and the [CLI reference](https://usearazzo.com/docs/cli/) for every option, output format, exit code, and the configuration file.
+Settings for the validator and the runner can live in a JavaScript, YAML or JSON configuration file (`usearazzo.config.{js,mjs,cjs}`, `.usearazzo.yaml`, `.usearazzo.json`, and a few variants) in the working directory. See the [product page](https://usearazzo.com/cli/) for what it does and the [CLI reference](https://usearazzo.com/docs/cli/) for every option, output format, exit code, and the configuration file.
 
 ---
 
