@@ -50,3 +50,42 @@ workflows:
             value: 1
         successCriteria:
           - condition: $statusCode == 200 || $method == 'POST'
+  - workflowId: notSet
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+        successCriteria:
+          - condition: $response.body#/token == 'tok-123'
+  # a retried call within a retried call
+  - workflowId: retriedCalls
+    steps:
+      - stepId: outer
+        workflowId: flakyCall
+        onFailure:
+          - name: again
+            type: retry
+            retryLimit: 1
+  - workflowId: flakyCall
+    dependsOn:
+      - unchecked
+    steps:
+      - stepId: inner
+        workflowId: flaky
+        onFailure:
+          - name: again
+            type: retry
+            retryLimit: 1
+  - workflowId: flaky
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 2
+        successCriteria:
+          - condition: $statusCode == 200

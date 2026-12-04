@@ -7,9 +7,10 @@ import http from 'node:http';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
+import type { ArazzoRunnerEvent, WorkflowExecutionResult } from '@usearazzo/runner';
 
 import { supportsBuiltInValidator } from '../../../src/commands/run-workflow/action.ts';
-import { bodyPlaceholder } from '../../../src/commands/run-workflow/exchange.ts';
+import { bodyPlaceholder, ExchangeCollector } from '../../../src/commands/run-workflow/exchange.ts';
 import { maskSecrets, toMaskedJSON } from '../../../src/commands/run-workflow/output.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -241,6 +242,14 @@ describe('usearazzo run-workflow', function () {
           '        actual values: $statusCode = 401, $method = "GET"\n',
       );
     });
+
+    it('should say that a value an unmet criterion reads is not set', async function () {
+      const notSet = [path.join(fixtures, 'summary.arazzo.yaml'), '-w', 'notSet', '--server', api];
+      const { stdout } = await run(notSet);
+      expect(stdout).to.include('\n        actual value: not set\n');
+      const json = await run([...notSet, '--json']);
+      expect(JSON.parse(json.stdout).steps[0].successCriteria[0].values).to.deep.equal({});
+    });
   });
 
   describe('summary', function () {
@@ -264,6 +273,34 @@ describe('usearazzo run-workflow', function () {
         );
       });
     });
+
+    for (const [failures, code, steps, criteria] of [
+      [2, 0, '4 passed, 4 total', '1 passed, 1 total'],
+      [4, 1, '1 passed, 3 failed, 4 total', '1 failed, 1 total'],
+    ] as const) {
+      it(`should count the last attempt of a retried workflow only: ${steps}`, async function () {
+        let count = 0;
+        const flaky = http.createServer((req, res) => {
+          // the prerequisite runs once, within the first attempt
+          if (req.url === '/pets/2') count += 1;
+          res.writeHead(count > 0 && count <= failures ? 500 : 200).end();
+        });
+        await withServer(flaky, async (origin) => {
+          const result = await run([summary, '-w', 'retriedCalls', '--server', origin]);
+          expect(result.code).to.equal(code);
+          expect(count).to.equal(Math.min(failures + 1, 4));
+          expect(result.stdout).to.include(`\n  Steps     ${steps}\n  Criteria  ${criteria}\n`);
+          const failed = result.stdout.split('\nFailed\n')[1]?.split('\n\n')[0];
+          expect(failed).to.equal(
+            code === 0
+              ? undefined
+              : '  ✖ Step getPet of workflow flaky  $statusCode == 200  actual value: 500\n' +
+                  '  ✖ Step inner of workflow flakyCall\n' +
+                  '  ✖ Step outer',
+          );
+        });
+      });
+    }
 
     it('should leave out the checks when no criterion was evaluated', async function () {
       const ok = http.createServer((req, res) => {
@@ -851,6 +888,56 @@ describe('usearazzo run-workflow', function () {
     });
   });
 
+  describe('exchanges that cannot be matched to the result', function () {
+    const event = (type: string, members: object): ArazzoRunnerEvent =>
+      ({ type, workflowId: 'main', ...members }) as unknown as ArazzoRunnerEvent;
+    const request = event('openapi:operation:request:start', {});
+    const start = event('workflow:start', { via: 'root' });
+    const settled = event('workflow:settled', {});
+
+    for (const [name, events] of Object.entries({
+      'an event outside a step': [request, start, settled],
+      'no events': [],
+      'a missing step': [start, settled],
+      'another step': [start, event('step:start', { stepId: 'other' }), settled],
+    })) {
+      it(`should be an error after the run, for ${name}`, function () {
+        const collector = new ExchangeCollector();
+        events.forEach(collector.observer);
+        const result = { workflowId: 'main', steps: [{ stepId: 'getPet' }] };
+        expect(() =>
+          collector.addTo(result as unknown as WorkflowExecutionResult, (sent) => sent),
+        ).to.throw();
+        expect(result.steps).to.deep.equal([{ stepId: 'getPet' }]);
+      });
+    }
+
+    it('should be left out with a warning', async function () {
+      await withTmpDir(async (dir) => {
+        const module = path.resolve(
+          ...[__dirname, '..', '..', '..', 'src', 'commands', 'run-workflow', 'exchange.mjs'],
+        );
+        fs.writeFileSync(
+          path.join(dir, 'usearazzo.config.mjs'),
+          `import { ExchangeCollector } from ${JSON.stringify(module)};\n` +
+            "ExchangeCollector.prototype.addTo = () => { throw new Error('no match'); };\n" +
+            'export default {};\n',
+        );
+        const { stdout, stderr, code } = await run(
+          [
+            ...[document, '-w', 'adoptPet', '--server', api, '--inputs', inline(inputs)],
+            ...['--verbose', '--json'],
+          ],
+          dir,
+        );
+        expect(code).to.equal(0);
+        expect(stderr).to.equal('Warning: the result has no exchanges: no match\n');
+        expect(JSON.parse(stdout).steps[0]).to.include({ stepId: 'login', successful: true });
+        expect(stdout).to.not.include('exchanges');
+      });
+    });
+  });
+
   describe('bodyPlaceholder', function () {
     it('should stand for a body that is not text, in both formats', function () {
       expect(bodyPlaceholder(new FormData())).to.equal('<multipart body>');
@@ -1155,6 +1242,57 @@ describe('usearazzo run-workflow', function () {
     }
   });
 
+  describe('secrets in the other URLs', function () {
+    const summary = path.join(fixtures, 'summary.arazzo.yaml');
+    const unreachable = 'http://bob:hunter2pw@localhost:1/api';
+
+    it('should not be printed for --server', async function () {
+      for (const url of [
+        unreachable,
+        `petstore=${unreachable}`,
+        // neither is a server: the error quotes them
+        'ws://bob:hunter2pw@localhost?token=hunter2',
+        'http://bob:hunter2pw@localhost:99999?token=hunter2',
+      ]) {
+        const { stdout, stderr, code } = await run([summary, '-w', 'unchecked', '--server', url]);
+        expect(code).to.equal(2);
+        expect(stderr).to.match(/^Error: .*:\/\/REDACTED/);
+        expect(stdout + stderr).to.not.include('hunter2');
+      }
+    });
+
+    it('should not be printed for the server of the configuration', async function () {
+      await withTmpDir(async (dir) => {
+        const executeOptions = { petstore: { server: unreachable } };
+        fs.writeFileSync(
+          path.join(dir, '.usearazzo.json'),
+          JSON.stringify({ runner: { execute: { executeOptions } } }),
+        );
+        const { stdout, stderr, code } = await run([summary, '-w', 'unchecked'], dir);
+        expect(code).to.equal(2);
+        expect(stderr).to.include('://REDACTED:REDACTED@localhost:1/api/pets/1');
+        expect(stdout + stderr).to.not.include('hunter2pw');
+      });
+    });
+
+    it('should not be printed for a source description that cannot be loaded', async function () {
+      await withTmpDir(async (dir) => {
+        for (const url of [
+          'http://localhost:1/petstore.yaml?token=hunter2',
+          'http://bob:hunter2@localhost:1/petstore.yaml',
+        ]) {
+          const file = path.join(dir, 'summary.arazzo.yaml');
+          const text = fs.readFileSync(summary, 'utf-8');
+          fs.writeFileSync(file, text.replace('./petstore.openapi.yaml', url));
+          const { stdout, stderr, code } = await run([file, '-w', 'unchecked']);
+          expect(code).to.equal(2);
+          expect(stderr).to.include('localhost:1/petstore.yaml').and.include('REDACTED');
+          expect(stdout + stderr).to.not.include('hunter2');
+        }
+      });
+    });
+  });
+
   describe('maskSecrets', function () {
     const maskOf = (credential: unknown) =>
       maskSecrets({ api: { securities: { authorized: { scheme: credential } } } });
@@ -1312,6 +1450,31 @@ describe('usearazzo run-workflow', function () {
         expect(code).to.equal(2);
         expect(stderr).to.include('--inputs is not valid JSON');
         expect(stderr).to.not.include('hunter');
+      });
+    }
+
+    it('should read JSON after a space or a line break', async function () {
+      for (const space of [' ', '\n']) {
+        const { code } = await run([
+          ...[document, '-w', 'adoptPet', '--server', api, '--inputs', space + inline(inputs)],
+        ]);
+        expect(code).to.equal(0);
+      }
+    });
+
+    for (const value of [
+      '[{"password":"hunter2"}]',
+      'password: hunter2',
+      'username:\n  hunter2',
+      'http://bob:hunter2@localhost/inputs.yaml',
+      'hunter2'.repeat(40),
+    ]) {
+      it(`should not print a value that is no path: ${value.slice(0, 40)}`, async function () {
+        const { stderr, code } = await run([document, '-w', 'adoptPet', '--inputs', value]);
+        expect(code).to.equal(2);
+        expect(stderr).to.equal(
+          'Error: --inputs is neither a JSON object nor the path of a file\n',
+        );
       });
     }
 
@@ -1734,6 +1897,53 @@ describe('usearazzo run-workflow', function () {
         expect(code).to.equal(0);
         expect(stderr).to.equal('seen login\nseen getPet\n');
         expect(stdout).to.include('adoptPet completed');
+      });
+    });
+
+    describe('with a signal', function () {
+      // a configuration whose observer does `action` when a request starts
+      const runWith = async (action: string, args: string[]): Promise<RunResult> => {
+        let result: RunResult | undefined;
+        const hanging = http.createServer();
+        await withServer(hanging, async (origin) => {
+          await withTmpDir(async (dir) => {
+            fs.writeFileSync(
+              path.join(dir, 'usearazzo.config.mjs'),
+              'const controller = new AbortController();\n' +
+                'const observer = ({ type }) => {\n' +
+                `  if (type === 'openapi:operation:request:start') setTimeout(() => ${action}, 100);\n` +
+                '};\n' +
+                'const { signal } = controller;\n' +
+                'export default { runner: { load: { observer }, execute: { signal } } };\n',
+            );
+            result = await run(
+              [
+                ...[document, '-w', 'adoptPet', '--server', origin],
+                '--no-validate-inputs',
+                ...args,
+              ],
+              dir,
+            );
+          });
+        });
+        return result!;
+      };
+
+      it('should be cancelled by it, with exit code 2', async function () {
+        const { stderr, code } = await runWith("controller.abort(new Error('enough'))", []);
+        expect(stderr).to.equal(
+          'Error: the signal of the configuration (runner.execute.signal) cancelled the run: enough\n',
+        );
+        expect(code).to.equal(2);
+      });
+
+      it('should still be cancelled by Ctrl-C and --timeout', async function () {
+        const interrupted = await runWith("process.kill(process.pid, 'SIGINT')", []);
+        expect(interrupted.stderr).to.equal('Error: the run was interrupted\n');
+        expect(interrupted.code).to.equal(130);
+        const timedOut = await runWith('{}', ['--timeout', '3000']);
+        expect(timedOut.stderr).to.equal('Error: the run timed out after 3000 ms\n');
+        expect(timedOut.code).to.equal(2);
       });
     });
 

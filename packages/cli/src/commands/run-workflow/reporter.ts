@@ -1,5 +1,5 @@
 import chalk, { type ChalkInstance } from 'chalk';
-import { omit } from 'ramda';
+import { mapObjIndexed, omit } from 'ramda';
 import type {
   ActionSelectedEvent,
   ArazzoRunnerEvent,
@@ -35,6 +35,8 @@ interface ConsideredAction {
 // an attempt at a step, printed when it settles
 interface StepAttempt {
   readonly startedAt: number;
+  // the steps settled before it, in #settled
+  readonly settledBefore: number;
   exchange?: Exchange;
   readonly criteria: CriterionEvaluationRecord[];
   // by the JSON Pointer of the action, in the order of the document
@@ -87,10 +89,26 @@ const indent = (depth: number): string => '  '.repeat(depth);
 const pluralize = (word: string, count: number): string =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
 
+// a step that settled, as the summary counts it: by its last attempt
+interface SettledStep {
+  readonly successful: boolean;
+  // whether each of its success criteria was met
+  readonly criteria: boolean[];
+  // a line for each thing that made it fail
+  readonly failures: string[];
+  // of a prerequisite that has completed: it does not run again, whatever is retried
+  prerequisite: boolean;
+}
+
 interface Tally {
   total: number;
   failed: number;
 }
+
+const tallyOf = (passed: readonly boolean[]): Tally => ({
+  total: passed.length,
+  failed: passed.filter((item) => !item).length,
+});
 
 // as a test runner counts: what there is none of is left out, but never the total
 const tallyText = ({ total, failed }: Tally): string => {
@@ -203,7 +221,7 @@ const whyText = ({ met, diagnostic, values }: CriterionEvaluationRecord): string
   if (met) return '';
   if (diagnostic) return `${style.note('reason:')} ${sanitizeLine(diagnostic.message)}`;
   const seen = Object.entries(values).map(
-    ([expression, value]) => [expression, JSON.stringify(value)] as const,
+    ([expression, value]) => [expression, JSON.stringify(value) ?? 'not set'] as const,
   );
   if (seen.length === 0) return '';
   if (seen.length === 1)
@@ -249,15 +267,14 @@ class StylishReporter {
   // the steps in progress, innermost last: a sub-workflow step stays open while
   // the steps of its workflow run, and a request belongs to the innermost step
   readonly #frames: StepFrame[] = [];
-  readonly #steps: Tally = { total: 0, failed: 0 };
-  // the success criteria evaluated in the last attempt of those steps
-  readonly #criteria: Tally = { total: 0, failed: 0 };
+  readonly #settled: SettledStep[] = [];
+  // how many of them there were when each prerequisite in progress started
+  readonly #prerequisites: number[] = [];
   // the origins the requests went to
   readonly #servers = new Set<string>();
   // the workflow whose prerequisites run
   #dependent = '';
-  // a line for each thing that made a step fail, and whether more was printed since
-  readonly #failures: string[] = [];
+  // whether more was printed since a step failed
   #wentOn = false;
 
   constructor(options: StylishReporterOptions) {
@@ -293,7 +310,15 @@ class StylishReporter {
         break;
       case 'dependency:start':
         this.#dependent = event.workflowId;
+        this.#prerequisites.push(this.#settled.length);
         break;
+      case 'dependency:settled': {
+        const settled = this.#settled.slice(this.#prerequisites.pop());
+        if (event.settledStatus !== 'failed') {
+          for (const step of settled) step.prerequisite = true;
+        }
+        break;
+      }
       case 'step:start':
         this.#frames.push({
           stepId: event.stepId,
@@ -305,6 +330,7 @@ class StylishReporter {
         if (frame && frame.reference === undefined) {
           frame.attempt = {
             startedAt: event.timestamp,
+            settledBefore: this.#settled.length,
             criteria: [],
             actions: new Map(),
           };
@@ -320,11 +346,18 @@ class StylishReporter {
       case 'criterion:evaluated':
         if (attempt) {
           const { criterion } = this.#options.redact(event);
+          // a value that is not set is none to mask
+          const values = mapObjIndexed(
+            (value, expression) =>
+              event.criterion.values[expression] === undefined ? undefined : value,
+            criterion.values,
+          );
+          const record = { ...criterion, values };
           if (event.kind === 'success') {
-            attempt.criteria.push(criterion);
+            attempt.criteria.push(record);
           } else {
             const pointer = (event.location.jsonPointer ?? '').replace(/\/criteria\/\d+$/, '');
-            actionAt(attempt, pointer, criterion.actionName).criteria.push(criterion);
+            actionAt(attempt, pointer, criterion.actionName).criteria.push(record);
           }
         }
         break;
@@ -347,6 +380,10 @@ class StylishReporter {
               criteria: action.criteria,
             };
             frame.attempt = undefined;
+            // what ran within the attempt runs again within the next one
+            const within = this.#settled.splice(attempt.settledBefore);
+            this.#settled.push(...within.filter(({ prerequisite }) => prerequisite));
+            this.#wentOn = false;
             this.#writeAttempt(frame, attempt, false, event.timestamp);
           }
         }
@@ -362,10 +399,13 @@ class StylishReporter {
         // none when the step threw before an attempt, or between two
         if (frame && attempt) {
           const unmet = attempt.criteria.filter((criterion) => !criterion.met);
-          this.#steps.total += 1;
-          if (!event.successful) this.#steps.failed += 1;
-          this.#criteria.total += attempt.criteria.length;
-          this.#criteria.failed += unmet.length;
+          const failures: string[] = [];
+          this.#settled.push({
+            successful: event.successful,
+            criteria: attempt.criteria.map(({ met }) => met),
+            failures,
+            prerequisite: false,
+          });
           this.#writeAttempt(frame, attempt, event.successful, event.timestamp);
           if (!event.successful) {
             const workflow =
@@ -374,7 +414,7 @@ class StylishReporter {
             const reasons = unmet.map((criterion) =>
               [step, conditionText(criterion), whyText(criterion)].filter(Boolean).join('  '),
             );
-            this.#failures.push(...(reasons.length > 0 ? reasons : [step]));
+            failures.push(...(reasons.length > 0 ? reasons : [step]));
           }
         }
         break;
@@ -388,7 +428,9 @@ class StylishReporter {
     if (this.#wentOn) {
       this.#write('');
       this.#write(style.heading('Failed'));
-      for (const failure of this.#failures) this.#write(`  ${failure}`);
+      for (const failure of this.#settled.flatMap(({ failures }) => failures)) {
+        this.#write(`  ${failure}`);
+      }
     }
     const status = style.outcome(result.settledStatus !== 'failed').bold(result.settledStatus);
     this.#write('');
@@ -397,8 +439,10 @@ class StylishReporter {
     if (this.#servers.size > 0) {
       this.#writeRow('Server', [style.data(sanitizeLine([...this.#servers].join(', ')))]);
     }
-    this.#writeRow('Steps', [tallyText(this.#steps)]);
-    if (this.#criteria.total > 0) this.#writeRow('Criteria', [tallyText(this.#criteria)]);
+    const steps = tallyOf(this.#settled.map(({ successful }) => successful));
+    this.#writeRow('Steps', [tallyText(steps)]);
+    const criteria = tallyOf(this.#settled.flatMap(({ criteria }) => criteria));
+    if (criteria.total > 0) this.#writeRow('Criteria', [tallyText(criteria)]);
     this.#writeRow('Time', [`${Math.round(result.durationMs)} ms`]);
     // a workflow that declares no outputs has no Outputs row
     if (Object.keys(settled.outputs).length > 0) {
@@ -527,7 +571,7 @@ class StylishReporter {
   }
 
   #write(line: string): void {
-    this.#wentOn ||= this.#failures.length > 0;
+    this.#wentOn ||= this.#settled.some(({ failures }) => failures.length > 0);
     const masked = this.#options.mask(line).replaceAll(CENSOR, chalk.dim(CENSOR));
     process.stdout.write(`${masked}\n`);
   }

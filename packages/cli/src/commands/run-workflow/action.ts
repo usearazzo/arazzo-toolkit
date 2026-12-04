@@ -16,6 +16,7 @@ import { ExchangeCollector } from './exchange.ts';
 import { readInputs } from './inputs.ts';
 import {
   maskSecrets,
+  maskURLs,
   sanitize,
   sanitizeLine,
   secretsInURL,
@@ -115,8 +116,11 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
   // Ctrl-C cancels the run, the request in flight included; a second one is
   // Node.js's default and ends the process at once
   const controller = new AbortController();
-  const interrupt = (): void => controller.abort(new Error('the run was interrupted'));
+  const interrupted = new Error('the run was interrupted');
+  const interrupt = (): void => controller.abort(interrupted);
   process.once('SIGINT', interrupt);
+  // with the signal of the configuration, once that has loaded
+  let { signal } = controller;
 
   // the runner is a heavy import, loaded lazily so `--help` does not pay for it
   let runnerModule: typeof import('@usearazzo/runner') | undefined;
@@ -149,10 +153,11 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
   try {
     // precedence: the configuration file's `runner` section < command-line options
     const config = await loadConfig({ config: opts.config, allowJsConfig: opts.jsConfig });
+    const { load = {}, execute = {} } = config.runner ?? {};
+    if (execute.signal) signal = AbortSignal.any([signal, execute.signal]);
     // the signal reaches the runner's execute only: until then, Ctrl-C takes
     // effect between the steps of loading
-    controller.signal.throwIfAborted();
-    const { load = {}, execute = {} } = config.runner ?? {};
+    signal.throwIfAborted();
     if (masked) mask = maskSecrets(execute.executeOptions ?? {});
     const inputs = mergeDeepRight(
       execute.inputs ?? {},
@@ -165,7 +170,9 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     const redactor = new Redactor();
     const redact: Redact = masked ? (event) => redactor.event(event) : (event) => event;
     if (masked) {
-      mask = maskSecrets(execute.executeOptions ?? {}, secretsInURL(document, redactor));
+      const maskKnown = maskSecrets(execute.executeOptions ?? {}, secretsInURL(document, redactor));
+      const maskInURLs = maskURLs(redactor);
+      mask = (text) => maskInURLs(maskKnown(text));
     }
     const reporter =
       format === 'stylish'
@@ -181,7 +188,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     const inputsValidator =
       load.inputsValidator ??
       (validateInputs === false ? undefined : await builtInInputsValidator());
-    controller.signal.throwIfAborted();
+    signal.throwIfAborted();
     runner = await ArazzoRunner.load(document, {
       ...load,
       inputsValidator: typeof inputsValidator === 'string' ? undefined : inputsValidator,
@@ -191,7 +198,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
       captureBodies: opts.verbose ? true : load.captureBodies,
       observer: observers.length > 0 ? combineObservers(...observers) : undefined,
     });
-    controller.signal.throwIfAborted();
+    signal.throwIfAborted();
     // checked once the document has loaded, so the error can list its workflows
     const { workflowId } = opts;
     if (workflowId === undefined) {
@@ -215,7 +222,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
       inputs,
       executeOptions: withServers(runner.document, execute.executeOptions ?? {}, servers),
       validateInputs,
-      signal: controller.signal,
+      signal,
     });
 
     if (reporter) {
@@ -235,18 +242,27 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
         settledStatus: result.settledStatus,
         outputs: withoutUndefined(result) as Record<string, unknown>,
       });
-      // masked on their own, as the events they come from
-      exchanges?.addTo(printed as unknown as WorkflowExecutionResult, redact);
+      try {
+        // masked on their own, as the events they come from
+        exchanges?.addTo(printed as unknown as WorkflowExecutionResult, redact);
+      } catch (error: unknown) {
+        writeError(`Warning: the result has no exchanges: ${errorMessage(error)}`);
+      }
       process.stdout.write(`${toMaskedJSON(printed, mask)}\n`);
     }
     // the exit code is set and the process left to exit naturally, so a piped
     // stdout drains in full
     process.exitCode = result.settledStatus === 'failed' ? FAILED : COMPLETED;
   } catch (error: unknown) {
-    if (controller.signal.aborted) {
-      const { reason } = controller.signal;
-      writeError(`Error: ${errorMessage(reason)}`);
-      process.exitCode = reason === timedOut ? COULD_NOT_RUN : INTERRUPTED;
+    if (signal.aborted) {
+      const { reason } = signal;
+      const message = errorMessage(reason);
+      writeError(
+        reason === timedOut || reason === interrupted
+          ? `Error: ${message}`
+          : `Error: the signal of the configuration (runner.execute.signal) cancelled the run: ${message}`,
+      );
+      process.exitCode = reason === interrupted ? INTERRUPTED : COULD_NOT_RUN;
       return;
     }
     if (runnerModule && error instanceof runnerModule.InvalidInputsError) {

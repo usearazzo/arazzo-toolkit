@@ -58,6 +58,26 @@ const secretsIn = (credential: unknown): string[] => {
   return secrets;
 };
 
+// the Redactor masks events, so the URL travels as the one of a loading document
+const redactURL = (uri: string, redactor: Redactor): string =>
+  redactor.event({ type: 'document:load:start', timestamp: 0, uri }).uri;
+
+/**
+ * Masks what the Redactor masks in a URL, in every URL of a text: those of the servers
+ * and of the source descriptions too, which an error message can quote before the
+ * document has loaded. The end of a URL is the last character before a quote or a
+ * space that is not punctuation.
+ */
+export const maskURLs =
+  (redactor: Redactor): Mask =>
+  (text) =>
+    text.replace(/\b[a-z][a-z\d+.-]{0,20}:\/\/[^\s"<>\p{Cc}]*[^\s"<>\p{Cc}'`.,:;)]/giu, (url) =>
+      URL.canParse(url)
+        ? redactURL(url, redactor)
+        : // one with a typo: the userinfo and the whole query
+          url.replace(/(?<=:\/\/).*(?=@)|(?<=\?).*/g, CENSOR),
+    );
+
 /**
  * The values the Redactor masks in a URL: the userinfo, and the parameters whose
  * name looks secret. Decoded, as the mask finds every encoded form.
@@ -67,9 +87,7 @@ export const secretsInURL = (text: string, redactor: Redactor): string[] => {
   const paramsOf = ({ search, hash }: URL): string[] =>
     [search, hash].flatMap((params) => [...new URLSearchParams(params.slice(1)).values()]);
   const url = new URL(text);
-  // the Redactor masks events, so the URL travels as the one of a loading document
-  const { uri } = redactor.event({ type: 'document:load:start', timestamp: 0, uri: text });
-  const masked = paramsOf(new URL(uri));
+  const masked = paramsOf(new URL(redactURL(text, redactor)));
   const secrets = paramsOf(url).filter((value, index) => value !== masked[index]);
 
   const [username, password] = [url.username, url.password].map(unescape);

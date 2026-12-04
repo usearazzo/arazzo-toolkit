@@ -3,6 +3,7 @@ import type {
   ArazzoRunnerEvent,
   OpenAPIOperationRequestSettledEvent,
   OpenAPIOperationRequestStartEvent,
+  StepRunRecord,
   WorkflowExecutionResult,
 } from '@usearazzo/runner';
 
@@ -75,12 +76,15 @@ const exchangeRecord = ({ sent, received }: Exchange, redact: Redact) => {
 
 // the workflow runs and steps of the result, in the order the result has them
 interface WorkflowTrace {
+  readonly workflowId: string;
   readonly dependencies: WorkflowTrace[];
   readonly steps: StepTrace[];
-  transferredTo?: WorkflowTrace;
+  // one at most
+  readonly transferredTo: WorkflowTrace[];
 }
 
 interface StepTrace {
+  readonly stepId: string;
   readonly exchanges: Exchange[];
   readonly subWorkflows: WorkflowTrace[];
   // the workflows run by what the retry actions of the step reference
@@ -89,10 +93,50 @@ interface StepTrace {
   inReference: boolean;
 }
 
+interface Identified {
+  readonly workflowId?: string;
+  readonly stepId?: string;
+}
+
+// the workflow runs or steps of the result, each with the trace at its place
+const pair = <R extends Identified, T extends Identified>(
+  reported: readonly R[] = [],
+  traces: readonly T[] = [],
+): [R, T][] => {
+  const matches = ({ workflowId, stepId }: R, index: number): boolean =>
+    workflowId === traces[index].workflowId && stepId === traces[index].stepId;
+  if (reported.length !== traces.length || !reported.every(matches)) {
+    throw new Error('the events of the run do not match its result');
+  }
+  return reported.map((item, index) => [item, traces[index]]);
+};
+
+// every step of a workflow run, at any depth
+const pairSteps = ([result, trace]: [WorkflowExecutionResult, WorkflowTrace]): [
+  StepRunRecord,
+  StepTrace,
+][] => {
+  const steps = pair(result.steps, trace.steps);
+  const workflows = [
+    ...pair(result.dependencies, trace.dependencies),
+    ...pair(result.transferredTo && [result.transferredTo], trace.transferredTo),
+    ...steps.flatMap(([step, { subWorkflows, referenced }]) => [
+      ...pair(step.subWorkflows, subWorkflows),
+      // a reference to a step that sends a request has no workflow in the result
+      ...pair(
+        step.retryReferences?.flatMap(({ subWorkflow }) => subWorkflow ?? []),
+        referenced,
+      ),
+    ]),
+  ];
+  return [...steps, ...workflows.flatMap(pairSteps)];
+};
+
 /**
  * Collects the exchanges of a run for the JSON report. The result carries no ids to
  * match events by, so the events are nested the way the runner nests the result, and
- * each step of it then finds its exchanges at its own place.
+ * each step of it then finds its exchanges at its own place. What does not match is
+ * an error once the run is over, never one that stops it.
  */
 export class ExchangeCollector {
   // the workflows in progress, innermost last
@@ -102,13 +146,29 @@ export class ExchangeCollector {
   // a prerequisite runs once, and is in the result of every workflow that needs it
   readonly #dependencies = new Map<string, WorkflowTrace>();
 
+  // what made an event impossible to place: an error thrown by an observer stops the run
+  #error?: unknown;
+
   readonly observer = (event: ArazzoRunnerEvent): void => {
+    try {
+      this.#collect(event);
+    } catch (error: unknown) {
+      this.#error ??= error;
+    }
+  };
+
+  #collect(event: ArazzoRunnerEvent): void {
     const workflow = this.#open.at(-1);
     const step = workflow?.steps.at(-1);
     switch (event.type) {
       case 'workflow:start': {
-        const started: WorkflowTrace = { dependencies: [], steps: [] };
-        if (event.via === 'goto') workflow!.transferredTo = started;
+        const started: WorkflowTrace = {
+          workflowId: event.workflowId,
+          dependencies: [],
+          steps: [],
+          transferredTo: [],
+        };
+        if (event.via === 'goto') workflow!.transferredTo.push(started);
         if (event.via === 'step' || event.via === 'retry') {
           (step!.inReference ? step!.referenced : step!.subWorkflows).push(started);
         }
@@ -126,6 +186,7 @@ export class ExchangeCollector {
       }
       case 'step:start':
         workflow!.steps.push({
+          stepId: event.stepId,
           exchanges: [],
           subWorkflows: [],
           referenced: [],
@@ -147,34 +208,22 @@ export class ExchangeCollector {
       default:
         break;
     }
-  };
+  }
 
   /**
-   * Adds its `exchanges` to each step of the result, at every depth.
+   * Adds its `exchanges` to each step of the result, at every depth, or to none of
+   * them.
+   *
+   * @throws Error - When what was collected does not match the result
    */
-  addTo(
-    result: WorkflowExecutionResult,
-    redact: Redact,
-    trace: WorkflowTrace = this.#settled!,
-  ): void {
-    result.dependencies?.forEach((dependency, index) => {
-      this.addTo(dependency, redact, trace.dependencies[index]);
-    });
-    result.steps.forEach((step, index) => {
-      const { exchanges, subWorkflows, referenced } = trace.steps[index];
-      step.subWorkflows?.forEach((subWorkflow, position) => {
-        this.addTo(subWorkflow, redact, subWorkflows[position]);
-      });
-      // a reference to a step that sends a request has no workflow in the result
-      step.retryReferences
-        ?.flatMap(({ subWorkflow }) => subWorkflow ?? [])
-        .forEach((subWorkflow, position) => {
-          this.addTo(subWorkflow, redact, referenced[position]);
-        });
-      Object.assign(step, {
+  addTo(result: WorkflowExecutionResult, redact: Redact): void {
+    if (this.#error) throw this.#error;
+    const steps = pair([result], this.#settled && [this.#settled])
+      .flatMap(pairSteps)
+      .map(([step, { exchanges }]) => ({
+        step,
         exchanges: exchanges.map((exchange) => exchangeRecord(exchange, redact)),
-      });
-    });
-    if (result.transferredTo) this.addTo(result.transferredTo, redact, trace.transferredTo);
+      }));
+    for (const { step, exchanges } of steps) Object.assign(step, { exchanges });
   }
 }
