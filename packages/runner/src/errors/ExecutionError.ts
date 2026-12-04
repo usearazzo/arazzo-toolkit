@@ -25,6 +25,8 @@ class ExecutionError extends ArazzoRunnerError {
   static readonly GotoTargetNotFound = 'goto-target-not-found' as const;
   /** A process-wide instrumentation wrap (see `instrument`) settled without running its workflow or step. */
   static readonly InstrumentationWrap = 'instrumentation-wrap' as const;
+  /** A workflow's `inputs` schema cannot be used to validate, e.g. it is not a valid schema; the validator's error is the `cause`. */
+  static readonly InvalidInputsSchema = 'invalid-inputs-schema' as const;
   /** An `operationId` or `operationPath` is not a valid operation reference. */
   static readonly InvalidOperationReference = 'invalid-operation-reference' as const;
   /** A `workflowId` is not a valid `$sourceDescriptions.{name}.{workflowId}` expression. */

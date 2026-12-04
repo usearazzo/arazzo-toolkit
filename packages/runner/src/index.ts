@@ -107,6 +107,15 @@ export { default as XPathCriterionEvaluator } from './criterion/XPathCriterionEv
 export { default as WorkflowExecutionState } from './state/WorkflowExecutionState.ts';
 export type { WorkflowExecutionStateOptions } from './state/WorkflowExecutionState.ts';
 
+/* Schema validation */
+export { SchemaDialect } from './schema-validation/SchemaValidator.ts';
+export { default as WorkflowInputsValidator } from './schema-validation/WorkflowInputsValidator.ts';
+export type {
+  SchemaValidator,
+  SchemaValidationOptions,
+  SchemaViolation,
+} from './schema-validation/SchemaValidator.ts';
+
 /* Resolvers */
 export { default as ArazzoValueResolver } from './resolver/ArazzoValueResolver.ts';
 export type { RuntimeExpressionResolver } from './resolver/ArazzoValueResolver.ts';
@@ -234,5 +243,7 @@ export type { CriterionErrorReason } from './errors/CriterionError.ts';
 export { default as CriterionEvaluationError } from './errors/CriterionEvaluationError.ts';
 export { default as ResolverError } from './errors/ResolverError.ts';
 export type { ResolverErrorReason } from './errors/ResolverError.ts';
+export { default as InvalidInputsError } from './errors/InvalidInputsError.ts';
+export { default as InvalidSchemaError } from './errors/InvalidSchemaError.ts';
 export { default as ExecutionError } from './errors/ExecutionError.ts';
 export type { ExecutionErrorReason } from './errors/ExecutionError.ts';

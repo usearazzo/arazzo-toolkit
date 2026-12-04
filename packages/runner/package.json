@@ -67,6 +67,16 @@
         "types": "./types/observability/opentelemetry/index.d.cts",
         "default": "./src/observability/opentelemetry/index.cjs"
       }
+    },
+    "./schema-validation/hyperjump": {
+      "import": {
+        "types": "./types/schema-validation/hyperjump/index.d.ts",
+        "default": "./src/schema-validation/hyperjump/index.mjs"
+      },
+      "require": {
+        "types": "./types/schema-validation/hyperjump/index.d.cts",
+        "default": "./src/schema-validation/hyperjump/index.cjs"
+      }
     }
   },
   "types": "./types/runner.d.ts",
@@ -129,20 +139,31 @@
     "types/observability/logging/",
     "types/observability/stream/",
     "types/observability/opentelemetry/",
+    "types/schema-validation/hyperjump/",
     "LICENSE",
     "NOTICE",
     "README.md",
     "CHANGELOG.md"
   ],
   "peerDependencies": {
+    "@hyperjump/json-schema": "^1.18.1",
+    "@hyperjump/json-schema-errors": "^1.0.1",
     "@opentelemetry/api": "^1.9.0"
   },
   "peerDependenciesMeta": {
+    "@hyperjump/json-schema": {
+      "optional": true
+    },
+    "@hyperjump/json-schema-errors": {
+      "optional": true
+    },
     "@opentelemetry/api": {
       "optional": true
     }
   },
   "devDependencies": {
+    "@hyperjump/json-schema": "^1.18.1",
+    "@hyperjump/json-schema-errors": "^1.0.1",
     "@opentelemetry/api": "~1.10.0",
     "@opentelemetry/context-async-hooks": "^3.1.1",
     "@opentelemetry/sdk-trace-base": "^2.12.0",

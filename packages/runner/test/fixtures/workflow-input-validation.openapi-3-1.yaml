@@ -1,0 +1,14 @@
+openapi: 3.1.0
+info:
+  title: Schemas for the workflow input validation tests
+  version: "1.0.0"
+paths: {}
+components:
+  schemas:
+    Filter:
+      type: object
+      properties:
+        tenant:
+          $ref: "#/components/schemas/Tenant"
+    Tenant:
+      type: string

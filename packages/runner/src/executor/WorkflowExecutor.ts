@@ -32,6 +32,8 @@ import ArazzoWorkflowExtractor from '../extractor/ArazzoWorkflowExtractor.ts';
 import ArazzoWorkflowNormalizer from '../normalizer/ArazzoWorkflowNormalizer.ts';
 import OutputResolver from '../resolver/OutputResolver.ts';
 import WorkflowInputsResolver from '../resolver/WorkflowInputsResolver.ts';
+import type { SchemaValidator } from '../schema-validation/SchemaValidator.ts';
+import WorkflowInputsValidator from '../schema-validation/WorkflowInputsValidator.ts';
 import WorkflowParameterResolver from '../resolver/WorkflowParameterResolver.ts';
 import WorkflowExecutionState from '../state/WorkflowExecutionState.ts';
 import StepExecutor, {
@@ -94,6 +96,18 @@ export interface WorkflowExecutorOptions {
    */
   readonly workflowNormalizer?: ArazzoWorkflowNormalizer;
   /**
+   * Validates the inputs each workflow is entered with against its `inputs`
+   * schema, after the defaults are filled in and before any of its
+   * prerequisites or steps run. Without one, inputs are not validated: the
+   * runner brings no JSON Schema validator of its own.
+   * `@usearazzo/runner/schema-validation/hyperjump` provides one.
+   *
+   * Named for what it validates: validators for other things a run could be
+   * checked against would be options of their own, so each can be a different
+   * validator, or left out.
+   */
+  readonly inputsValidator?: SchemaValidator;
+  /**
    * Upper bound on the number of step attempts in a single run — every attempt
    * of every step counts, including each `retry` and each entry into a
    * sub-workflow step. Guards against a runaway `goto` loop, a runaway `retry`,
@@ -155,6 +169,16 @@ export interface WorkflowExecuteOptions {
    */
   readonly inputs?: Record<string, unknown>;
   /**
+   * Whether to validate the inputs of every workflow the run enters against
+   * its `inputs` schema, with the executor's
+   * {@link WorkflowExecutorOptions.inputsValidator}. Defaults to `true`; it
+   * changes nothing on an executor without a validator.
+   *
+   * Pass `false` to run a document whose `inputs` schema cannot be used. The
+   * defaults of the schema are filled in either way.
+   */
+  readonly validateInputs?: boolean;
+  /**
    * Execute options addressed to an API: keyed by the `name` of a source
    * description of the entry document, each entry the opaque client-specific
    * bag forwarded verbatim to {@link StepExecutor.execute} for the steps that
@@ -181,7 +205,8 @@ export interface WorkflowExecuteOptions {
    * same-document dependency, the whole
    * `$sourceDescriptions.{name}.{workflowId}` expression for a
    * cross-document one; consulted for transitive dependencies too. A
-   * dependency with no entry runs with no inputs.
+   * dependency with no entry is given no inputs, and runs on the defaults of
+   * its `inputs` schema.
    *
    * The Arazzo Specification gives `dependsOn` no input-mapping mechanism of its
    * own (unlike a sub-workflow *step*, which maps inputs through its
@@ -478,6 +503,10 @@ interface RunScope {
   readonly dependencyInputs: Record<string, Record<string, unknown>>;
   readonly runDependencies: boolean;
   /**
+   * Whether the inputs of every workflow the run enters are validated.
+   */
+  readonly validateInputs: boolean;
+  /**
    * The caller's cancellation, checked at every boundary in the call tree.
    */
   readonly signal: AbortSignal | undefined;
@@ -612,6 +641,7 @@ class WorkflowExecutor {
   static readonly #RUN_IDS = new ShortUniqueId({ length: 12 });
   static readonly #EXECUTE_OPTION_KEYS: ReadonlySet<string> = new Set([
     'inputs',
+    'validateInputs',
     'executeOptions',
     'dependencyInputs',
     'runDependencies',
@@ -628,6 +658,7 @@ class WorkflowExecutor {
   readonly #outputResolver = new OutputResolver();
   readonly #parameterResolver = new WorkflowParameterResolver();
   readonly #inputsResolver = new WorkflowInputsResolver();
+  readonly #inputsValidator: WorkflowInputsValidator | undefined;
   // the inputs each workflow run ran with, defaults filled in, by its result:
   // what a caller records under `$workflows.{id}.inputs`. Beside the result
   // and not on it, since the events a trace is rebuilt from carry no inputs.
@@ -644,6 +675,8 @@ class WorkflowExecutor {
     this.#registry = options.registry;
     this.#workflowLocatorNormalizer = new ArazzoWorkflowLocatorNormalizer(options.registry);
     this.#normalizer = options.workflowNormalizer ?? new ArazzoWorkflowNormalizer();
+    this.#inputsValidator =
+      options.inputsValidator && new WorkflowInputsValidator(options.inputsValidator);
     this.#maxSteps = options.maxSteps ?? WorkflowExecutor.#DEFAULT_MAX_STEPS;
     this.#maxWorkflowDepth =
       options.maxWorkflowDepth ?? WorkflowExecutor.#DEFAULT_MAX_WORKFLOW_DEPTH;
@@ -689,6 +722,7 @@ class WorkflowExecutor {
       }),
       dependencyInputs: options.dependencyInputs ?? {},
       runDependencies: options.runDependencies ?? true,
+      validateInputs: options.validateInputs ?? true,
       signal,
       budget: { spent: 0 },
       dependencyRuns: new Map(),
@@ -790,7 +824,7 @@ class WorkflowExecutor {
     if (unknown.length === 0) return;
 
     throw new ExecutionError(
-      `execute received unknown option(s) ${unknown.join(', ')}; it takes (workflowId, { inputs, executeOptions, dependencyInputs, runDependencies, signal }) — workflow inputs go under "inputs"`,
+      `execute received unknown option(s) ${unknown.join(', ')}; it takes (workflowId, { inputs, validateInputs, executeOptions, dependencyInputs, runDependencies, signal }) — workflow inputs go under "inputs"`,
       { reason: ExecutionError.UnknownExecuteOption },
     );
   }
@@ -902,6 +936,11 @@ class WorkflowExecutor {
     // the defaults of the workflow's `inputs` schema, read from the normalized
     // workflow so that one behind a reference is found.
     const resolved = this.#inputsResolver.resolve(workflow.inputs, inputs);
+    // the inputs the workflow would run with, defaults included: a default
+    // that fails its own schema is the document's mistake, and shows here.
+    if (scope.validateInputs) {
+      await this.#inputsValidator?.validate(workflow.inputs, resolved.inputs, workflowId);
+    }
     const invocation: WorkflowInvocation = {
       ...entered,
       state: new WorkflowExecutionState({ inputs: resolved.inputs }),

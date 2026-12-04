@@ -34,16 +34,36 @@
 
 An Arazzo document describes a multi-step API workflow: which operations to call, in what order, what to pass from one step to the next, and what counts as success. This package runs it.
 
-It loads the workflow and the OpenAPI documents its source descriptions point at. For each step it builds a real HTTP request, sends it to the live API, checks the step's success criteria against the response, and follows the control flow the document declares. When the run ends, you get the workflow's outputs and a trace of every step: whether it passed, which action was picked, how many attempts it took, how long it ran, and the outcome of each criterion it evaluated.
+For each step, the runner:
 
-Use it to test an API flow end to end in CI, to drive a workflow from your own service, or to let an agent run a workflow instead of improvising the calls. It handles:
+1. builds a real HTTP request from the OpenAPI operation the step points at;
+2. sends it to the live API;
+3. checks the step's success criteria against the response;
+4. follows the control flow the document declares.
 
-- **Steps.** Parameters and request bodies resolved from runtime expressions, `successCriteria` evaluated (`simple`, `regex`, `jsonpath`, `xpath`), `outputs` resolved from the response.
-- **Inputs.** An input that is not given takes the `default` from the workflow's `inputs` schema, found through `allOf` and behind references.
-- **Control flow.** `goto`, `retry` (with `retryLimit`, `retryAfter`, and references), and `end`, as the specification defines them, with workflow-level default actions and parameters, and action `parameters` as the inputs of a `goto` or `retry` workflow target.
-- **Composition.** Sub-workflow steps, `dependsOn` prerequisites, one-way transfer to another workflow, and workflows in other Arazzo documents.
-- **Observability.** A typed event stream while the run happens: workflows, dependencies, steps, attempts, criterion outcomes and selected actions, plus document loads, normalization, request assembly and every request sent with its response (bodies on request) underneath. Events carry what the run saw, credentials included; a `Redactor` masks them by name before they leave the process. Adapters log them through any logger (`@usearazzo/runner/observability/logging`) or stream them (`@usearazzo/runner/observability/stream`), masked by default, and an OpenTelemetry instrumentation (`@usearazzo/runner/observability/opentelemetry`) traces every run in the process. Folding a run's workflow events gives back its trace.
-- **Your HTTP stack.** Global `fetch` by default, or any client you plug in. Arazzo is auth-agnostic, so credentials come from you: static ones per API, or a request interceptor.
+When the run ends, you get the workflow's outputs and a trace of every step: whether it passed, which action was picked, how many attempts it took, how long it ran, and the outcome of each criterion.
+
+Use it to:
+
+- test an API flow end to end in CI;
+- drive a workflow from your own service;
+- let an agent run a workflow instead of improvising the calls.
+
+### What it handles
+
+| Area | Supported |
+|---|---|
+| **Steps** | Parameters and request bodies from runtime expressions. `successCriteria` of every type: `simple`, `regex`, `jsonpath`, `xpath`. `outputs` from the response. |
+| **Inputs** | Defaults from the workflow's `inputs` schema, found through `allOf` and behind references. Optional validation against that schema before the workflow's first request. |
+| **Control flow** | `goto`, `retry` (with `retryLimit`, `retryAfter` and references) and `end`. Workflow-level default actions and parameters. Action `parameters` as the inputs of a workflow target. |
+| **Composition** | Sub-workflow steps, `dependsOn` prerequisites, one-way transfer to another workflow, and workflows in other Arazzo documents. |
+| **Observability** | A typed event stream of the run, down to every request and response. Adapters for any logger, for streaming and for OpenTelemetry. |
+| **HTTP** | Global `fetch` by default, or any client you plug in. Credentials come from you: static ones per API, or a request interceptor. |
+
+Two things to know before you turn them on:
+
+- **Input validation needs a validator from you.** The runner has none of its own. `@usearazzo/runner/schema-validation/hyperjump` provides one, built on `@hyperjump/json-schema` and `@hyperjump/json-schema-errors`, which you install and hand to it.
+- **Events carry what the run saw, credentials included.** A `Redactor` masks them by name before they leave the process, and the logging and streaming adapters mask by default.
 
 ## At a glance
 
@@ -64,7 +84,7 @@ A runner is four building blocks, composed bottom-up; `ArazzoRunner` composes th
 
 A failed run is a result, not an exception. When a step's criteria go unmet, the run resolves with `status: 'failed'`. A criterion that can't be evaluated, such as an invalid regex, counts as unmet. Each step in `result.steps` lists its criteria and whether each was met ([The result](https://usearazzo.com/docs/runner/#result)).
 
-Only three things throw: a document that can't be loaded or run as written, a request that can't be built or sent, and a cancelled run. Every such error extends `ArazzoRunnerError`, and most carry a `reason` to compare against static fields such as `ExecutionError.WorkflowNotFound` ([Errors](https://usearazzo.com/docs/runner/#errors)).
+Only four things throw: a document that can't be loaded or run as written, inputs that fail a workflow's `inputs` schema when you gave the runner an `inputsValidator` (`InvalidInputsError`, with the `violations`), a request that can't be built or sent, and a cancelled run. An `inputs` schema the validator cannot use throws `ExecutionError` with `ExecutionError.InvalidInputsSchema`. Every such error extends `ArazzoRunnerError`, except a failure of the validator you handed in, which is rethrown as it is; most carry a `reason` to compare against static fields such as `ExecutionError.WorkflowNotFound` ([Errors](https://usearazzo.com/docs/runner/#errors)).
 
 ## Installation
 
@@ -73,6 +93,12 @@ npm install @usearazzo/runner
 ```
 
 Ships ESM and CommonJS builds with TypeScript declarations. Requires Node.js 20.10 or newer.
+
+Input validation with the bundled validator needs two more packages, which you install yourself:
+
+```sh
+npm install @hyperjump/json-schema @hyperjump/json-schema-errors
+```
 
 ## Usage
 
@@ -147,6 +173,8 @@ const result = await runner.execute('authenticateAndOrderPet', {
 | Mask credentials before logging or exporting events | `new Redactor().event(event)` | [Observing a run](https://usearazzo.com/docs/runner/#observability) |
 | Send the events to several consumers at once | `combineObservers(...observers)` | [Observing a run](https://usearazzo.com/docs/runner/#observability) |
 | Observe every runner in the process, and run code around each workflow and step | `instrument({ observer, wrap })` | [Observing a run](https://usearazzo.com/docs/runner/#observability) |
+| Reject inputs that fail a workflow's `inputs` schema before its first request | `inputsValidator: new HyperjumpSchemaValidator(hyperjump, hyperjumpErrors)` on `load`, from `@usearazzo/runner/schema-validation/hyperjump`, with `hyperjump` imported from `@hyperjump/json-schema/draft-2020-12` and `hyperjumpErrors` from `@hyperjump/json-schema-errors` | [Input validation](https://usearazzo.com/docs/runner/#input-validation) |
+| Run one workflow without input validation | `validateInputs: false` on `execute` | [Input validation](https://usearazzo.com/docs/runner/#input-validation) |
 | Log a run through pino, winston, the console or any logger, masked | `loggingObserver(log)` from `@usearazzo/runner/observability/logging` | [Observing a run](https://usearazzo.com/docs/runner/#observability) |
 | Read a run's events with `for await`, or pipe them as a `ReadableStream`, masked | `eventStream()` from `@usearazzo/runner/observability/stream` | [Observing a run](https://usearazzo.com/docs/runner/#observability) |
 | Trace every run with OpenTelemetry, with the HTTP spans of each step under it | `new ArazzoRunnerInstrumentation()` from `@usearazzo/runner/observability/opentelemetry`, listed with the SDK's instrumentations (needs `@opentelemetry/api`) | [Observing a run](https://usearazzo.com/docs/runner/#observability) |
