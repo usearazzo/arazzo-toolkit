@@ -114,7 +114,9 @@ describe('HyperjumpSchemaValidator', function () {
 
     specify('should validate against a boolean schema', async function () {
       assert.deepEqual(await validator.validate(true, { anything: 1 }, options), []);
-      assert.lengthOf(await validator.validate(false, { anything: 1 }, options), 1);
+      assert.deepEqual(await validator.validate(false, { anything: 1 }, options), [
+        { instanceLocation: '', keyword: 'false', message: 'the value fails "false"' },
+      ]);
     });
 
     specify(
@@ -137,6 +139,51 @@ describe('HyperjumpSchemaValidator', function () {
         ]);
       },
     );
+
+    specify('should report every member additionalProperties rejects', async function () {
+      const closed = { type: 'object', additionalProperties: false, properties: { a: {} } };
+
+      const violations = await validator.validate(closed, { a: 1, b: 2, c: 3 }, options);
+
+      assert.deepEqual(
+        violations.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
+        [
+          ['/b', 'additionalProperties'],
+          ['/c', 'additionalProperties'],
+        ],
+      );
+    });
+
+    specify(
+      'should report a false property schema by properties, beside other failures',
+      async function () {
+        const violations = await validator.validate(
+          { properties: { a: false, b: { type: 'string' } } },
+          { a: 1, b: 2 },
+          options,
+        );
+
+        assert.deepEqual(
+          violations.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
+          [
+            ['/a', 'properties'],
+            ['/b', 'type'],
+          ],
+        );
+      },
+    );
+
+    specify('should report a failed contains once, at the array', async function () {
+      const violations = await validator.validate(
+        { type: 'array', contains: { type: 'string' } },
+        [1, 2],
+        options,
+      );
+
+      assert.deepEqual(violations, [
+        { instanceLocation: '', keyword: 'contains', message: 'the value fails "contains"' },
+      ]);
+    });
 
     specify('should locate a property name that propertyNames rejects', async function () {
       const violations = await validator.validate(

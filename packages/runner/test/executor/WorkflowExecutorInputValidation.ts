@@ -170,6 +170,25 @@ describe('WorkflowExecutor input validation', function () {
       });
     });
 
+    specify('should hand it what JSON.stringify would write for anything else', async function () {
+      const { validator, asked } = recordingValidator();
+      const { executor } = makeExecutor(validator);
+      class Point {
+        x = 1;
+      }
+
+      await executor.execute('takesDateAndFile', {
+        inputs: {
+          tags: ['a', undefined, (): void => {}],
+          set: new Set(['a']),
+          point: new Point(),
+          callback: (): void => {},
+        },
+      });
+
+      assert.deepEqual(asked[0].value, { tags: ['a', null, null], set: {}, point: { x: 1 } });
+    });
+
     specify('should ask it once for every workflow the run enters', async function () {
       const { validator, asked } = recordingValidator();
       const { executor } = makeExecutor(validator);
@@ -459,6 +478,21 @@ describe('WorkflowExecutor input validation', function () {
 
       assert.strictEqual(error.reason, 'invalid-inputs');
     });
+
+    specify(
+      'should read a schema of an OpenAPI 3.0 document as JSON Schema 2020-12',
+      async function () {
+        const { executor } = makeExecutor();
+
+        // `nullable: true` in the OpenAPI 3.0 schema allows null there
+        const error = await captureError(
+          executor.execute('openAPI30Inputs', { inputs: { note: null } }),
+        );
+
+        assert.strictEqual(error.reason, 'invalid-inputs');
+        assert.strictEqual(error.violations?.[0].keyword, 'type');
+      },
+    );
 
     specify(
       'should not be able to use a schema of an OpenAPI 3.1 document that has references',

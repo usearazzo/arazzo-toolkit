@@ -2026,7 +2026,12 @@ class WorkflowExecutor {
         { dialect: SchemaDialect.JSONSchema202012 },
       );
     } catch (error: unknown) {
-      if (!(error instanceof InvalidSchemaError)) throw error;
+      // by name too: a validator loaded from the other build of this package
+      // (CommonJS beside ES modules) throws that build's class
+      const invalidSchema =
+        error instanceof InvalidSchemaError ||
+        (error instanceof Error && error.name === InvalidSchemaError.name);
+      if (!invalidSchema) throw error;
       throw new ExecutionError(
         `the "inputs" schema of workflow "${workflowId}" cannot be used to validate its inputs`,
         { workflowId, reason: ExecutionError.InvalidInputsSchema, cause: error },
@@ -2047,18 +2052,24 @@ class WorkflowExecutor {
    * JSON values, and inputs may hold more than that. The workflow itself runs
    * with the inputs as they are.
    *
-   * - a member whose value is `undefined` is left out, at every depth: an
-   *   input that resolves to nothing is not given;
-   * - binary data (a `Blob`, a `File`, an `ArrayBuffer` or a view of one) is
-   *   shown as the string `[binary]`, without being read: a schema can say it
-   *   is a string, and nothing about its content can be checked;
-   * - anything else with a `toJSON` method, a `Date` above all, is shown as
-   *   that method gives it, as `JSON.stringify` would;
-   * - arrays and plain objects are gone through; any other value is shown as
-   *   it is.
+   * It is what `JSON.stringify` would write, without the writing:
+   *
+   * - a member that is `undefined`, a function or a symbol is left out, and
+   *   is `null` as an array item: an input that resolves to nothing is not
+   *   given;
+   * - a value with a `toJSON` method, a `Date` above all, is shown as that
+   *   method gives it;
+   * - any other object is shown as its own enumerable members.
+   *
+   * With one exception: binary data (a `Blob`, a `File`, an `ArrayBuffer` or a
+   * view of one) is shown as the string `[binary]`, without being read. A
+   * schema can say it is a string, and nothing about its content can be
+   * checked.
    */
   #jsonForm(value: unknown): unknown {
-    if (Array.isArray(value)) return value.map((item) => this.#jsonForm(item));
+    if (Array.isArray(value)) {
+      return value.map((item) => (this.#isLeftOut(item) ? null : this.#jsonForm(item)));
+    }
     if (typeof value !== 'object' || value === null) return value;
     if (value instanceof Blob || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
       return '[binary]';
@@ -2066,14 +2077,16 @@ class WorkflowExecutor {
     if ('toJSON' in value && typeof value.toJSON === 'function') {
       return this.#jsonForm((value as { toJSON(): unknown }).toJSON());
     }
-    const prototype: unknown = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) return value;
 
     return Object.fromEntries(
       Object.entries(value)
-        .filter(([, member]) => member !== undefined)
+        .filter(([, member]) => !this.#isLeftOut(member))
         .map(([name, member]) => [name, this.#jsonForm(member)]),
     );
+  }
+
+  #isLeftOut(value: unknown): boolean {
+    return value === undefined || typeof value === 'function' || typeof value === 'symbol';
   }
 
   /**

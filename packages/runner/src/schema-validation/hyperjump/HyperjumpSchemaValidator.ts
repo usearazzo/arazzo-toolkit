@@ -1,4 +1,5 @@
 import { evaluate } from '@swaggerexpert/json-pointer';
+import ShortUniqueId from 'short-unique-id';
 import {
   InvalidSchemaError,
   type SchemaValidationOptions,
@@ -16,6 +17,18 @@ export interface HyperjumpOutputUnit {
   readonly instanceLocation: string;
   readonly errors?: readonly HyperjumpOutputUnit[];
 }
+
+/**
+ * One thing a value fails: the unit of the keyword it fails, and the unit
+ * that says where.
+ */
+interface Failure {
+  readonly by: HyperjumpOutputUnit;
+  readonly at: HyperjumpOutputUnit;
+}
+
+// the name the library gives the unit of a boolean schema, which is no keyword
+const BOOLEAN_SCHEMA = 'validate';
 
 /**
  * The part of a `@hyperjump/json-schema` dialect module this validator uses,
@@ -61,8 +74,10 @@ export interface Hyperjump {
  *   not, as 2020-12 has it: `format` is an annotation.
  * - **Violations.** One per keyword the value fails, at the deepest level
  *   that says something: a failing `properties` is reported as the keywords
- *   of the member that fails; a failing `anyOf` or `oneOf` as that keyword,
- *   since any of its branches would have done.
+ *   of the member that fails. A failing `anyOf`, `oneOf`, `not` or `contains`
+ *   is reported as that keyword, once, since it is failed as a whole. Each
+ *   member a `false` schema rejects is reported at that member, by the
+ *   keyword the schema sits under, e.g. `additionalProperties`.
  * - **A schema that cannot be used** (not a valid schema, an unknown dialect,
  *   a reference that cannot be resolved) makes `validate` reject with
  *   `InvalidSchemaError`, the library's error as its `cause`.
@@ -73,9 +88,10 @@ export interface Hyperjump {
  * @public
  */
 class HyperjumpSchemaValidator implements SchemaValidator {
-  // the applicators a value fails as a whole: which branch it should have
-  // satisfied is not for the validator to say
-  static readonly #BRANCHING: ReadonlySet<string> = new Set(['anyOf', 'oneOf', 'not']);
+  // the keywords a value fails as a whole: which of the schemas under one it
+  // should have satisfied, or which item, is not for the validator to say
+  static readonly #WHOLE: ReadonlySet<string> = new Set(['anyOf', 'oneOf', 'not', 'contains']);
+  static readonly #IDS = new ShortUniqueId({ length: 16 });
 
   readonly #hyperjump: Hyperjump;
 
@@ -93,7 +109,7 @@ class HyperjumpSchemaValidator implements SchemaValidator {
     // nothing can retrieve, so a relative reference left in the schema fails
     // here instead of going out as a request; with a path, so a relative
     // `$id` resolves against it.
-    const uri = `usearazzo://schema-validation/${globalThis.crypto.randomUUID()}/`;
+    const uri = `usearazzo://schema-validation/${HyperjumpSchemaValidator.#IDS.randomUUID()}/`;
 
     try {
       let compiled: Awaited<ReturnType<Hyperjump['validate']>>;
@@ -106,8 +122,8 @@ class HyperjumpSchemaValidator implements SchemaValidator {
 
       const output = compiled(value as never, 'DETAILED');
       const resources = this.#resources(schema, uri);
-      return this.#telling(output.errors ?? []).map((unit) =>
-        this.#violation(unit, resources, value),
+      return this.#failures(output.errors ?? []).map((failure) =>
+        this.#violation(failure, resources, value),
       );
     } finally {
       this.#hyperjump.unregisterSchema(uri);
@@ -115,47 +131,47 @@ class HyperjumpSchemaValidator implements SchemaValidator {
   }
 
   /**
-   * The output units that say what the value fails: the deepest ones, without
-   * the applicators (`properties`, `allOf`, ...) that only fail because
-   * something under them does. A unit is not looked under when it branches,
-   * or when all that is under it is a boolean schema saying no, as for a
-   * property that `additionalProperties: false` rejects.
+   * What the value fails, from the library's output: for each failure the
+   * unit of the keyword that is failed (`by`) and the unit that says where
+   * (`at`), which are the same unit except under a boolean schema.
+   *
+   * The deepest units are taken, without the applicators (`properties`,
+   * `allOf`, ...) that only fail because something under them does. A unit is
+   * not looked under when the value fails its keyword as a whole. A boolean
+   * schema that says no has no keyword of its own, so it is failed by the
+   * keyword it sits under: each property `additionalProperties: false`
+   * rejects is a failure of `additionalProperties`, at that property.
    */
-  #telling(units: readonly HyperjumpOutputUnit[]): HyperjumpOutputUnit[] {
+  #failures(units: readonly HyperjumpOutputUnit[], parent?: HyperjumpOutputUnit): Failure[] {
     return units.flatMap((unit) => {
+      if (this.#keyword(unit) === BOOLEAN_SCHEMA) return [{ by: parent ?? unit, at: unit }];
+
       const under = unit.errors ?? [];
-      const says =
-        under.length === 0 ||
-        HyperjumpSchemaValidator.#BRANCHING.has(this.#keyword(unit)) ||
-        under.every((child) => this.#keyword(child) === 'validate');
-      return says ? [unit] : this.#telling(under);
+      const whole = HyperjumpSchemaValidator.#WHOLE.has(this.#keyword(unit));
+      return under.length === 0 || whole ? [{ by: unit, at: unit }] : this.#failures(under, unit);
     });
   }
 
   /**
    * The name of a unit's keyword: the last segment of the URI the library
-   * names it by. A boolean schema has none, and comes as `validate`.
+   * names it by.
    */
   #keyword(unit: HyperjumpOutputUnit): string {
     return unit.keyword.slice(unit.keyword.lastIndexOf('/') + 1);
   }
 
   #violation(
-    unit: HyperjumpOutputUnit,
+    { by, at }: Failure,
     resources: ReadonlyMap<string, unknown>,
     value: unknown,
   ): SchemaViolation {
-    const keyword = this.#keyword(unit);
-    // where the boolean schema under this unit said no, when that is all
-    // there is under it: the member `additionalProperties: false` rejects
-    const [rejected] = unit.errors ?? [];
-    const located =
-      rejected !== undefined && this.#keyword(rejected) === 'validate' ? rejected : unit;
+    // a schema that is `false` altogether sits under no keyword
+    const keyword = this.#keyword(by) === BOOLEAN_SCHEMA ? 'false' : this.#keyword(by);
     // the library writes locations as URI fragments, `#/paging/limit`, and
     // the name of a property as `#*/limit`
-    const instanceLocation = decodeURIComponent(located.instanceLocation.replace(/^#\*?/, ''));
+    const instanceLocation = decodeURIComponent(at.instanceLocation.replace(/^#\*?/, ''));
     const where = instanceLocation === '' ? 'the value' : `"${instanceLocation}"`;
-    const expected = this.#expected(unit, resources);
+    const expected = this.#expected(by, resources);
 
     let detail = '';
     if (keyword === 'required' && Array.isArray(expected)) {
@@ -165,7 +181,7 @@ class HyperjumpSchemaValidator implements SchemaValidator {
         (name) => typeof name === 'string' && !this.#has(instance, name),
       );
       detail = `: missing ${missing.map((name) => JSON.stringify(name)).join(', ')}`;
-    } else if (this.#isPlain(expected)) {
+    } else if (keyword !== 'false' && this.#isPlain(expected)) {
       detail = `: ${JSON.stringify(expected)}`;
     }
 
