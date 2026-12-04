@@ -9,7 +9,7 @@ export const SchemaDialect = {
 } as const;
 
 /**
- * One of the {@link SchemaDialect} URIs.
+ * One of the {@link (SchemaDialect:variable)} URIs.
  * @public
  */
 export type SchemaDialect = (typeof SchemaDialect)[keyof typeof SchemaDialect];
