@@ -1,4 +1,5 @@
 import chalk from 'chalk';
+import { isPlainObject } from 'ramda-adjunct';
 import type {
   ActionSelectedEvent,
   ArazzoRunnerEvent,
@@ -22,13 +23,45 @@ export interface StylishReporterOptions {
 interface StepFrame {
   readonly stepId: string;
   readonly depth: number;
+  // the step:start reading, on the clock step:settled is read from
+  readonly startedAt: number;
+  // the masked request and response; the raw bodies are kept for their type and
+  // size only, which tell a body that is not text, and are never printed
   request?: OpenAPIOperationRequestStartEvent['request'];
+  rawRequestBody?: unknown;
   response?: OpenAPIOperationRequestSettledEvent['response'];
+  rawResponseBody?: unknown;
   criteria: CriterionEvaluationRecord[];
   transition?: ActionSelectedEvent['transition'];
 }
 
-const passMark = (passed: boolean): string => (passed ? chalk.green('✔') : chalk.red('✖'));
+// the colours of the stylish output, in one place. chalk turns them off when
+// stdout is not a terminal, so none carries what the text does not say already.
+// the moss green of the UseArazzo palette: the one brand green that reads on a
+// dark and on a light terminal. Chalk falls back to the terminal's own green
+// where full colour is not supported.
+const success = chalk.hex('#6BA543');
+
+const style = {
+  mark: (passed: boolean): string => (passed ? success('✔') : chalk.red('✖')),
+  verdict: (passed: boolean, text: string): string =>
+    passed ? success.bold(text) : chalk.red.bold(text),
+  strong: chalk.bold,
+  // the document, durations, transitions, attempts, sub-workflows, what an unmet
+  // criterion saw
+  note: chalk.dim,
+  requestLine: chalk.bold,
+  // colour is kept for outcomes: a client or a server error
+  status: (status: number): string => {
+    if (status >= 500) return chalk.red.bold(status);
+    if (status >= 400) return chalk.yellow.bold(status);
+    return chalk.bold(status);
+  },
+  headerName: chalk.dim,
+  // the Redactor's placeholder (Redactor.CENSOR, written out as the runner is
+  // loaded lazily) wherever it stands in a header value or a body line
+  masked: (text: string): string => text.replaceAll('REDACTED', chalk.dim('REDACTED')),
+};
 
 const indent = (depth: number): string => '  '.repeat(depth);
 
@@ -38,11 +71,11 @@ const pluralize = (word: string, count: number): string =>
 const transitionText = (transition: StepFrame['transition']): string => {
   switch (transition?.kind) {
     case 'goto':
-      return ` → goto step ${transition.stepId}`;
+      return style.note(` → goto step ${transition.stepId}`);
     case 'transfer':
-      return ` → goto workflow ${transition.workflowId}`;
+      return style.note(` → goto workflow ${transition.workflowId}`);
     case 'end':
-      return ' → end';
+      return style.note(' → end');
     default:
       return '';
   }
@@ -51,6 +84,68 @@ const transitionText = (transition: StepFrame['transition']): string => {
 // JSON.stringify gives undefined for an output that resolved to nothing
 const formatValue = (value: unknown): string =>
   typeof value === 'string' ? value : (JSON.stringify(value, null, 2) ?? String(value));
+
+// a body as the lines it prints as: JSON pretty-printed, text as it is, and for a
+// body that is not text a placeholder. What kind of body it is comes from the raw
+// body, which is never printed; what is printed comes from the masked one.
+const bodyLines = (raw: unknown, masked: unknown, size?: number): string[] => {
+  if (raw === undefined || raw === null || raw === '') return [];
+  if (typeof raw === 'string') {
+    const text = String(masked);
+    try {
+      const value: unknown = JSON.parse(text);
+      if (typeof value === 'object' && value !== null) {
+        return JSON.stringify(value, null, 2).split('\n').map(style.masked);
+      }
+    } catch {
+      // not JSON: printed as it is
+    }
+    return text.split(/\r?\n/).map(style.masked);
+  }
+  const data: boolean = typeof raw !== 'object' || Array.isArray(raw) || isPlainObject(raw);
+  if (data) {
+    return (JSON.stringify(masked, null, 2) ?? String(masked)).split('\n').map(style.masked);
+  }
+  if (raw instanceof FormData) return ['<multipart body>'];
+  let bytes = size;
+  if (raw instanceof Blob) bytes = raw.size;
+  else if (raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) bytes = raw.byteLength;
+  return [bytes === undefined ? '<binary body>' : `<binary body, ${bytes} bytes>`];
+};
+
+// a request and a response in the plain HTTP message shape: the request in the
+// core of the `.http` file format (request line without an HTTP version, a
+// line per header as sent, an empty line, the body), so it pastes into one as it
+// is; the response as a status line (the events carry no reason phrase, and the
+// runner does not know the HTTP version), its headers, an empty line, the body
+const exchangeBlocks = (frame: StepFrame): string[][] => {
+  const headerLines = (headers: Readonly<Record<string, string>>): string[] =>
+    Object.entries(headers).map(
+      ([name, value]) => `${style.headerName(name)}: ${style.masked(value)}`,
+    );
+  const withBody = (head: string[], body: string[]): string[] =>
+    body.length > 0 ? [...head, '', ...body] : head;
+
+  const { request, response } = frame;
+  const blocks: string[][] = [];
+  if (request) {
+    blocks.push(
+      withBody(
+        [style.requestLine(`${request.method} ${request.url}`), ...headerLines(request.headers)],
+        bodyLines(frame.rawRequestBody, request.body),
+      ),
+    );
+  }
+  if (response) {
+    blocks.push(
+      withBody(
+        [style.status(response.status), ...headerLines(response.headers)],
+        bodyLines(frame.rawResponseBody, response.body, response.size),
+      ),
+    );
+  }
+  return blocks;
+};
 
 // "eslint-style" progress for a workflow run: a line per step as it settles, the
 // step's declared success criteria under it, and a summary at the end. Built on
@@ -73,28 +168,41 @@ class StylishReporter {
     switch (event.type) {
       case 'workflow:start':
         if (event.via === 'root') {
-          this.#write(`${chalk.bold(event.workflowId)} ${chalk.dim(this.#options.document)}`);
+          this.#write(`${style.strong(event.workflowId)} ${style.note(this.#options.document)}`);
         } else {
           this.#write(
-            `${indent(event.path.length - 1)}↳ ${event.via} workflow ${event.workflowId}`,
+            `${indent(event.path.length - 1)}${style.note(`↳ ${event.via} workflow ${event.workflowId}`)}`,
           );
         }
         break;
       case 'step:start':
-        this.#frames.push({ stepId: event.stepId, depth: event.path.length, criteria: [] });
+        this.#frames.push({
+          stepId: event.stepId,
+          depth: event.path.length,
+          startedAt: event.timestamp,
+          criteria: [],
+        });
         break;
       case 'step:attempt':
         if (frame?.stepId === event.stepId) {
           frame.request = undefined;
+          frame.rawRequestBody = undefined;
           frame.response = undefined;
+          frame.rawResponseBody = undefined;
           frame.criteria = [];
         }
         break;
       case 'openapi:operation:request:start':
-        if (frame) frame.request = this.#options.redactor.event(event).request;
+        if (frame) {
+          frame.request = this.#options.redactor.event(event).request;
+          frame.rawRequestBody = event.request.body;
+        }
         break;
       case 'openapi:operation:request:settled':
-        if (frame) frame.response = this.#options.redactor.event(event).response;
+        if (frame) {
+          frame.response = this.#options.redactor.event(event).response;
+          frame.rawResponseBody = event.response.body;
+        }
         break;
       case 'criterion:evaluated':
         if (frame && event.kind === 'success') {
@@ -106,7 +214,9 @@ class StylishReporter {
         break;
       case 'step:settled':
         this.#frames.pop();
-        if (frame) this.#settle(frame, event.successful, event.attempts);
+        if (frame) {
+          this.#settle(frame, event.successful, event.attempts, event.timestamp - frame.startedAt);
+        }
         break;
       default:
         break;
@@ -118,13 +228,13 @@ class StylishReporter {
     const counts = `${this.#passed} passed, ${this.#failed} failed, ${pluralize('step', this.#passed + this.#failed)}`;
     this.#write('');
     this.#write(
-      `${passMark(passed)} ${result.settledStatus}  ${counts}  ${chalk.dim(`(${Math.round(result.durationMs)} ms)`)}`,
+      `${style.verdict(passed, `${passed ? '✔' : '✖'} ${result.settledStatus}`)}  ${counts}  ${style.note(`(${Math.round(result.durationMs)} ms)`)}`,
     );
 
     const names = Object.keys(settled.outputs);
     if (names.length === 0) return;
     if (!this.#options.verbose) {
-      this.#write(`Outputs: ${names.join(', ')}`);
+      this.#write(`${style.strong('Outputs:')} ${names.join(', ')}`);
       return;
     }
     // the Redactor masks events, so the outputs travel as the settled event of the
@@ -139,65 +249,46 @@ class StylishReporter {
       settledStatus: settled.settledStatus,
       outputs: settled.outputs,
     });
-    this.#write('Outputs:');
+    this.#write(style.strong('Outputs:'));
     for (const [name, value] of Object.entries(outputs)) {
       this.#write(`  ${name}: ${formatValue(value).replaceAll('\n', '\n  ')}`);
     }
   }
 
-  #settle(frame: StepFrame, successful: boolean, attempts: number): void {
+  #settle(frame: StepFrame, successful: boolean, attempts: number, durationMs: number): void {
     if (successful) this.#passed += 1;
     else this.#failed += 1;
 
     const pad = indent(frame.depth);
-    const operation = frame.request
-      ? `  ${chalk.dim(`${frame.request.method} ${frame.request.url}`)}`
-      : '';
-    const retried = attempts > 1 ? ` (${attempts} attempts)` : '';
+    const operation = frame.request ? `  ${frame.request.method} ${frame.request.url}` : '';
+    const retried = attempts > 1 ? style.note(` (${attempts} attempts)`) : '';
+    const duration = style.note(`(${Math.round(durationMs)} ms)`);
     this.#write(
-      `${pad}${passMark(successful)} ${frame.stepId}${operation}${retried}${transitionText(frame.transition)}`,
+      `${pad}${style.mark(successful)} ${style.strong(frame.stepId)}${operation}${retried}${transitionText(frame.transition)}  ${duration}`,
     );
 
-    for (const criterion of frame.criteria) {
-      this.#write(
-        `${pad}    ${passMark(criterion.met)} ${criterion.condition}${this.#why(criterion)}`,
-      );
-    }
-
-    if (this.#options.verbose) {
-      this.#exchange(frame, `${pad}    `);
+    // verbose mode shows the exchange first and the criteria after it, as the
+    // verdict on the response, each block set off by an empty line; a step that
+    // made no request (a sub-workflow step) prints as in normal mode
+    const exchange = this.#options.verbose ? exchangeBlocks(frame) : [];
+    const criteria = frame.criteria.map(
+      (criterion) => `${style.mark(criterion.met)} ${criterion.condition}${this.#why(criterion)}`,
+    );
+    const blocks = [...exchange, criteria].filter((block) => block.length > 0);
+    for (const block of blocks) {
+      if (exchange.length > 0) this.#write('');
+      for (const line of block) this.#write(line === '' ? '' : `${pad}    ${line}`);
     }
   }
 
   // what an unmet criterion saw, or why it could not be evaluated
   #why(criterion: CriterionEvaluationRecord): string {
     if (criterion.met) return '';
-    if (criterion.diagnostic) return chalk.dim(`  (${criterion.diagnostic.message})`);
+    if (criterion.diagnostic) return style.note(`  (${criterion.diagnostic.message})`);
     const values = Object.entries(criterion.values).map(
       ([expression, value]) => `${expression} = ${JSON.stringify(value)}`,
     );
-    return values.length > 0 ? chalk.dim(`  (${values.join(', ')})`) : '';
-  }
-
-  #exchange(frame: StepFrame, pad: string): void {
-    const { request, response } = frame;
-    if (request) {
-      this.#write(`${pad}→ ${request.method} ${request.url}`);
-      this.#headers(request.headers, `${pad}  `);
-    }
-    if (response) {
-      this.#write(`${pad}← ${response.status}`);
-      this.#headers(response.headers, `${pad}  `);
-      if (response.body !== undefined && response.body !== '') {
-        this.#write(`${pad}  ${formatValue(response.body).replaceAll('\n', `\n${pad}  `)}`);
-      }
-    }
-  }
-
-  #headers(headers: Readonly<Record<string, string>>, pad: string): void {
-    for (const [name, value] of Object.entries(headers)) {
-      this.#write(`${pad}${chalk.dim(`${name}:`)} ${value}`);
-    }
+    return values.length > 0 ? style.note(`  (${values.join(', ')})`) : '';
   }
 
   #write(line: string): void {

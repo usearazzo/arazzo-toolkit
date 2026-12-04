@@ -20,6 +20,8 @@ const env = { ...baseEnv, NO_COLOR: '1' };
 
 const inputs = { username: 'alice', password: 'secret', petId: 1 };
 const inline = (value: Record<string, unknown>): string => JSON.stringify(value);
+// durations vary from run to run
+const withoutDurations = (stdout: string): string => stdout.replace(/\(\d+ ms\)/g, '(N ms)');
 
 interface RunResult {
   stdout: string;
@@ -125,17 +127,17 @@ describe('usearazzo run-workflow', function () {
       ]);
       expect(code).to.equal(0);
       expect(stderr).to.equal('');
-      const lines = stdout.split('\n');
+      const lines = withoutDurations(stdout).split('\n');
       expect(lines.slice(0, 7)).to.deep.equal([
         `adoptPet ${document}`,
-        `  ✔ login  POST ${api}/login`,
+        `  ✔ login  POST ${api}/login  (N ms)`,
         '      ✔ $statusCode == 200',
-        `  ✔ getPet  GET ${api}/pets/1`,
+        `  ✔ getPet  GET ${api}/pets/1  (N ms)`,
         '      ✔ $statusCode == 200',
         "      ✔ $response.body#/status == 'available'",
         '',
       ]);
-      expect(lines[7]).to.match(/^✔ completed {2}2 passed, 0 failed, 2 steps {2}\(\d+ ms\)$/);
+      expect(lines[7]).to.equal('✔ completed  2 passed, 0 failed, 2 steps  (N ms)');
       expect(lines.slice(8)).to.deep.equal(['Outputs: petName, token', '']);
     });
 
@@ -150,7 +152,7 @@ describe('usearazzo run-workflow', function () {
         inline({ ...inputs, petId: 2 }),
       ]);
       expect(code).to.equal(1);
-      expect(stdout).to.include(`  ✖ getPet  GET ${api}/pets/2\n`);
+      expect(stdout).to.match(/ {2}✖ getPet {2}GET \S+\/pets\/2 {2}\(\d+ ms\)\n/);
       expect(stdout).to.include(
         `      ✖ $response.body#/status == 'available'  ($response.body#/status = "sold")\n`,
       );
@@ -198,7 +200,18 @@ describe('usearazzo run-workflow', function () {
   });
 
   describe('--verbose option', function () {
-    it('should show each request and response with credentials masked', async function () {
+    // the HTTP exchange of a step, without the response headers the server adds
+    // on its own (date, connection, ...), which vary by run and Node.js version
+    const exchange = (stdout: string, stepId: string): string[] => {
+      const lines = withoutDurations(stdout).split('\n');
+      const start = lines.findIndex((line) => line.startsWith(`  ✔ ${stepId}  `));
+      const end = lines.findIndex((line, index) => index > start && /^ {0,2}\S/.test(line));
+      return lines
+        .slice(start, end === -1 ? undefined : end)
+        .filter((line) => !/^ {6}(connection|date|keep-alive|transfer-encoding):/.test(line));
+    };
+
+    it('should show each request and response, then the criteria, with credentials masked', async function () {
       const { stdout, code } = await run([
         document,
         '--workflow-id',
@@ -210,15 +223,99 @@ describe('usearazzo run-workflow', function () {
         '--verbose',
       ]);
       expect(code).to.equal(0);
-      expect(stdout).to.include(`      → POST ${api}/login\n`);
-      expect(stdout).to.include('      ← 200\n');
-      expect(stdout).to.include('"token": "REDACTED"');
-      expect(stdout).to.include(`      → GET ${api}/pets/1\n`);
-      expect(stdout).to.include('        Authorization: REDACTED\n');
-      expect(stdout).to.include('"name": "Rex"');
+      expect(exchange(stdout, 'login')).to.deep.equal([
+        `  ✔ login  POST ${api}/login  (N ms)`,
+        '',
+        `      POST ${api}/login`,
+        '      Content-Type: application/json',
+        '      accept: application/json',
+        '',
+        '      {',
+        '        "username": "alice",',
+        '        "password": "REDACTED"',
+        '      }',
+        '',
+        '      200',
+        '      content-type: application/json',
+        '',
+        '      {',
+        '        "token": "REDACTED"',
+        '      }',
+        '',
+        '      ✔ $statusCode == 200',
+      ]);
+      expect(exchange(stdout, 'getPet')).to.deep.equal([
+        `  ✔ getPet  GET ${api}/pets/1  (N ms)`,
+        '',
+        `      GET ${api}/pets/1`,
+        '      accept: application/json',
+        '      Authorization: REDACTED',
+        '',
+        '      200',
+        '      content-type: application/json',
+        '',
+        '      {',
+        '        "name": "Rex",',
+        '        "status": "available"',
+        '      }',
+        '',
+        '      ✔ $statusCode == 200',
+        "      ✔ $response.body#/status == 'available'",
+        '',
+      ]);
       expect(stdout).to.include('Outputs:\n  petName: Rex\n  token: REDACTED\n');
       expect(stdout).to.not.include('tok-123');
+      expect(stdout).to.not.include('secret');
     });
+
+    it('should colour the step and status lines when colour is forced', async function () {
+      const stdout = await new Promise<string>((resolve) => {
+        execFile(
+          'node',
+          [
+            bin,
+            'run-workflow',
+            document,
+            '-w',
+            'adoptPet',
+            '--server',
+            api,
+            '--inputs',
+            inline(inputs),
+            '--verbose',
+          ],
+          { env: { ...baseEnv, FORCE_COLOR: '1' }, cwd: emptyCwd },
+          (_error, out) => resolve(out),
+        );
+      });
+      // eslint-disable-next-line no-control-regex
+      const ansi = /\u001b\[\d+m/;
+      const lines = stdout.split('\n');
+      const stepLine = lines.find((line) => line.includes('login') && line.includes('ms)'));
+      const statusLine = lines.find((line) => /^ {6}\S*200\S*$/.test(line));
+      expect(stepLine).to.match(ansi);
+      expect(statusLine).to.match(ansi);
+    });
+
+    for (const format of [['--json'], ['--format', 'json']]) {
+      it(`should fail with exit code 2 together with ${format.join(' ')}`, async function () {
+        const { stdout, stderr, code } = await run([
+          document,
+          '--workflow-id',
+          'adoptPet',
+          '--server',
+          api,
+          '--inputs',
+          inline(inputs),
+          '--verbose',
+          ...format,
+        ]);
+        expect(code).to.equal(2);
+        expect(stdout).to.equal('');
+        expect(stderr).to.equal('Error: --verbose applies to --format stylish\n');
+        expect(requests).to.be.empty;
+      });
+    }
   });
 
   describe('--inputs option', function () {

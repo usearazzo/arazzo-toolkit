@@ -53,7 +53,7 @@ usearazzo run-workflow petstore-order.arazzo.yaml --workflow-id authenticateAndO
   --inputs inputs.yaml --server petstoreAPI=http://localhost:8080/api/v3
 ```
 
-`run-workflow <document> -w, --workflow-id <id>` loads the document (a path or a URL), checks the inputs against the workflow's `inputs` schema, runs the workflow and prints a line per step as it settles, with the step's success criteria under it, then a summary with the names of the workflow's outputs. Without `--workflow-id`, or with an id the document does not have, it lists the ids the document has.
+`run-workflow <document> -w, --workflow-id <id>` loads the document (a path or a URL), checks the inputs against the workflow's `inputs` schema, runs the workflow and prints a line per step as it settles (with its duration), with the step's success criteria under it, then a summary with the names of the workflow's outputs. Without `--workflow-id`, or with an id the document does not have, it lists the ids the document has.
 
 | Option | What it does |
 | :----- | :----------- |
@@ -61,7 +61,7 @@ usearazzo run-workflow petstore-order.arazzo.yaml --workflow-id authenticateAndO
 | `--inputs <file\|json>` | The workflow's inputs. A value starting with `{` is a JSON object, anything else the path of a JSON or YAML file (a file whose name starts with `{` is given as `./{name}`). Given once. |
 | `--server <[source=]url>` | `source=url` sets the server of the source description named `source`; a bare URL sets the server of every OpenAPI source description of the document. Repeatable, once per source. |
 | `--no-validate-inputs` | Skip the check of the inputs against the `inputs` schema. |
-| `--verbose` | Also show each step's request (method, URL, headers) and response (status, headers, body), and the output values, with credentials masked. |
+| `--verbose` | Also show, under each step and before its criteria, the request as sent (`METHOD URL`, a header per line, an empty line, the body: pasteable into an `.http` file) and the response (the status code, a header per line, an empty line, the body), and the output values, with credentials masked. Stylish format only: with `--format json` or `--json` it is a usage error (exit code 2). |
 | `-f, --format <stylish\|json>`, `--json` | `json` prints nothing while the workflow runs and writes the runner's result as one JSON document at the end. |
 | `-c, --config <file>`, `--no-js-config` | As for `validate`. |
 

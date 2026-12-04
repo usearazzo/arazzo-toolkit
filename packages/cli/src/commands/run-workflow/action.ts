@@ -68,6 +68,17 @@ const writeWorkflowIds = (runner: ArazzoRunner): void => {
 };
 
 const action = async (document: string, opts: RunWorkflowActionOptions): Promise<void> => {
+  // --json prints the result only, at the end
+  const format = opts.json ? 'json' : (opts.format ?? defaultFormat);
+  // an error rather than an ignored flag: the json result has no requests and
+  // responses in it. Checked here, as commander's conflicts() would also reject
+  // an explicit --format stylish.
+  if (opts.verbose && format !== 'stylish') {
+    process.stderr.write('Error: --verbose applies to --format stylish\n');
+    process.exitCode = COULD_NOT_RUN;
+    return;
+  }
+
   // Ctrl-C cancels the run, the request in flight included; a second one is
   // Node.js's default and ends the process at once
   const controller = new AbortController();
@@ -89,8 +100,6 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     runnerModule = await import('@usearazzo/runner');
     const { ArazzoRunner, Redactor, combineObservers, settledResult } = runnerModule;
 
-    // --json prints the result only, at the end
-    const format = opts.json ? 'json' : (opts.format ?? defaultFormat);
     const reporter =
       format === 'stylish'
         ? new StylishReporter({
