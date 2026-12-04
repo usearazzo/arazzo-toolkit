@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const execFileAsync = promisify(execFile);
 
 // the first line of the banner, which stdout shows only on a wide terminal
-const bannerLine = '██╗   ██╗███████╗███████╗';
+const bannerLine = '██    ██ ███████ ███████';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const bin = path.resolve(__dirname, '..', 'bin', 'usearazzo.mjs');

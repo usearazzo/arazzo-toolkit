@@ -40,3 +40,13 @@ workflows:
           - name: petId
             in: path
             value: 1
+  - workflowId: severalValues
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+        successCriteria:
+          - condition: $statusCode == 200 || $method == 'POST'

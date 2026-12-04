@@ -6,14 +6,20 @@ import chalk from 'chalk';
 // is no colour at all.
 export const brand = chalk.hex('#6BA543');
 
+// a calmer shade of it, for what comes from the documents, the inputs or an API. Far
+// enough from it to stay another colour on a terminal with 256 of them.
+export const dataShade = chalk.hex('#5F8F6B');
+
 export const BANNER = [
-  '██╗   ██╗███████╗███████╗ █████╗ ██████╗  █████╗ ███████╗███████╗ ██████╗',
-  '██║   ██║██╔════╝██╔════╝██╔══██╗██╔══██╗██╔══██╗╚══███╔╝╚══███╔╝██╔═══██╗',
-  '██║   ██║███████╗█████╗  ███████║██████╔╝███████║  ███╔╝   ███╔╝ ██║   ██║',
-  '██║   ██║╚════██║██╔══╝  ██╔══██║██╔══██╗██╔══██║ ███╔╝   ███╔╝  ██║   ██║',
-  '╚██████╔╝███████║███████╗██║  ██║██║  ██║██║  ██║███████╗███████╗╚██████╔╝',
-  ' ╚═════╝ ╚══════╝╚══════╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚══════╝╚══════╝ ╚═════╝',
+  '██    ██ ███████ ███████  █████  ██████   █████  ███████ ███████  ██████',
+  '██    ██ ██      ██      ██   ██ ██   ██ ██   ██    ███     ███  ██    ██',
+  '██    ██ ███████ █████   ███████ ██████  ███████   ███     ███   ██    ██',
+  '██    ██      ██ ██      ██   ██ ██   ██ ██   ██  ███     ███    ██    ██',
+  ' ██████  ███████ ███████ ██   ██ ██   ██ ██   ██ ███████ ███████  ██████',
 ].join('\n');
+
+// the columns the letters of USE take, the space after them included
+const USE_WIDTH = 25;
 
 // every character of the banner takes one column
 const BANNER_WIDTH = Math.max(...BANNER.split('\n').map((line) => [...line].length));
@@ -30,8 +36,12 @@ export const shouldShowBanner = ({ isTTY, columns }: BannerTerminal): boolean =>
 
 // the banner and the empty line after it, without the final line break (commander
 // adds one to help text), or '' where stdout does not show it
-export const bannerText = (): string =>
-  shouldShowBanner(process.stdout) ? `${brand(BANNER)}\n` : '';
+export const bannerText = (): string => {
+  if (!shouldShowBanner(process.stdout)) return '';
+  return BANNER.split('\n')
+    .map((line) => `${chalk.bold(line.slice(0, USE_WIDTH))}${brand(line.slice(USE_WIDTH))}\n`)
+    .join('');
+};
 
 export const writeBanner = (): void => {
   const text = bannerText();

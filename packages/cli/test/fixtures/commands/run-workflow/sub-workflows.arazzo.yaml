@@ -1,0 +1,55 @@
+arazzo: 1.0.1
+info:
+  title: Workflows entered from another one in every way
+  version: 1.0.0
+sourceDescriptions:
+  - name: petstore
+    url: ./petstore.openapi.yaml
+    type: openapi
+workflows:
+  - workflowId: main
+    dependsOn:
+      - prepare
+    steps:
+      - stepId: retried
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 2
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - name: again
+            type: retry
+            workflowId: prepare
+            retryLimit: 1
+      - stepId: called
+        workflowId: prepare
+        onSuccess:
+          - name: continue
+            type: goto
+            workflowId: finish
+  - workflowId: prepare
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+  - workflowId: finish
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 3
+  # a condition on a response in a step that has none
+  - workflowId: unevaluable
+    steps:
+      - stepId: called
+        workflowId: prepare
+        successCriteria:
+          - condition: $statusCode == 200

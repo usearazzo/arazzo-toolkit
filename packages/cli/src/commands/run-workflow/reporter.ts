@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import chalk, { type ChalkInstance } from 'chalk';
 import { isPlainObject } from 'ramda-adjunct';
 import type {
   ActionSelectedEvent,
@@ -7,10 +7,11 @@ import type {
   OpenAPIOperationRequestSettledEvent,
   OpenAPIOperationRequestStartEvent,
   Redactor,
+  WorkflowCallVia,
   WorkflowExecutionResult,
 } from '@usearazzo/runner';
 
-import { brand as success } from '../../banner.ts';
+import { brand as success, dataShade } from '../../banner.ts';
 import { CENSOR, sanitize, sanitizeLine, type Mask } from './output.ts';
 
 export interface StylishReporterOptions {
@@ -22,6 +23,12 @@ export interface StylishReporterOptions {
   mask: Mask;
   // adds each step's request and response, and the output values
   verbose: boolean;
+}
+
+// an action of a step whose criteria were evaluated, or that was selected
+interface ConsideredAction {
+  readonly name: string;
+  readonly criteria: CriterionEvaluationRecord[];
 }
 
 // a step in progress: what its last attempt did, printed when it settles
@@ -40,33 +47,32 @@ interface StepFrame {
   responseMs: number;
   rawResponseBody?: unknown;
   criteria: CriterionEvaluationRecord[];
+  // by the JSON Pointer of the action, in the order of the document
+  actions: Map<string, ConsideredAction>;
+  // the pointer of the action the step took, and what it did
+  selected?: { readonly pointer: string; readonly transition: ActionSelectedEvent['transition'] };
   // while a retry action's reference runs
   inReference?: boolean;
-  transition?: ActionSelectedEvent['transition'];
 }
 
-// the colours of the stylish output, in one place. chalk turns them off when
+// the colours of the stylish output, in one place: one green for data, whatever
+// comes from the documents, the inputs or an API, so it stands apart from the CLI's
+// own words; the brand green, yellow and red for outcomes. chalk turns them off when
 // stdout is not a terminal, so none carries what the text does not say already.
-// Success is the brand green.
 const style = {
-  workflowId: success.bold,
-  mark: (passed: boolean): string => (passed ? success('✔') : chalk.red('✖')),
-  verdict: (passed: boolean, text: string): string =>
-    passed ? success.bold(text) : chalk.red.bold(text),
-  strong: chalk.bold,
-  // the document, durations, transitions, attempts, sub-workflows, what an unmet
-  // criterion saw
+  data: dataShade,
+  // of a workflow or a step
+  id: dataShade.bold,
+  outcome: (passed: boolean): ChalkInstance => (passed ? success : chalk.red),
+  mark: (passed: boolean): string => style.outcome(passed)(passed ? '✔' : '✖'),
+  heading: chalk.bold,
+  // the CLI's own words that label or comment on what is next to them
   note: chalk.dim,
-  requestLine: chalk.bold,
-  // colour is kept for outcomes: a client or a server error
-  status: (status: number, text: string): string => {
-    if (status >= 500) return chalk.red.bold(text);
-    if (status >= 400) return chalk.yellow.bold(text);
-    return chalk.bold(text);
+  // a client or a server error
+  httpError: (status: number): ChalkInstance | undefined => {
+    if (status >= 500) return chalk.red;
+    return status >= 400 ? chalk.yellow : undefined;
   },
-  headerName: chalk.dim,
-  // the placeholder wherever it stands in a header value or a body line
-  masked: (text: string): string => text.replaceAll(CENSOR, chalk.dim(CENSOR)),
 };
 
 const indent = (depth: number): string => '  '.repeat(depth);
@@ -79,19 +85,30 @@ interface Tally {
   failed: number;
 }
 
-const tallyText = (word: string, { total, failed }: Tally): string =>
-  `${pluralize(word, total)}${failed > 0 ? ` (${failed} failed)` : ''}`;
+// as a test runner counts: what there is none of is left out, but never the total
+const tallyText = ({ total, failed }: Tally): string => {
+  const counts = [`${total} total`];
+  if (failed > 0) counts.unshift(style.outcome(false)(`${failed} failed`));
+  if (total > failed) counts.unshift(style.outcome(true)(`${total - failed} passed`));
+  return counts.join(', ');
+};
 
-const transitionText = (transition: StepFrame['transition']): string => {
-  switch (transition?.kind) {
+// how a workflow other than the one asked for was entered
+const enteredText: Record<Exclude<WorkflowCallVia, 'root'>, string> = {
+  step: 'called by a step',
+  dependsOn: 'required to run first',
+  retry: 'called before a retry',
+  goto: 'continued from a step',
+};
+
+const transitionText = (transition: ActionSelectedEvent['transition']): string => {
+  switch (transition.kind) {
     case 'goto':
-      return style.note(` → goto step ${sanitizeLine(transition.stepId)}`);
+      return `goto step ${style.id(sanitizeLine(transition.stepId))}`;
     case 'transfer':
-      return style.note(` → goto workflow ${sanitizeLine(transition.workflowId)}`);
-    case 'end':
-      return style.note(' → end');
+      return `goto workflow ${style.id(sanitizeLine(transition.workflowId))}`;
     default:
-      return '';
+      return transition.kind;
   }
 };
 
@@ -99,7 +116,7 @@ const transitionText = (transition: StepFrame['transition']): string => {
 const formatValue = (value: unknown): string =>
   sanitize(typeof value === 'string' ? value : (JSON.stringify(value, null, 2) ?? String(value)));
 
-const bodyLine = (text: string): string => style.masked(sanitize(text));
+const bodyLine = (text: string): string => style.data(sanitize(text));
 
 // a body as the lines it prints as: JSON pretty-printed, text as it is, and for a
 // body that is not text a placeholder. What kind of body it is comes from the raw
@@ -129,58 +146,127 @@ const bodyLines = (raw: unknown, masked: unknown, size?: number): string[] => {
   return [bytes === undefined ? '<binary body>' : `<binary body, ${bytes} bytes>`];
 };
 
-// a request and a response in the plain HTTP message shape: the request in the
-// core of the `.http` file format (request line without an HTTP version, a
-// line per header as sent, an empty line, the body), so it pastes into one as it
-// is; the response as a status line (the code and the reason phrase, which HTTP/2
-// does not send; the runner does not know the HTTP version) with the time it took
-// and the size of the body, its headers, an empty line, the body
-const exchangeBlocks = (frame: StepFrame): string[][] => {
-  const headerLines = (headers: Readonly<Record<string, string>>): string[] =>
-    Object.entries(headers).map(
-      ([name, value]) =>
-        `${style.headerName(sanitizeLine(name))}: ${style.masked(sanitizeLine(value))}`,
-    );
-  const withBody = (head: string[], body: string[]): string[] =>
-    body.length > 0 ? [...head, '', ...body] : head;
+interface Block {
+  readonly title: string;
+  readonly note?: string;
+  // the colour of its bar
+  readonly bar: ChalkInstance;
+  readonly lines: string[];
+}
 
-  const { request, response } = frame;
-  const blocks: string[][] = [];
-  if (request) {
-    blocks.push(
-      withBody(
-        [
-          style.requestLine(sanitizeLine(`${request.method} ${request.url}`)),
-          ...headerLines(request.headers),
-        ],
-        bodyLines(frame.rawRequestBody, request.body),
-      ),
-    );
-  }
-  if (response) {
-    const status = style.status(
-      response.status,
-      response.statusText === ''
-        ? String(response.status)
-        : `${response.status} ${sanitizeLine(response.statusText)}`,
-    );
-    const size = pluralize('byte', response.size);
-    blocks.push(
-      withBody(
-        [
-          `${status}  ${style.note(`(${Math.round(frame.responseMs)} ms, ${size})`)}`,
-          ...headerLines(response.headers),
-        ],
-        bodyLines(frame.rawResponseBody, response.body, response.size),
-      ),
-    );
-  }
-  return blocks;
+// how a block is drawn, and the only place that says so: a heading over the indented
+// lines, or with a bar, set off by an empty line, along them
+const drawBlock = ({ title, note, bar, lines }: Block, withBar: boolean): string[] => {
+  const heading = `${style.heading(title)}${note === undefined ? '' : `  ${style.note(note)}`}`;
+  if (!withBar) return [heading, ...lines.map((line) => `  ${line}`)];
+  return ['', heading, ...lines.map((line) => (line === '' ? bar('│') : `${bar('│')} ${line}`))];
 };
 
-// "eslint-style" progress for a workflow run: a line per step as it settles, the
-// step's declared success criteria under it, and a summary at the end. Built on
-// the runner's events only, so it shows what ran, not what the document says.
+// a request and a response in the plain HTTP message shape: the request as in the
+// `.http` file format (request line without an HTTP version, a line per header as
+// sent, an empty line, the body); the response as a status line (the code and the
+// reason phrase, which HTTP/2 does not send; the runner does not know the HTTP
+// version), its headers, an empty line, the body
+const messageLines = (
+  startLine: string,
+  headers: Readonly<Record<string, string>>,
+  body: string[],
+): string[] => [
+  startLine,
+  ...Object.entries(headers).map(
+    ([name, value]) => `${style.note(`${sanitizeLine(name)}:`)} ${style.data(sanitizeLine(value))}`,
+  ),
+  ...(body.length > 0 ? ['', ...body] : []),
+];
+
+const requestBlocks = ({ request, rawRequestBody }: StepFrame): Block[] => {
+  if (!request) return [];
+  const startLine = style.data(sanitizeLine(`${request.method} ${request.url}`));
+  const body = bodyLines(rawRequestBody, request.body);
+  const lines = messageLines(startLine, request.headers, body);
+  return [{ title: 'Request', bar: style.note, lines }];
+};
+
+const responseBlocks = ({ response, rawResponseBody, responseMs }: StepFrame): Block[] => {
+  if (!response) return [];
+  const { status, statusText, size } = response;
+  const error = style.httpError(status);
+  const startLine = (error ?? style.data).bold(sanitizeLine(`${status} ${statusText}`.trimEnd()));
+  const body = bodyLines(rawResponseBody, response.body, size);
+  return [
+    {
+      title: 'Response',
+      note: `${Math.round(responseMs)} ms, ${pluralize('byte', size)}`,
+      bar: error ?? style.note,
+      lines: messageLines(startLine, response.headers, body),
+    },
+  ];
+};
+
+// what an unmet criterion saw, or why it could not be evaluated
+const whyText = ({ met, diagnostic, values }: CriterionEvaluationRecord): string => {
+  if (met) return '';
+  if (diagnostic) return `${style.note('reason:')} ${sanitizeLine(diagnostic.message)}`;
+  const seen = Object.entries(values).map(
+    ([expression, value]) => [expression, JSON.stringify(value)] as const,
+  );
+  if (seen.length === 0) return '';
+  if (seen.length === 1)
+    return `${style.note('actual value:')} ${style.data(sanitizeLine(seen[0][1]))}`;
+  const list = seen.map(([expression, value]) => `${expression} = ${value}`).join(', ');
+  return `${style.note('actual values:')} ${style.data(sanitizeLine(list))}`;
+};
+
+// each criterion, and under an unmet one the reason
+const criterionLines = (criteria: readonly CriterionEvaluationRecord[]): string[] =>
+  criteria.flatMap((criterion) => {
+    const condition = style.data(sanitizeLine(criterion.condition.trim()));
+    const line = `${style.mark(criterion.met)} ${condition}`;
+    const why = whyText(criterion);
+    return why === '' ? [line] : [line, `    ${why}`];
+  });
+
+const criteriaBlocks = ({ criteria }: StepFrame): Block[] => {
+  if (criteria.length === 0) return [];
+  const bar = style.outcome(criteria.every((criterion) => criterion.met));
+  return [{ title: 'Success criteria', bar, lines: criterionLines(criteria) }];
+};
+
+// the action the step took, then those it considered and did not take. A step
+// considers the actions of its outcome only, and where they are written tells which:
+// in the step, inherited from the workflow, or in the components.
+const actionBlocks = ({ actions, selected }: StepFrame): Block[] => {
+  const pointers = [...actions.keys()].sort(
+    (a, b) => Number(b === selected?.pointer) - Number(a === selected?.pointer),
+  );
+  if (pointers.length === 0) return [];
+  const onSuccess = /\/(onSuccess|successActions)\/[^/]+$/.test(pointers[0]);
+  const lines = pointers.flatMap((pointer) => {
+    const { name, criteria } = actions.get(pointer)!;
+    const label = style.data(sanitizeLine(name));
+    return [
+      pointer === selected?.pointer
+        ? `→ ${label}  ${transitionText(selected.transition)}`
+        : `${label}  ${style.note('not taken')}`,
+      ...criterionLines(criteria).map((line) => `    ${line}`),
+    ];
+  });
+  return [{ title: onSuccess ? 'Success actions' : 'Failure actions', bar: style.note, lines }];
+};
+
+// the action at a JSON Pointer, added when it is new. The runner also runs an action
+// without the name it should have: it goes by its position then.
+const actionAt = (frame: StepFrame, pointer: string, name: unknown): ConsideredAction => {
+  const key = pointer.slice(pointer.lastIndexOf('/') + 1);
+  const position = /^\d+$/.test(key) ? `action ${Number(key) + 1}` : key;
+  const action = frame.actions.get(pointer) ?? { name: String(name ?? position), criteria: [] };
+  frame.actions.set(pointer, action);
+  return action;
+};
+
+// "eslint-style" progress for a workflow run: a line per step as it settles, its
+// success criteria and actions under it, and a summary at the end. Built on the
+// runner's events only, so it shows what ran, not what the document says.
 // Colors come from chalk, which turns them off when stdout is not a terminal.
 class StylishReporter {
   readonly #options: StylishReporterOptions;
@@ -189,9 +275,7 @@ class StylishReporter {
   readonly #frames: StepFrame[] = [];
   readonly #steps: Tally = { total: 0, failed: 0 };
   // the success criteria evaluated in the last attempt of those steps
-  readonly #checks: Tally = { total: 0, failed: 0 };
-  // whether the last line written is empty, so the summary does not add a second
-  #blank = false;
+  readonly #criteria: Tally = { total: 0, failed: 0 };
 
   constructor(options: StylishReporterOptions) {
     this.#options = options;
@@ -217,23 +301,24 @@ class StylishReporter {
     switch (event.type) {
       case 'workflow:start':
         if (event.via === 'root') {
-          this.#write(
-            `${style.workflowId(sanitizeLine(event.workflowId))} ${style.note(sanitizeLine(this.#options.document))}`,
-          );
+          this.#write(`Running workflow ${style.id(sanitizeLine(event.workflowId))}`);
+          this.#write(`${style.note('from')} ${style.data(sanitizeLine(this.#options.document))}`);
         } else {
+          this.#write('');
           this.#write(
-            `${indent(event.path.length - 1)}${style.note(`↳ ${event.via} workflow ${sanitizeLine(event.workflowId)}`)}`,
+            `${indent(event.path.length - 2)}↳ Running workflow ${style.id(sanitizeLine(event.workflowId))} ${style.note(`(${enteredText[event.via]})`)}`,
           );
         }
         break;
       case 'step:start':
         this.#frames.push({
           stepId: event.stepId,
-          depth: event.path.length,
+          depth: event.path.length - 1,
           startedAt: event.timestamp,
           requestedAt: 0,
           responseMs: 0,
           criteria: [],
+          actions: new Map(),
         });
         break;
       case 'step:attempt':
@@ -243,6 +328,8 @@ class StylishReporter {
           ownFrame.response = undefined;
           ownFrame.rawResponseBody = undefined;
           ownFrame.criteria = [];
+          ownFrame.actions = new Map();
+          ownFrame.selected = undefined;
         }
         break;
       case 'openapi:operation:request:start':
@@ -260,12 +347,22 @@ class StylishReporter {
         }
         break;
       case 'criterion:evaluated':
-        if (ownFrame && event.kind === 'success') {
-          ownFrame.criteria.push(this.#options.redactor.event(event).criterion);
+        if (ownFrame) {
+          const { criterion } = this.#options.redactor.event(event);
+          if (event.kind === 'success') {
+            ownFrame.criteria.push(criterion);
+          } else {
+            const pointer = (event.location.jsonPointer ?? '').replace(/\/criteria\/\d+$/, '');
+            actionAt(ownFrame, pointer, criterion.actionName).criteria.push(criterion);
+          }
         }
         break;
       case 'action:selected':
-        if (frame) frame.transition = event.transition;
+        if (frame && event.action) {
+          const pointer = event.location?.jsonPointer ?? '';
+          actionAt(frame, pointer, event.action.name?.toValue());
+          frame.selected = { pointer, transition: event.transition };
+        }
         break;
       case 'retry:reference:start':
         if (frame) frame.inReference = true;
@@ -285,30 +382,29 @@ class StylishReporter {
   }
 
   summary(result: WorkflowExecutionResult, settled: WorkflowExecutionResult): void {
-    const passed = result.settledStatus !== 'failed';
-    const steps = tallyText('step', this.#steps);
-    const counts = this.#checks.total > 0 ? `${steps}, ${tallyText('check', this.#checks)}` : steps;
-    if (!this.#blank) this.#write('');
-    this.#write(
-      `${style.verdict(passed, `${passed ? '✔' : '✖'} ${result.settledStatus}`)}  ${counts}  ${style.note(`(${Math.round(result.durationMs)} ms)`)}`,
-    );
+    const status = style.outcome(result.settledStatus !== 'failed').bold(result.settledStatus);
+    this.#write('');
+    this.#write(style.heading('Summary'));
+    this.#writeRow('Workflow', [`${style.id(sanitizeLine(result.workflowId))} ${status}`]);
+    this.#writeRow('Steps', [tallyText(this.#steps)]);
+    if (this.#criteria.total > 0) this.#writeRow('Criteria', [tallyText(this.#criteria)]);
+    this.#writeRow('Time', [`${Math.round(result.durationMs)} ms`]);
+    // a workflow that declares no outputs has no Outputs row
+    if (Object.keys(settled.outputs).length > 0) {
+      this.#writeRow('Outputs', this.#outputLines(settled));
+    }
+  }
 
-    // a workflow that declares no outputs prints no Outputs line
-    if (Object.keys(settled.outputs).length === 0) return;
+  #outputLines(settled: WorkflowExecutionResult): string[] {
     // an output whose value is undefined was never set (the run failed before its
     // step), and is left out before anything is masked: there is nothing to mask
     const set = Object.fromEntries(
       Object.entries(settled.outputs).filter(([, value]) => value !== undefined),
     );
     const names = Object.keys(set);
-    if (names.length === 0) {
-      this.#write(`${style.strong('Outputs:')} none`);
-      return;
-    }
-    if (!this.#options.verbose) {
-      this.#write(`${style.strong('Outputs:')} ${names.map(sanitizeLine).join(', ')}`);
-      return;
-    }
+    if (names.length === 0) return ['none'];
+    if (!this.#options.verbose)
+      return [names.map((name) => style.data(sanitizeLine(name))).join(', ')];
     // the Redactor masks events, so the outputs travel as the settled event of the
     // workflow they belong to
     const { outputs } = this.#options.redactor.event({
@@ -321,59 +417,52 @@ class StylishReporter {
       settledStatus: settled.settledStatus,
       outputs: set,
     });
-    this.#write(style.strong('Outputs:'));
-    for (const [name, value] of Object.entries(outputs)) {
-      this.#write(`  ${sanitizeLine(name)}: ${formatValue(value).replaceAll('\n', '\n  ')}`);
-    }
+    return Object.entries(outputs).flatMap(([name, value]) =>
+      `${style.data(sanitizeLine(name))} = ${style.data(formatValue(value))}`.split('\n'),
+    );
   }
 
   #settle(frame: StepFrame, successful: boolean, attempts: number, durationMs: number): void {
     this.#steps.total += 1;
     if (!successful) this.#steps.failed += 1;
-    this.#checks.total += frame.criteria.length;
-    this.#checks.failed += frame.criteria.filter((criterion) => !criterion.met).length;
+    this.#criteria.total += frame.criteria.length;
+    this.#criteria.failed += frame.criteria.filter((criterion) => !criterion.met).length;
 
     const pad = indent(frame.depth);
+    this.#write('');
     const operation = frame.request
-      ? `  ${sanitizeLine(`${frame.request.method} ${frame.request.url}`)}`
+      ? `  ${style.data(sanitizeLine(`${frame.request.method} ${frame.request.url}`))}`
       : '';
     const retried = attempts > 1 ? style.note(` (${attempts} attempts)`) : '';
     const duration = style.note(`(${Math.round(durationMs)} ms)`);
     this.#write(
-      `${pad}${style.mark(successful)} ${style.strong(sanitizeLine(frame.stepId))}${operation}${retried}${transitionText(frame.transition)}  ${duration}`,
+      `${pad}${style.mark(successful)} Step ${style.id(sanitizeLine(frame.stepId))}${operation}${retried}  ${duration}`,
     );
 
     // verbose mode shows the exchange first and the criteria after it, as the
-    // verdict on the response, each block set off by an empty line; a step that
-    // made no request (a sub-workflow step) prints as in normal mode
-    const exchange = this.#options.verbose ? exchangeBlocks(frame) : [];
-    const criteria = frame.criteria.map(
-      (criterion) =>
-        `${style.mark(criterion.met)} ${sanitizeLine(criterion.condition.trim())}${this.#why(criterion)}`,
-    );
-    const blocks = [...exchange, criteria].filter((block) => block.length > 0);
-    for (const block of blocks) {
-      if (exchange.length > 0) this.#write('');
-      for (const line of block) this.#write(line === '' ? '' : `${pad}    ${line}`);
+    // verdict on the response; a step that made no request (a sub-workflow step)
+    // prints as in normal mode
+    const verbose = this.#options.verbose && frame.request !== undefined;
+    const blocks = [
+      ...(verbose ? [...requestBlocks(frame), ...responseBlocks(frame)] : []),
+      ...criteriaBlocks(frame),
+      ...actionBlocks(frame),
+    ];
+    for (const line of blocks.flatMap((block) => drawBlock(block, verbose))) {
+      this.#write(line === '' ? '' : `${pad}    ${line}`);
     }
-    // the exchange is set off from whatever follows: the next step or the summary
-    if (exchange.length > 0) this.#write('');
   }
 
-  // what an unmet criterion saw, or why it could not be evaluated
-  #why(criterion: CriterionEvaluationRecord): string {
-    if (criterion.met) return '';
-    if (criterion.diagnostic)
-      return style.note(`  (${sanitizeLine(criterion.diagnostic.message)})`);
-    const values = Object.entries(criterion.values).map(
-      ([expression, value]) => `${expression} = ${JSON.stringify(value)}`,
-    );
-    return values.length > 0 ? style.note(`  (${sanitizeLine(values.join(', '))})`) : '';
+  // a row of the summary, its further lines aligned under the first
+  #writeRow(label: string, lines: string[]): void {
+    lines.forEach((line, index) => {
+      this.#write(`  ${style.note((index === 0 ? label : '').padEnd(10))}${line}`);
+    });
   }
 
   #write(line: string): void {
-    this.#blank = line === '';
-    process.stdout.write(`${this.#options.mask(line)}\n`);
+    const masked = this.#options.mask(line).replaceAll(CENSOR, chalk.dim(CENSOR));
+    process.stdout.write(`${masked}\n`);
   }
 }
 

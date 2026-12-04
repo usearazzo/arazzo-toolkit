@@ -55,7 +55,35 @@ usearazzo run-workflow petstore-order.arazzo.yaml --workflow-id authenticateAndO
   --inputs inputs.yaml --server petstoreAPI=http://localhost:8080/api/v3
 ```
 
-`run-workflow <document> -w, --workflow-id <id>` loads the document (a path or a URL), checks the inputs against the workflow's `inputs` schema, runs the workflow and prints a line per step as it settles (with its duration), with the step's success criteria under it, then a summary that counts the steps and the success criteria (`2 steps (1 failed), 3 checks (1 failed)`), with the names of the workflow's outputs that were set (`Outputs: none` when a failed run set none). On a terminal at least as wide as the UseArazzo wordmark, the stylish output of `run-workflow` and `usearazzo --help` open with it; it is never printed in piped or redirected output, nor with `--format json`. Without `--workflow-id`, or with an id the document does not have, it lists the ids the document has.
+`run-workflow <document> -w, --workflow-id <id>` loads the document (a path or a URL), checks the inputs against the workflow's `inputs` schema, runs the workflow and reports each step as it settles, then a summary:
+
+```
+Running workflow adoptPet
+from adopt-pet.arazzo.yaml
+
+✔ Step login  POST http://localhost:8080/api/login  (33 ms)
+    Success criteria
+      ✔ $statusCode == 200
+
+✖ Step getPet  GET http://localhost:8080/api/pets/2  (8 ms)
+    Success criteria
+      ✔ $statusCode == 200
+      ✖ $response.body#/status == 'available'
+          actual value: "sold"
+    Failure actions
+      → giveUp  end
+
+Summary
+  Workflow  adoptPet ended
+  Steps     1 passed, 1 failed, 2 total
+  Criteria  2 passed, 1 failed, 3 total
+  Time      66 ms
+  Outputs   petName, token
+```
+
+Under a step stand its success criteria and its success or failure actions: the one it took (`→`), and those whose criteria were evaluated but which were not taken. `Criteria` counts the success criteria; `Outputs` names the workflow's outputs that were set (`none` when none was).
+
+On a terminal at least as wide as the UseArazzo wordmark, the stylish output of `run-workflow` and `usearazzo --help` open with it; it is never printed in piped or redirected output, nor with `--format json`. Without `--workflow-id`, or with an id the document does not have, it lists the ids the document has.
 
 | Option | What it does |
 | :----- | :----------- |
@@ -63,7 +91,7 @@ usearazzo run-workflow petstore-order.arazzo.yaml --workflow-id authenticateAndO
 | `--inputs <file\|json>` | The workflow's inputs. A value starting with `{` is a JSON object, anything else the path of a JSON or YAML file (a file whose name starts with `{` is given as `./{name}`). Given once. |
 | `--server <[source=]url>` | `source=url` sets the server of the source description named `source`; a bare URL sets the server of every OpenAPI document the document names. Other OpenAPI documents, used by workflows of an Arazzo document it references, keep the servers they declare (a warning names the Arazzo source descriptions). An HTTP(S) URL. Repeatable, once per source. |
 | `--no-validate-inputs` | Skip the check of the inputs against the `inputs` schema. |
-| `--verbose` | Also show, under each step and before its criteria, the request as sent (`METHOD URL`, a header per line, an empty line, the body: pasteable into an `.http` file) and the response (the status code and its reason phrase, such as `200 OK` (HTTP/2 sends none), with the time it took and the size of its body, a header per line, an empty line, the body), and the output values, with credentials masked. The runner then captures the bodies for every observer, so a `runner.load.observer` of the configuration receives them too. Stylish format only: with `--format json` or `--json` it is a usage error (exit code 2). |
+| `--verbose` | Also show, under each step and before its criteria, the request as sent (`METHOD URL`, a header per line, an empty line, the body) and the response (the status code and its reason phrase, such as `200 OK` (HTTP/2 sends none), a header per line, an empty line, the body; the time it took and the size of its body are in the heading), each in a block with a bar down its side, and the output values in the summary, with credentials masked. The runner then captures the bodies for every observer, so a `runner.load.observer` of the configuration receives them too. Stylish format only: with `--format json` or `--json` it is a usage error (exit code 2). |
 | `-f, --format <stylish\|json>`, `--json` | `json` prints nothing while the workflow runs and writes the runner's result as one JSON document at the end, with credentials in the output and criterion values masked as in the stylish output. |
 | `-c, --config <file>`, `--no-js-config` | As for `validate`. |
 
