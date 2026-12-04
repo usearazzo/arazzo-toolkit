@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 
 import { supportsBuiltInValidator } from '../../../src/commands/run-workflow/action.ts';
+import { maskSecrets, toMaskedJSON } from '../../../src/commands/run-workflow/output.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const bin = path.resolve(__dirname, '..', '..', '..', 'bin', 'usearazzo.mjs');
@@ -24,7 +25,7 @@ const env = { ...baseEnv, NO_COLOR: '1' };
 const inputs = { username: 'alice', password: 'secret', petId: 1 };
 const inline = (value: Record<string, unknown>): string => JSON.stringify(value);
 // durations vary from run to run
-const withoutDurations = (stdout: string): string => stdout.replace(/\(\d+ ms\)/g, '(N ms)');
+const withoutDurations = (stdout: string): string => stdout.replace(/\(\d+ ms/g, '(N ms');
 
 interface RunResult {
   stdout: string;
@@ -158,7 +159,7 @@ describe('usearazzo run-workflow', function () {
         "      ✔ $response.body#/status == 'available'",
         '',
       ]);
-      expect(lines[7]).to.equal('✔ completed  2 passed, 0 failed, 2 steps  (N ms)');
+      expect(lines[7]).to.equal('✔ completed  2 steps, 3 checks  (N ms)');
       expect(lines.slice(8)).to.deep.equal(['Outputs: petName, token', '']);
       // stdout is a pipe here, which never shows the banner
       expect(stdout).to.not.include('██╗');
@@ -179,7 +180,9 @@ describe('usearazzo run-workflow', function () {
       expect(stdout).to.include(
         `      ✖ $response.body#/status == 'available'  ($response.body#/status = "sold")\n`,
       );
-      expect(stdout).to.match(/\n✖ failed {2}1 passed, 1 failed, 2 steps {2}\(\d+ ms\)\n/);
+      expect(stdout).to.match(
+        /\n✖ failed {2}2 steps \(1 failed\), 3 checks \(1 failed\) {2}\(\d+ ms\)\n/,
+      );
     });
 
     it('should print Outputs: none when the run fails before any output is set', async function () {
@@ -194,8 +197,38 @@ describe('usearazzo run-workflow', function () {
       ]);
       expect(code).to.equal(1);
       expect(stdout).to.match(
-        /\n✖ failed {2}0 passed, 1 failed, 1 step {2}\(\d+ ms\)\nOutputs: none\n$/,
+        /\n✖ failed {2}1 step \(1 failed\), 1 check \(1 failed\) {2}\(\d+ ms\)\nOutputs: none\n$/,
       );
+    });
+  });
+
+  describe('summary', function () {
+    const summary = path.join(fixtures, 'summary.arazzo.yaml');
+
+    it('should count the failed step of a run that did not fail, and the last attempt only', async function () {
+      let count = 0;
+      const flaky = http.createServer((req, res) => {
+        count += 1;
+        res.writeHead(count === 1 ? 500 : 200).end();
+      });
+      await withServer(flaky, async (origin) => {
+        const { stdout, code } = await run([summary, '-w', 'recovered', '--server', origin]);
+        expect(code).to.equal(0);
+        expect(count).to.equal(3);
+        expect(withoutDurations(stdout)).to.include(
+          '\n✔ ended  2 steps (1 failed), 2 checks (1 failed)  (N ms)\n',
+        );
+      });
+    });
+
+    it('should leave out the checks when no criterion was evaluated', async function () {
+      const ok = http.createServer((req, res) => {
+        res.writeHead(200).end();
+      });
+      await withServer(ok, async (origin) => {
+        const { stdout } = await run([summary, '-w', 'unchecked', '--server', origin]);
+        expect(withoutDurations(stdout)).to.include('\n✔ completed  1 step  (N ms)\n');
+      });
     });
   });
 
@@ -300,7 +333,7 @@ describe('usearazzo run-workflow', function () {
         '        "password": "REDACTED"',
         '      }',
         '',
-        '      200 OK',
+        '      200 OK  (N ms, 19 bytes)',
         '      content-type: application/json',
         '',
         '      {',
@@ -317,7 +350,7 @@ describe('usearazzo run-workflow', function () {
         '      accept: application/json',
         '      Authorization: REDACTED',
         '',
-        '      200 OK',
+        '      200 OK  (N ms, 35 bytes)',
         '      content-type: application/json',
         '',
         '      {',
@@ -330,7 +363,7 @@ describe('usearazzo run-workflow', function () {
         '',
       ]);
       expect(stdout).to.include(
-        "      ✔ $response.body#/status == 'available'\n\n✔ completed  2 passed",
+        "      ✔ $response.body#/status == 'available'\n\n✔ completed  2 steps",
       );
       expect(stdout).to.include('Outputs:\n  petName: Rex\n  token: REDACTED\n');
       expect(stdout).to.not.include('tok-123');
@@ -349,10 +382,10 @@ describe('usearazzo run-workflow', function () {
         '--verbose',
       ]);
       expect(code).to.equal(1);
-      expect(stdout).to.include('      401 Unauthorized\n');
+      expect(stdout).to.match(/\n {6}401 Unauthorized {2}\(\d+ ms, 2 bytes\)\n/);
       const summary = stdout.slice(stdout.lastIndexOf('✖ failed'));
       expect(summary).to.match(
-        /^✖ failed {2}0 passed, 1 failed, 1 step {2}\(\d+ ms\)\nOutputs: none\n$/,
+        /^✖ failed {2}1 step \(1 failed\), 1 check \(1 failed\) {2}\(\d+ ms\)\nOutputs: none\n$/,
       );
       expect(summary).to.not.include('undefined');
       expect(summary).to.not.include('REDACTED');
@@ -382,9 +415,11 @@ describe('usearazzo run-workflow', function () {
       const ansi = /\u001b\[\d+m/;
       const lines = stdout.split('\n');
       const stepLine = lines.find((line) => line.includes('login') && line.includes('ms)'));
-      const statusLine = lines.find((line) => /^ {6}\S*200 OK\S*$/.test(line));
+      const statusLine = lines.find((line) => line.includes('200 OK'));
       expect(stepLine).to.match(ansi);
       expect(statusLine).to.match(ansi);
+      // the time and the size are dim, as the other durations are
+      expect(statusLine).to.match(/\[2m\(\d+ ms, 19 bytes\)/);
     });
 
     it('should not colour anything with NO_COLOR or --no-color, even under FORCE_COLOR', async function () {
@@ -526,6 +561,60 @@ describe('usearazzo run-workflow', function () {
     });
   });
 
+  describe('maskSecrets', function () {
+    const maskOf = (credential: unknown) =>
+      maskSecrets({ api: { securities: { authorized: { scheme: credential } } } });
+
+    it('should mask the password but not the username', function () {
+      const mask = maskOf({ username: 'available', password: 'hunter2' });
+      const pair = Buffer.from('available:hunter2').toString('base64');
+      expect(mask(`available hunter2 ${pair}`)).to.equal('available REDACTED REDACTED');
+    });
+
+    for (const credential of [
+      { username: 'key-1', password: '' },
+      { username: 'key-1', password: 'x' },
+      { username: 'key-1' },
+    ]) {
+      it(`should mask the username of ${JSON.stringify(credential)}`, function () {
+        const pair = Buffer.from(`key-1:${credential.password ?? ''}`).toString('base64');
+        expect(maskOf(credential)(`key-1 ${pair}`)).to.equal('REDACTED REDACTED');
+      });
+    }
+
+    it('should mask the secret members of a token only', function () {
+      const mask = maskOf({
+        token: {
+          access_token: 'access-1',
+          refresh_token: 'refresh-1',
+          token_type: 'Bearer',
+          scope: 'pets',
+          expires_in: 3600,
+        },
+      });
+      expect(mask('Bearer access-1 refresh-1 pets 3600')).to.equal(
+        'Bearer REDACTED REDACTED pets 3600',
+      );
+    });
+
+    it('should mask a security scheme named as a member of a credential', function () {
+      const authorized = { username: 'key-1', password: 'key-2', token: { value: 'key-3' } };
+      const mask = maskSecrets({ api: { securities: { authorized } } });
+      expect(mask('key-1 key-2 key-3')).to.equal('REDACTED REDACTED REDACTED');
+    });
+  });
+
+  describe('toMaskedJSON', function () {
+    it('should mask values and leave keys as they are', function () {
+      const authorized = { one: 'petName', two: 'status' };
+      const mask = maskSecrets({ api: { securities: { authorized } } });
+      const result = { outputs: { petName: 'petName', status: 'a status' } };
+      expect(JSON.parse(toMaskedJSON(result, mask))).to.deep.equal({
+        outputs: { petName: 'REDACTED', status: 'a REDACTED' },
+      });
+    });
+  });
+
   describe('control characters', function () {
     it('should be printed escaped, whether from the document or the API', async function () {
       const escape = String.fromCharCode(27);
@@ -552,7 +641,7 @@ describe('usearazzo run-workflow', function () {
         }
         expect(stdout).to.include('lookUp\\x1b[2K ');
         expect(stdout).to.include('✖ getPet\\x1b[1A\\n✔ completed  GET ');
-        expect(stdout).to.include('      200 OK\\x1b]0;x\\x07\n');
+        expect(withoutDurations(stdout)).to.include('      200 OK\\x1b]0;x\\x07  (N ms, 1 byte)\n');
         expect(stdout).to.include("'\\x1b[2K\\x0d✔ completed'");
         expect(stderr).to.include('status\\x1b]0;title\\x07');
       });
@@ -956,6 +1045,18 @@ describe('usearazzo run-workflow', function () {
         expect(code).to.equal(0);
         expect(stderr).to.equal('seen login\nseen getPet\n');
         expect(stdout).to.include('✔ completed');
+      });
+    });
+
+    it('should not print the content of an invalid file', async function () {
+      await withTmpDir(async (dir) => {
+        const file = path.join(dir, '.usearazzo.yaml');
+        fs.writeFileSync(file, 'runner:\n  password: hunter2: x\n');
+        const { stderr, code } = await run([document, '-w', 'adoptPet'], dir);
+        expect(code).to.equal(2);
+        expect(stderr).to.equal(
+          `Error: configuration file ${file} is not valid YAML or JSON at line 2, column 13 (BLOCK_AS_IMPLICIT_KEY)\n`,
+        );
       });
     });
 

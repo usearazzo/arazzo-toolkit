@@ -1,12 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { parse, YAMLParseError } from 'yaml';
 import { isPlainObject } from 'ramda-adjunct';
 
-// inputs hold secrets, and the parsers' messages quote the text around an error:
-// the errors below say where it is, and carry neither the message nor the parser's
-// error as their `cause`, which is printed too
+import { parseYAML } from '../../yaml.ts';
 
+// inputs hold secrets, and the parser's message quotes the text around an error:
+// as parseYAML's, the error thrown says where it is and nothing of the parser's own
 const parseJSON = (value: string): unknown => {
   let position = '';
   try {
@@ -29,18 +28,7 @@ const readFile = (value: string): unknown => {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(`failed to read inputs file ${absPath}: ${message}`, { cause: error });
   }
-  let position = '';
-  try {
-    // without the parser's warnings, which quote the text as well
-    return parse(text, { logLevel: 'error' });
-  } catch (error: unknown) {
-    // an error of another class (an unresolved alias) has no position
-    if (error instanceof YAMLParseError && error.linePos) {
-      const [{ line, col }] = error.linePos;
-      position = ` at line ${line}, column ${col} (${error.code})`;
-    }
-  }
-  throw new Error(`inputs file ${absPath} is not valid YAML or JSON${position}`);
+  return parseYAML(text, `inputs file ${absPath}`);
 };
 
 // a value starting with `{` is a JSON object, anything else the path of a JSON or

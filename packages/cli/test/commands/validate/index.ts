@@ -465,7 +465,32 @@ describe('usearazzo validate', function () {
         fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), 'languageService: [\n');
         const { stderr, code } = await runExpectFailure([validYAML], dir);
         expect(code).to.equal(1);
-        expect(stderr).to.include('Error: failed to load configuration file');
+        expect(stderr).to.include(
+          `Error: configuration file ${path.join(dir, '.usearazzo.yaml')} is not valid YAML or JSON at line 2, column 1 (`,
+        );
+      });
+    });
+
+    it('should not print the content of an invalid configuration file', async function () {
+      await withTmpDir(async (dir) => {
+        const file = path.join(dir, '.usearazzo.yaml');
+        fs.writeFileSync(file, 'languageService:\n  password: hunter2: x\n');
+        const { stderr, code } = await runExpectFailure([validYAML], dir);
+        expect(code).to.equal(1);
+        expect(stderr).to.equal(
+          `Error: configuration file ${file} is not valid YAML or JSON at line 2, column 13 (BLOCK_AS_IMPLICIT_KEY)\n`,
+        );
+      });
+    });
+
+    it('should not print the content of a configuration file the parser warns about', async function () {
+      await withTmpDir(async (dir) => {
+        fs.writeFileSync(
+          path.join(dir, '.usearazzo.yaml'),
+          'languageService: { password: !hunter2 secret }\n',
+        );
+        const { stderr } = await run([validYAML], dir);
+        expect(stderr).to.equal('');
       });
     });
 

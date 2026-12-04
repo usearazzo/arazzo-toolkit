@@ -34,7 +34,10 @@ interface StepFrame {
   // size only, which tell a body that is not text, and are never printed
   request?: OpenAPIOperationRequestStartEvent['request'];
   rawRequestBody?: unknown;
+  // the request's start reading, and the time from it to the response
+  requestedAt: number;
   response?: OpenAPIOperationRequestSettledEvent['response'];
+  responseMs: number;
   rawResponseBody?: unknown;
   criteria: CriterionEvaluationRecord[];
   // while a retry action's reference runs
@@ -70,6 +73,14 @@ const indent = (depth: number): string => '  '.repeat(depth);
 
 const pluralize = (word: string, count: number): string =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
+
+interface Tally {
+  total: number;
+  failed: number;
+}
+
+const tallyText = (word: string, { total, failed }: Tally): string =>
+  `${pluralize(word, total)}${failed > 0 ? ` (${failed} failed)` : ''}`;
 
 const transitionText = (transition: StepFrame['transition']): string => {
   switch (transition?.kind) {
@@ -122,8 +133,8 @@ const bodyLines = (raw: unknown, masked: unknown, size?: number): string[] => {
 // core of the `.http` file format (request line without an HTTP version, a
 // line per header as sent, an empty line, the body), so it pastes into one as it
 // is; the response as a status line (the code and the reason phrase, which HTTP/2
-// does not send; the runner does not know the HTTP version), its headers, an
-// empty line, the body
+// does not send; the runner does not know the HTTP version) with the time it took
+// and the size of the body, its headers, an empty line, the body
 const exchangeBlocks = (frame: StepFrame): string[][] => {
   const headerLines = (headers: Readonly<Record<string, string>>): string[] =>
     Object.entries(headers).map(
@@ -147,15 +158,17 @@ const exchangeBlocks = (frame: StepFrame): string[][] => {
     );
   }
   if (response) {
+    const status = style.status(
+      response.status,
+      response.statusText === ''
+        ? String(response.status)
+        : `${response.status} ${sanitizeLine(response.statusText)}`,
+    );
+    const size = pluralize('byte', response.size);
     blocks.push(
       withBody(
         [
-          style.status(
-            response.status,
-            response.statusText === ''
-              ? String(response.status)
-              : `${response.status} ${sanitizeLine(response.statusText)}`,
-          ),
+          `${status}  ${style.note(`(${Math.round(frame.responseMs)} ms, ${size})`)}`,
           ...headerLines(response.headers),
         ],
         bodyLines(frame.rawResponseBody, response.body, response.size),
@@ -174,8 +187,9 @@ class StylishReporter {
   // the steps in progress, innermost last: a sub-workflow step stays open while
   // the steps of its workflow run, and a request belongs to the innermost step
   readonly #frames: StepFrame[] = [];
-  #passed = 0;
-  #failed = 0;
+  readonly #steps: Tally = { total: 0, failed: 0 };
+  // the success criteria evaluated in the last attempt of those steps
+  readonly #checks: Tally = { total: 0, failed: 0 };
   // whether the last line written is empty, so the summary does not add a second
   #blank = false;
 
@@ -206,6 +220,8 @@ class StylishReporter {
           stepId: event.stepId,
           depth: event.path.length,
           startedAt: event.timestamp,
+          requestedAt: 0,
+          responseMs: 0,
           criteria: [],
         });
         break;
@@ -222,12 +238,14 @@ class StylishReporter {
         if (ownFrame) {
           ownFrame.request = this.#options.redactor.event(event).request;
           ownFrame.rawRequestBody = event.request.body;
+          ownFrame.requestedAt = event.timestamp;
         }
         break;
       case 'openapi:operation:request:settled':
         if (ownFrame) {
           ownFrame.response = this.#options.redactor.event(event).response;
           ownFrame.rawResponseBody = event.response.body;
+          ownFrame.responseMs = event.timestamp - ownFrame.requestedAt;
         }
         break;
       case 'criterion:evaluated':
@@ -257,7 +275,8 @@ class StylishReporter {
 
   summary(result: WorkflowExecutionResult, settled: WorkflowExecutionResult): void {
     const passed = result.settledStatus !== 'failed';
-    const counts = `${this.#passed} passed, ${this.#failed} failed, ${pluralize('step', this.#passed + this.#failed)}`;
+    const steps = tallyText('step', this.#steps);
+    const counts = this.#checks.total > 0 ? `${steps}, ${tallyText('check', this.#checks)}` : steps;
     if (!this.#blank) this.#write('');
     this.#write(
       `${style.verdict(passed, `${passed ? '✔' : '✖'} ${result.settledStatus}`)}  ${counts}  ${style.note(`(${Math.round(result.durationMs)} ms)`)}`,
@@ -298,8 +317,10 @@ class StylishReporter {
   }
 
   #settle(frame: StepFrame, successful: boolean, attempts: number, durationMs: number): void {
-    if (successful) this.#passed += 1;
-    else this.#failed += 1;
+    this.#steps.total += 1;
+    if (!successful) this.#steps.failed += 1;
+    this.#checks.total += frame.criteria.length;
+    this.#checks.failed += frame.criteria.filter((criterion) => !criterion.met).length;
 
     const pad = indent(frame.depth);
     const operation = frame.request

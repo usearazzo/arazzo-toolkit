@@ -1,0 +1,42 @@
+arazzo: 1.0.1
+info:
+  title: Runs whose summary counts differ from the plain case
+  version: 1.0.0
+sourceDescriptions:
+  - name: petstore
+    url: ./petstore.openapi.yaml
+    type: openapi
+workflows:
+  - workflowId: recovered
+    steps:
+      - stepId: retried
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - name: again
+            type: retry
+            retryLimit: 1
+      - stepId: failed
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+        successCriteria:
+          - condition: $statusCode == 204
+        onFailure:
+          - name: enough
+            type: end
+  - workflowId: unchecked
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1

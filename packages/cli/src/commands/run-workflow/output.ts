@@ -1,4 +1,6 @@
+import { omit } from 'ramda';
 import { isPlainObject } from 'ramda-adjunct';
+import type { OpenAPIOperationSecurities } from '@usearazzo/runner';
 
 // Redactor.CENSOR, written out as the runner is loaded lazily
 export const CENSOR = 'REDACTED';
@@ -22,19 +24,31 @@ export const sanitizeLine = (text: string): string => sanitize(text).replaceAll(
 // masking a shorter string wherever it occurs would garble the output
 const MIN_SECRET_LENGTH = 4;
 
-// every string under `securities`, whichever shape the credential has: a plain
-// value, { value }, { username, password } or { token: { ... } }. A number counts
-// too: an unquoted numeric key of a YAML configuration is one.
-const secretsIn = (value: unknown): string[] => {
-  if (typeof value === 'string' || typeof value === 'number') return [String(value)];
-  if (typeof value !== 'object' || value === null) return [];
-  const secrets = Object.values(value).flatMap(secretsIn);
-  if ('username' in value || 'password' in value) {
-    const { username, password } = value as { username?: unknown; password?: unknown };
+// the members of an OAuth token response that are not secret: the runner sends
+// `token_type` as the authorization scheme and the others not at all
+const PUBLIC_TOKEN_MEMBERS = ['token_type', 'scope', 'expires_in'];
+
+// the secret strings of a credential, whichever shape it has: a plain value,
+// { value }, { username, password } or { token: { ... } }. A number counts too: an
+// unquoted numeric key of a YAML configuration is one.
+const secretsIn = (credential: unknown): string[] => {
+  if (typeof credential === 'string' || typeof credential === 'number') return [String(credential)];
+  if (typeof credential !== 'object' || credential === null) return [];
+  const { username, token, ...rest } = credential as Record<string, unknown>;
+  const secrets = Object.values(rest).flatMap(secretsIn);
+  secrets.push(
+    ...(isPlainObject(token)
+      ? secretsIn(omit(PUBLIC_TOKEN_MEMBERS, token as Record<string, unknown>))
+      : secretsIn(token)),
+  );
+  if (username || rest.password) {
     // what HTTP basic authentication sends, encoded as the runner encodes it
-    const pair = `${username || ''}:${password || ''}`;
+    const pair = `${username || ''}:${rest.password || ''}`;
     secrets.push(Buffer.from(pair, 'latin1').toString('base64'));
   }
+  // without a password, or with a dummy one such as `x`, the username is the secret:
+  // some APIs take their key there
+  if (String(rest.password || '').length < MIN_SECRET_LENGTH) secrets.push(...secretsIn(username));
   return secrets;
 };
 
@@ -59,7 +73,9 @@ export const maskSecrets = (
   executeOptions: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
 ): Mask => {
   const secrets = Object.values(executeOptions)
-    .flatMap((options) => secretsIn(options?.securities))
+    .map((options) => options?.securities as Partial<OpenAPIOperationSecurities> | undefined)
+    .flatMap((securities) => Object.values(securities?.authorized ?? {}))
+    .flatMap(secretsIn)
     // by line: YAML block text ends in a line feed, which is not sent
     .flatMap((secret) => secret.split('\n'))
     .map((secret) => secret.trim())
@@ -77,7 +93,8 @@ export const maskSecrets = (
 
 /**
  * The value as JSON, masked string by string rather than as a whole, so the result
- * stays valid JSON whatever the secrets are.
+ * stays valid JSON whatever the secrets are. Keys stay as they are: masking could
+ * merge two members into one.
  */
 export const toMaskedJSON = (result: unknown, mask: Mask): string =>
   JSON.stringify(
@@ -90,10 +107,7 @@ export const toMaskedJSON = (result: unknown, mask: Mask): string =>
         key === 'action' && typeof value?.toValue === 'function' ? value.toValue() : value;
       if (typeof plain === 'string') return mask(plain);
       if (typeof plain === 'number') return mask(String(plain)) === CENSOR ? CENSOR : plain;
-      if (!isPlainObject(plain)) return plain;
-      return Object.fromEntries(
-        Object.entries(plain as object).map(([name, item]) => [mask(name), item]),
-      );
+      return plain;
     },
     2,
   );

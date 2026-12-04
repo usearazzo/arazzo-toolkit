@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { parse } from 'yaml';
 import { isPlainObject } from 'ramda-adjunct';
 import type { PartialOptions } from '@usearazzo/parser';
 import type { LanguageServiceContext } from '@usearazzo/validator';
 import type { ArazzoRunnerLoadOptions, WorkflowExecuteOptions } from '@usearazzo/runner';
 
+import { parseYAML } from '../yaml.ts';
 import { discover, isJavaScript } from './discovery.ts';
 import { importConfig, loadError } from './javascript.ts';
 import { checkShape, configShape } from './shape.ts';
@@ -65,11 +65,13 @@ const isJsConfigOnByEnv = (): boolean => {
 };
 
 const readConfig = (absPath: string): unknown => {
+  let text: string;
   try {
-    return parse(fs.readFileSync(absPath, 'utf-8'));
+    text = fs.readFileSync(absPath, 'utf-8');
   } catch (error: unknown) {
     throw loadError(absPath, error);
   }
+  return parseYAML(text, `configuration file ${absPath}`);
 };
 
 /**
