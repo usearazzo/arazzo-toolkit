@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { defaultLanguageServiceContext } from '@usearazzo/validator';
 
-import { loadConfig } from '../src/config.ts';
+import { loadConfig } from '../../src/config/index.ts';
 
 describe('loadConfig', function () {
   context('given a JavaScript configuration importing a toolkit package', function () {

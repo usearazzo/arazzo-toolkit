@@ -19,7 +19,7 @@ export const isRedirected = (specifier: string, packages: readonly string[]): bo
   );
 
 // the hooks below are the asynchronous ones `module.register` runs on its loader
-// thread, for Node.js versions without `module.registerHooks`; config.ts holds
+// thread, for Node.js versions without `module.registerHooks`; javascript.ts holds
 // the synchronous equivalent
 let data: RedirectData = { baseURL: '', packages: [] };
 
