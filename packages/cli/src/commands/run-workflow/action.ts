@@ -1,4 +1,5 @@
 import { mergeDeepRight } from 'ramda';
+import { isPlainObject } from 'ramda-adjunct';
 import type { ArazzoRunner, ArazzoRunnerObserver, SchemaValidator } from '@usearazzo/runner';
 import type { Hyperjump, HyperjumpErrors } from '@usearazzo/runner/schema-validation/hyperjump';
 
@@ -6,13 +7,14 @@ import { writeBanner } from '../../banner.ts';
 import { loadConfig } from '../../config/index.ts';
 import { errorMessage } from '../validate/action.ts';
 import { readInputs } from './inputs.ts';
-import { withServers, type ServerOption } from './servers.ts';
+import { maskSecrets, sanitize, sanitizeLine, toMaskedJSON, type Mask } from './output.ts';
+import { readServers, uncoveredSources, withServers } from './servers.ts';
 import StylishReporter from './reporter.ts';
 
 export interface RunWorkflowActionOptions {
   workflowId?: string;
   inputs?: string;
-  server?: ServerOption[];
+  server?: string[];
   // --no-validate-inputs, under the name commander derives from the flag
   validateInputs?: boolean;
   verbose?: boolean;
@@ -40,6 +42,10 @@ const INTERRUPTED = 130;
 const DRAFT_2020_12 = '@hyperjump/json-schema/draft-2020-12';
 const ERRORS = '@hyperjump/json-schema-errors';
 
+// the errors library calls Set.prototype.intersection, which Node.js has since 22
+export const supportsBuiltInValidator = (set: object = Set.prototype): boolean =>
+  'intersection' in set;
+
 const builtInInputsValidator = async (): Promise<SchemaValidator> => {
   const [{ HyperjumpSchemaValidator }, hyperjump, hyperjumpErrors] = await Promise.all([
     import('@usearazzo/runner/schema-validation/hyperjump'),
@@ -49,23 +55,25 @@ const builtInInputsValidator = async (): Promise<SchemaValidator> => {
   return new HyperjumpSchemaValidator(hyperjump, hyperjumpErrors);
 };
 
-// the result is plain data except each step's selected `action`, the document's
-// own ApiDOM element, which JSON.stringify would dump with its internals: it is
-// written as the plain value it holds
-const jsonReplacer = (key: string, value: unknown): unknown =>
-  key === 'action' && typeof (value as { toValue?: unknown } | null)?.toValue === 'function'
-    ? (value as { toValue(): unknown }).toValue()
-    : value;
+// the result without its undefined members: an output that was never set would
+// otherwise be masked by its name and come out as a value
+const withoutUndefined = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(withoutUndefined);
+  if (!isPlainObject(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value as object)
+      .filter(([, item]) => item !== undefined)
+      .map(([name, item]) => [name, withoutUndefined(item)]),
+  );
+};
 
 // the workflows the document has, named when the one asked for is missing or
 // unknown, so the next attempt can pick one
-const writeWorkflowIds = (runner: ArazzoRunner): void => {
+const workflowIds = (runner: ArazzoRunner): string => {
   const ids = runner.document.listWorkflows().map((workflow) => workflow.workflowId);
-  process.stderr.write(
-    ids.length > 0
-      ? `Workflows in the document: ${ids.join(', ')}\n`
-      : 'The document has no workflows\n',
-  );
+  return ids.length > 0
+    ? `Workflows in the document: ${ids.map(sanitizeLine).join(', ')}`
+    : 'The document has no workflows';
 };
 
 const action = async (document: string, opts: RunWorkflowActionOptions): Promise<void> => {
@@ -90,10 +98,19 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
   // the runner is a heavy import, loaded lazily so `--help` does not pay for it
   let runnerModule: typeof import('@usearazzo/runner') | undefined;
   let runner: ArazzoRunner | undefined;
+  // nothing to mask until the configuration has loaded
+  let mask: Mask = (text) => text;
+  const writeError = (text: string): void => {
+    process.stderr.write(`${mask(sanitize(text))}\n`);
+  };
   try {
     // precedence: the configuration file's `runner` section < command-line options
     const config = await loadConfig({ config: opts.config, allowJsConfig: opts.jsConfig });
+    // the signal reaches the runner's execute only: until then, Ctrl-C takes
+    // effect between the steps of loading
+    controller.signal.throwIfAborted();
     const { load = {}, execute = {} } = config.runner ?? {};
+    mask = maskSecrets(execute.executeOptions ?? {});
     const inputs = mergeDeepRight(
       execute.inputs ?? {},
       opts.inputs === undefined ? {} : readInputs(opts.inputs),
@@ -105,34 +122,52 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     const redactor = new Redactor();
     const reporter =
       format === 'stylish'
-        ? new StylishReporter({ document, redactor, verbose: opts.verbose === true })
+        ? new StylishReporter({ document, redactor, mask, verbose: opts.verbose === true })
         : undefined;
     const observers = [load.observer, reporter?.observer].filter(
       (observer): observer is ArazzoRunnerObserver => observer !== undefined,
     );
 
+    const inputsValidator =
+      load.inputsValidator ??
+      (supportsBuiltInValidator() ? await builtInInputsValidator() : undefined);
+    controller.signal.throwIfAborted();
     runner = await ArazzoRunner.load(document, {
       ...load,
-      inputsValidator: load.inputsValidator ?? (await builtInInputsValidator()),
+      inputsValidator,
       // the verbose output shows the response bodies, which the events carry only
       // when asked to
       captureBodies: opts.verbose ? true : load.captureBodies,
       observer: observers.length > 0 ? combineObservers(...observers) : undefined,
     });
+    controller.signal.throwIfAborted();
     // checked once the document has loaded, so the error can list its workflows
     const { workflowId } = opts;
     if (workflowId === undefined) {
-      process.stderr.write('Error: a workflow id is required: give it with --workflow-id\n');
-      writeWorkflowIds(runner);
+      writeError('Error: a workflow id is required: give it with --workflow-id');
+      writeError(workflowIds(runner));
       process.exitCode = COULD_NOT_RUN;
       return;
+    }
+    const servers = readServers(runner.document, opts.server ?? []);
+    const uncovered = uncoveredSources(runner.document, servers);
+    if (uncovered.length > 0) {
+      writeError(
+        `Warning: --server without source= does not cover the Arazzo source descriptions ${uncovered.map(sanitizeLine).join(', ')}: steps of workflows in them keep the servers their own descriptions declare`,
+      );
+    }
+    // an absent --no-validate-inputs leaves the configuration's choice
+    const validateInputs = opts.validateInputs === false ? false : execute.validateInputs;
+    if (inputsValidator === undefined && validateInputs !== false) {
+      writeError(
+        'Warning: inputs are not validated: the built-in validator needs Node.js 22 or newer',
+      );
     }
     const result = await runner.execute(workflowId, {
       ...execute,
       inputs,
-      executeOptions: withServers(runner.document, execute.executeOptions ?? {}, opts.server ?? []),
-      // an absent --no-validate-inputs leaves the configuration's choice
-      ...(opts.validateInputs === false ? { validateInputs: false } : {}),
+      executeOptions: withServers(runner.document, execute.executeOptions ?? {}, servers),
+      validateInputs,
       signal: controller.signal,
     });
 
@@ -151,31 +186,31 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
         path: [],
         status: result.status,
         settledStatus: result.settledStatus,
-        outputs: { ...result },
+        outputs: withoutUndefined(result) as Record<string, unknown>,
       });
-      process.stdout.write(`${JSON.stringify(masked, jsonReplacer, 2)}\n`);
+      process.stdout.write(`${toMaskedJSON(masked, mask)}\n`);
     }
     // the exit code is set and the process left to exit naturally, so a piped
     // stdout drains in full
     process.exitCode = result.settledStatus === 'failed' ? FAILED : COMPLETED;
   } catch (error: unknown) {
     if (controller.signal.aborted) {
-      process.stderr.write('Error: the run was interrupted\n');
+      writeError('Error: the run was interrupted');
       process.exitCode = INTERRUPTED;
       return;
     }
     if (runnerModule && error instanceof runnerModule.InvalidInputsError) {
       // one line per violation rather than the error's message, which joins them all
-      process.stderr.write(
-        `Error: the inputs of workflow "${error.workflowId}" fail its "inputs" schema\n`,
+      writeError(
+        `Error: the inputs of workflow "${sanitizeLine(error.workflowId)}" fail its "inputs" schema`,
       );
       for (const violation of error.violations) {
         const location =
           violation.instanceLocation === '' ? '(inputs)' : violation.instanceLocation;
-        process.stderr.write(`  ${location}  ${violation.message}\n`);
+        writeError(`  ${sanitizeLine(location)}  ${sanitizeLine(violation.message)}`);
       }
     } else {
-      process.stderr.write(`Error: ${errorMessage(error)}\n`);
+      writeError(`Error: ${errorMessage(error)}`);
       if (
         runner &&
         runnerModule &&
@@ -183,7 +218,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
         error.reason === runnerModule.ExecutionError.WorkflowNotFound &&
         !runner.document.workflowIndex.has(opts.workflowId ?? '')
       ) {
-        writeWorkflowIds(runner);
+        writeError(workflowIds(runner));
       }
     }
     process.exitCode = COULD_NOT_RUN;

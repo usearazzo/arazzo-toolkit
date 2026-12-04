@@ -11,12 +11,15 @@ import type {
 } from '@usearazzo/runner';
 
 import { brand as success } from '../../banner.ts';
+import { CENSOR, sanitize, sanitizeLine, type Mask } from './output.ts';
 
 export interface StylishReporterOptions {
   // the document as the user gave it, echoed in the header
   document: string;
   // masks credentials in everything printed from an event
   redactor: Redactor;
+  // masks the configured credentials, whatever field they are in, in every line
+  mask: Mask;
   // adds each step's request and response, and the output values
   verbose: boolean;
 }
@@ -34,6 +37,8 @@ interface StepFrame {
   response?: OpenAPIOperationRequestSettledEvent['response'];
   rawResponseBody?: unknown;
   criteria: CriterionEvaluationRecord[];
+  // while a retry action's reference runs
+  inReference?: boolean;
   transition?: ActionSelectedEvent['transition'];
 }
 
@@ -57,9 +62,8 @@ const style = {
     return chalk.bold(text);
   },
   headerName: chalk.dim,
-  // the Redactor's placeholder (Redactor.CENSOR, written out as the runner is
-  // loaded lazily) wherever it stands in a header value or a body line
-  masked: (text: string): string => text.replaceAll('REDACTED', chalk.dim('REDACTED')),
+  // the placeholder wherever it stands in a header value or a body line
+  masked: (text: string): string => text.replaceAll(CENSOR, chalk.dim(CENSOR)),
 };
 
 const indent = (depth: number): string => '  '.repeat(depth);
@@ -70,9 +74,9 @@ const pluralize = (word: string, count: number): string =>
 const transitionText = (transition: StepFrame['transition']): string => {
   switch (transition?.kind) {
     case 'goto':
-      return style.note(` → goto step ${transition.stepId}`);
+      return style.note(` → goto step ${sanitizeLine(transition.stepId)}`);
     case 'transfer':
-      return style.note(` → goto workflow ${transition.workflowId}`);
+      return style.note(` → goto workflow ${sanitizeLine(transition.workflowId)}`);
     case 'end':
       return style.note(' → end');
     default:
@@ -82,7 +86,9 @@ const transitionText = (transition: StepFrame['transition']): string => {
 
 // JSON.stringify gives undefined for an output that resolved to nothing
 const formatValue = (value: unknown): string =>
-  typeof value === 'string' ? value : (JSON.stringify(value, null, 2) ?? String(value));
+  sanitize(typeof value === 'string' ? value : (JSON.stringify(value, null, 2) ?? String(value)));
+
+const bodyLine = (text: string): string => style.masked(sanitize(text));
 
 // a body as the lines it prints as: JSON pretty-printed, text as it is, and for a
 // body that is not text a placeholder. What kind of body it is comes from the raw
@@ -94,16 +100,16 @@ const bodyLines = (raw: unknown, masked: unknown, size?: number): string[] => {
     try {
       const value: unknown = JSON.parse(text);
       if (typeof value === 'object' && value !== null) {
-        return JSON.stringify(value, null, 2).split('\n').map(style.masked);
+        return JSON.stringify(value, null, 2).split('\n').map(bodyLine);
       }
     } catch {
       // not JSON: printed as it is
     }
-    return text.split(/\r?\n/).map(style.masked);
+    return text.split(/\r?\n/).map(bodyLine);
   }
   const data: boolean = typeof raw !== 'object' || Array.isArray(raw) || isPlainObject(raw);
   if (data) {
-    return (JSON.stringify(masked, null, 2) ?? String(masked)).split('\n').map(style.masked);
+    return (JSON.stringify(masked, null, 2) ?? String(masked)).split('\n').map(bodyLine);
   }
   if (raw instanceof FormData) return ['<multipart body>'];
   let bytes = size;
@@ -121,7 +127,8 @@ const bodyLines = (raw: unknown, masked: unknown, size?: number): string[] => {
 const exchangeBlocks = (frame: StepFrame): string[][] => {
   const headerLines = (headers: Readonly<Record<string, string>>): string[] =>
     Object.entries(headers).map(
-      ([name, value]) => `${style.headerName(name)}: ${style.masked(value)}`,
+      ([name, value]) =>
+        `${style.headerName(sanitizeLine(name))}: ${style.masked(sanitizeLine(value))}`,
     );
   const withBody = (head: string[], body: string[]): string[] =>
     body.length > 0 ? [...head, '', ...body] : head;
@@ -131,7 +138,10 @@ const exchangeBlocks = (frame: StepFrame): string[][] => {
   if (request) {
     blocks.push(
       withBody(
-        [style.requestLine(`${request.method} ${request.url}`), ...headerLines(request.headers)],
+        [
+          style.requestLine(sanitizeLine(`${request.method} ${request.url}`)),
+          ...headerLines(request.headers),
+        ],
         bodyLines(frame.rawRequestBody, request.body),
       ),
     );
@@ -144,7 +154,7 @@ const exchangeBlocks = (frame: StepFrame): string[][] => {
             response.status,
             response.statusText === ''
               ? String(response.status)
-              : `${response.status} ${response.statusText}`,
+              : `${response.status} ${sanitizeLine(response.statusText)}`,
           ),
           ...headerLines(response.headers),
         ],
@@ -175,15 +185,19 @@ class StylishReporter {
 
   readonly observer = (event: ArazzoRunnerEvent): void => {
     const frame = this.#frames.at(-1);
+    // a retry action's step reference runs a step within this one, without a
+    // step:start: its request and criteria are not this step's. Told by the
+    // reference's own events, as a step can reference itself under the same stepId.
+    const ownFrame = frame?.inReference ? undefined : frame;
     switch (event.type) {
       case 'workflow:start':
         if (event.via === 'root') {
           this.#write(
-            `${style.workflowId(event.workflowId)} ${style.note(this.#options.document)}`,
+            `${style.workflowId(sanitizeLine(event.workflowId))} ${style.note(sanitizeLine(this.#options.document))}`,
           );
         } else {
           this.#write(
-            `${indent(event.path.length - 1)}${style.note(`↳ ${event.via} workflow ${event.workflowId}`)}`,
+            `${indent(event.path.length - 1)}${style.note(`↳ ${event.via} workflow ${sanitizeLine(event.workflowId)}`)}`,
           );
         }
         break;
@@ -196,33 +210,39 @@ class StylishReporter {
         });
         break;
       case 'step:attempt':
-        if (frame?.stepId === event.stepId) {
-          frame.request = undefined;
-          frame.rawRequestBody = undefined;
-          frame.response = undefined;
-          frame.rawResponseBody = undefined;
-          frame.criteria = [];
+        if (ownFrame?.stepId === event.stepId) {
+          ownFrame.request = undefined;
+          ownFrame.rawRequestBody = undefined;
+          ownFrame.response = undefined;
+          ownFrame.rawResponseBody = undefined;
+          ownFrame.criteria = [];
         }
         break;
       case 'openapi:operation:request:start':
-        if (frame) {
-          frame.request = this.#options.redactor.event(event).request;
-          frame.rawRequestBody = event.request.body;
+        if (ownFrame) {
+          ownFrame.request = this.#options.redactor.event(event).request;
+          ownFrame.rawRequestBody = event.request.body;
         }
         break;
       case 'openapi:operation:request:settled':
-        if (frame) {
-          frame.response = this.#options.redactor.event(event).response;
-          frame.rawResponseBody = event.response.body;
+        if (ownFrame) {
+          ownFrame.response = this.#options.redactor.event(event).response;
+          ownFrame.rawResponseBody = event.response.body;
         }
         break;
       case 'criterion:evaluated':
-        if (frame && event.kind === 'success') {
-          frame.criteria.push(this.#options.redactor.event(event).criterion);
+        if (ownFrame && event.kind === 'success') {
+          ownFrame.criteria.push(this.#options.redactor.event(event).criterion);
         }
         break;
       case 'action:selected':
         if (frame) frame.transition = event.transition;
+        break;
+      case 'retry:reference:start':
+        if (frame) frame.inReference = true;
+        break;
+      case 'retry:reference:settled':
+        if (frame) frame.inReference = false;
         break;
       case 'step:settled':
         this.#frames.pop();
@@ -256,7 +276,7 @@ class StylishReporter {
       return;
     }
     if (!this.#options.verbose) {
-      this.#write(`${style.strong('Outputs:')} ${names.join(', ')}`);
+      this.#write(`${style.strong('Outputs:')} ${names.map(sanitizeLine).join(', ')}`);
       return;
     }
     // the Redactor masks events, so the outputs travel as the settled event of the
@@ -273,7 +293,7 @@ class StylishReporter {
     });
     this.#write(style.strong('Outputs:'));
     for (const [name, value] of Object.entries(outputs)) {
-      this.#write(`  ${name}: ${formatValue(value).replaceAll('\n', '\n  ')}`);
+      this.#write(`  ${sanitizeLine(name)}: ${formatValue(value).replaceAll('\n', '\n  ')}`);
     }
   }
 
@@ -282,11 +302,13 @@ class StylishReporter {
     else this.#failed += 1;
 
     const pad = indent(frame.depth);
-    const operation = frame.request ? `  ${frame.request.method} ${frame.request.url}` : '';
+    const operation = frame.request
+      ? `  ${sanitizeLine(`${frame.request.method} ${frame.request.url}`)}`
+      : '';
     const retried = attempts > 1 ? style.note(` (${attempts} attempts)`) : '';
     const duration = style.note(`(${Math.round(durationMs)} ms)`);
     this.#write(
-      `${pad}${style.mark(successful)} ${style.strong(frame.stepId)}${operation}${retried}${transitionText(frame.transition)}  ${duration}`,
+      `${pad}${style.mark(successful)} ${style.strong(sanitizeLine(frame.stepId))}${operation}${retried}${transitionText(frame.transition)}  ${duration}`,
     );
 
     // verbose mode shows the exchange first and the criteria after it, as the
@@ -294,7 +316,8 @@ class StylishReporter {
     // made no request (a sub-workflow step) prints as in normal mode
     const exchange = this.#options.verbose ? exchangeBlocks(frame) : [];
     const criteria = frame.criteria.map(
-      (criterion) => `${style.mark(criterion.met)} ${criterion.condition}${this.#why(criterion)}`,
+      (criterion) =>
+        `${style.mark(criterion.met)} ${sanitizeLine(criterion.condition.trim())}${this.#why(criterion)}`,
     );
     const blocks = [...exchange, criteria].filter((block) => block.length > 0);
     for (const block of blocks) {
@@ -308,16 +331,17 @@ class StylishReporter {
   // what an unmet criterion saw, or why it could not be evaluated
   #why(criterion: CriterionEvaluationRecord): string {
     if (criterion.met) return '';
-    if (criterion.diagnostic) return style.note(`  (${criterion.diagnostic.message})`);
+    if (criterion.diagnostic)
+      return style.note(`  (${sanitizeLine(criterion.diagnostic.message)})`);
     const values = Object.entries(criterion.values).map(
       ([expression, value]) => `${expression} = ${JSON.stringify(value)}`,
     );
-    return values.length > 0 ? style.note(`  (${values.join(', ')})`) : '';
+    return values.length > 0 ? style.note(`  (${sanitizeLine(values.join(', '))})`) : '';
   }
 
   #write(line: string): void {
     this.#blank = line === '';
-    process.stdout.write(`${line}\n`);
+    process.stdout.write(`${this.#options.mask(line)}\n`);
   }
 }
 

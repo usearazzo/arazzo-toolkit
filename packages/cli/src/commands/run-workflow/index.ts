@@ -2,7 +2,6 @@ import { Command, InvalidArgumentError, Option } from 'commander';
 
 import { examples } from '../../help.ts';
 import action, { COULD_NOT_RUN, defaultFormat, formatChoices } from './action.ts';
-import { parseServerOption } from './servers.ts';
 
 // --workflow-id and --inputs are given at most once: making them repeatable later
 // (several workflows, merged inputs) then breaks nobody, while "the last one wins"
@@ -13,6 +12,9 @@ const parseOnce = (value: string, previous: string | undefined): string => {
   }
   return value;
 };
+
+// taken apart once the document has loaded and its source descriptions are known
+const collect = (value: string, previous: readonly string[] = []): string[] => [...previous, value];
 
 const command = new Command('run-workflow');
 
@@ -29,8 +31,8 @@ command
   )
   .option(
     '--server <[source=]url>',
-    'server of the source description named source, or of every one without source= (repeatable)',
-    parseServerOption,
+    'server of the source description named source, or without source= of every OpenAPI source description of the document (repeatable)',
+    collect,
   )
   .option('--no-validate-inputs', 'do not validate the inputs against the workflow inputs schema')
   .option('--verbose', 'show the request and response of each step and the output values, masked')

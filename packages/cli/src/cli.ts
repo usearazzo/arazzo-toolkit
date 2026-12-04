@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import chalk from 'chalk';
 import { Command } from 'commander';
 
-import { bannerText, writeBanner } from './banner.ts';
+import { bannerText } from './banner.ts';
 import { links } from './help.ts';
 import validate from './commands/validate/index.ts';
 import runWorkflow from './commands/run-workflow/index.ts';
@@ -20,8 +20,6 @@ if ((process.env.NO_COLOR ?? '') !== '') chalk.level = 0;
 program
   .name('usearazzo')
   .description('UseArazzo CLI for Arazzo documents')
-  // registered before version(), whose own listener prints the version and exits
-  .on('option:version', writeBanner)
   .version(version)
   // a program option, so it is accepted before and after the command name; set
   // as it is parsed, ahead of the help, the banner and the command's output

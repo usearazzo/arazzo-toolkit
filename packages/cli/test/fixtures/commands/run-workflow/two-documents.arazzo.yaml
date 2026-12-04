@@ -1,0 +1,22 @@
+arazzo: 1.0.1
+info:
+  title: A document that references another Arazzo document
+  version: 1.0.0
+sourceDescriptions:
+  - name: petstore
+    url: ./petstore.openapi.yaml
+    type: openapi
+  - name: adoption
+    url: ./adopt-pet.arazzo.yaml
+    type: arazzo
+workflows:
+  - workflowId: lookUp
+    steps:
+      - stepId: getPet
+        operationId: $sourceDescriptions.petstore.getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+        successCriteria:
+          - condition: $statusCode == 401

@@ -1,0 +1,99 @@
+import { isPlainObject } from 'ramda-adjunct';
+
+// Redactor.CENSOR, written out as the runner is loaded lazily
+export const CENSOR = 'REDACTED';
+
+export type Mask = (text: string) => string;
+
+// text of the document or of an API can carry terminal control sequences, which
+// erase lines or print a fake result: every control character but the line feed
+// and the tab is written visibly, as \x1b. Applied before any styling, so the
+// CLI's own colours stay.
+export const sanitize = (text: string): string =>
+  text.replace(
+    /(?![\n\t])\p{Cc}/gu,
+    (char) => `\\x${char.charCodeAt(0).toString(16).padStart(2, '0')}`,
+  );
+
+// for text printed within a line (an id, a URL, a condition), where a line feed
+// could also start a fake line of output
+export const sanitizeLine = (text: string): string => sanitize(text).replaceAll('\n', '\\n');
+
+// masking a shorter string wherever it occurs would garble the output
+const MIN_SECRET_LENGTH = 4;
+
+// every string under `securities`, whichever shape the credential has: a plain
+// value, { value }, { username, password } or { token: { ... } }. A number counts
+// too: an unquoted numeric key of a YAML configuration is one.
+const secretsIn = (value: unknown): string[] => {
+  if (typeof value === 'string' || typeof value === 'number') return [String(value)];
+  if (typeof value !== 'object' || value === null) return [];
+  const secrets = Object.values(value).flatMap(secretsIn);
+  if ('username' in value || 'password' in value) {
+    const { username, password } = value as { username?: unknown; password?: unknown };
+    // what HTTP basic authentication sends, encoded as the runner encodes it
+    const pair = `${username || ''}:${password || ''}`;
+    secrets.push(Buffer.from(pair, 'latin1').toString('base64'));
+  }
+  return secrets;
+};
+
+// a character as it is, JSON-escaped or percent-encoded (a space also as `+`).
+// Per character, as a URL in the output may have only some of them encoded.
+const charPattern = (char: string): string => {
+  const encoded = [...Buffer.from(char)]
+    .map((byte) => `%${byte.toString(16).padStart(2, '0')}`)
+    .join('');
+  const forms = [JSON.stringify(char).slice(1, -1), encoded, encoded.toUpperCase(), char];
+  if (char === ' ') forms.push('+');
+  const escaped = [...new Set(forms)].map((form) => form.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'));
+  return `(?:${escaped.join('|')})`;
+};
+
+/**
+ * Masks the credentials of the configuration wherever they occur in a text. The
+ * Redactor masks by field name, and the name a credential travels under is chosen
+ * by the OpenAPI document, so it can be any.
+ */
+export const maskSecrets = (
+  executeOptions: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+): Mask => {
+  const secrets = Object.values(executeOptions)
+    .flatMap((options) => secretsIn(options?.securities))
+    // by line: YAML block text ends in a line feed, which is not sent
+    .flatMap((secret) => secret.split('\n'))
+    .map((secret) => secret.trim())
+    .filter((secret) => secret.length >= MIN_SECRET_LENGTH)
+    // the longest first, so a secret that starts with another is masked whole
+    .sort((a, b) => b.length - a.length);
+  if (secrets.length === 0) return (text) => text;
+
+  const pattern = new RegExp(
+    secrets.map((secret) => [...secret].map(charPattern).join('')).join('|'),
+    'g',
+  );
+  return (text) => text.replace(pattern, CENSOR);
+};
+
+/**
+ * The value as JSON, masked string by string rather than as a whole, so the result
+ * stays valid JSON whatever the secrets are.
+ */
+export const toMaskedJSON = (result: unknown, mask: Mask): string =>
+  JSON.stringify(
+    result,
+    (key, value) => {
+      // the result is plain data except each step's selected `action`, the
+      // document's own ApiDOM element, which would be dumped with its internals:
+      // it is written as the plain value it holds
+      const plain =
+        key === 'action' && typeof value?.toValue === 'function' ? value.toValue() : value;
+      if (typeof plain === 'string') return mask(plain);
+      if (typeof plain === 'number') return mask(String(plain)) === CENSOR ? CENSOR : plain;
+      if (!isPlainObject(plain)) return plain;
+      return Object.fromEntries(
+        Object.entries(plain as object).map(([name, item]) => [mask(name), item]),
+      );
+    },
+    2,
+  );
