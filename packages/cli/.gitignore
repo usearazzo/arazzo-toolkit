@@ -1,6 +1,7 @@
 /src/**/*.mjs
 /src/**/*.cjs
 /test/**/*.mjs
+/types
 /NOTICE
 /LICENSE
 /usearazzo-cli-*.tgz
