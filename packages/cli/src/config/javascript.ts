@@ -30,7 +30,10 @@ export const redirectToolkitImports = (): (() => void) => {
   if (typeof nodeModule.registerHooks === 'function') {
     const hooks = nodeModule.registerHooks({
       resolve: (specifier, context, nextResolve) => {
-        if (isRedirected(specifier, data.packages) && isRedirectedImporter(context.parentURL)) {
+        // nextResolve copies the context it is given onto this one, so the
+        // redirect overwrites context.parentURL: keep the importer's own
+        const { parentURL } = context;
+        if (isRedirected(specifier, data.packages) && isRedirectedImporter(parentURL)) {
           try {
             return nextResolve(specifier, { ...context, parentURL: data.baseURL });
           } catch (error: unknown) {
@@ -38,15 +41,16 @@ export const redirectToolkitImports = (): (() => void) => {
             if (!isModuleNotFound(error)) throw error;
           }
         }
-        return nextResolve(specifier, context);
+        return nextResolve(specifier, { ...context, parentURL });
       },
     });
     return () => hooks.deregister();
   }
 
-  // older Node.js: hooks on the loader thread, which stay registered. They only
-  // redirect the project's own imports of the toolkit's packages, to where the
-  // CLI resolves the same specifiers anyway.
+  // older Node.js: hooks on the loader thread, which stay registered. After the
+  // configuration has loaded, a project file importing a toolkit package still
+  // gets the CLI's copy here, even when the project has installed its own;
+  // on Node.js >= 22.15 the hooks are gone by then and it gets the project's.
   nodeModule.register(new URL('./hooks.mjs', import.meta.url), import.meta.url, { data });
   return () => {};
 };

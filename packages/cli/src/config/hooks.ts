@@ -39,7 +39,10 @@ export const initialize: InitializeHook<RedirectData> = (redirectData) => {
 };
 
 export const resolve: ResolveHook = async (specifier, context, nextResolve) => {
-  if (isRedirected(specifier, data.packages) && isRedirectedImporter(context.parentURL)) {
+  // nextResolve copies the context it is given onto this one, so the redirect
+  // overwrites context.parentURL: keep the importer's own
+  const { parentURL } = context;
+  if (isRedirected(specifier, data.packages) && isRedirectedImporter(parentURL)) {
     try {
       return await nextResolve(specifier, { ...context, parentURL: data.baseURL });
     } catch (error: unknown) {
@@ -47,5 +50,5 @@ export const resolve: ResolveHook = async (specifier, context, nextResolve) => {
       if (!isModuleNotFound(error)) throw error;
     }
   }
-  return nextResolve(specifier, context);
+  return nextResolve(specifier, { ...context, parentURL });
 };

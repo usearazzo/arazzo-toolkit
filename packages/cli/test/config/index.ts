@@ -81,6 +81,23 @@ describe('loadConfig', function () {
         .and.not.include('Cannot find package');
       expect((error as Error).cause).to.have.property('code', 'ERR_PACKAGE_PATH_NOT_EXPORTED');
     });
+
+    specify('should name the configuration as importer of a missing package', async function () {
+      const config = path.join(dir, 'usearazzo.config.mjs');
+      fs.writeFileSync(config, "import '@usearazzo/nope';\nexport default {};\n");
+
+      let error: unknown;
+      try {
+        await loadConfig({ config });
+      } catch (e: unknown) {
+        error = e;
+      }
+
+      expect(error).to.be.instanceOf(Error);
+      expect((error as Error).message)
+        .to.include(`Cannot find package '@usearazzo/nope' imported from ${config}`)
+        .and.not.include(path.join('packages', 'cli', 'src'));
+    });
   });
 
   context('given a CommonJS configuration compiled from an ES module', function () {
