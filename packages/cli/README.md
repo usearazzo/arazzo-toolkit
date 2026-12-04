@@ -63,12 +63,12 @@ from adopt-pet.arazzo.yaml
 
 ▸ Step callPrepare  runs workflow prepare
   │ ✔ Step login  POST /login  (30 ms)
-  │   │ criteria   ✔ $statusCode == 200
+  │   │ success criteria  ✔ $statusCode == 200
 
 ↻ Step flaky  GET /pets/{petId}
-  │ attempt 1  ✖ $response.body#/status == 'available'  got "sold"
-  │ attempt 2  ✖ $response.body#/status == 'available'  got "sold"
-  │ then       failure action skipToLast: go to step last, when $statusCode == 200
+  │ attempt 1         ✖ $response.body#/status == 'available'  got "sold"
+  │ attempt 2         ✖ $response.body#/status == 'available'  got "sold"
+  │ then              failure action skipToLast: go to step last, when $statusCode == 200
 
 ✔ Step last  GET /pets/{petId}  (5 ms)
 

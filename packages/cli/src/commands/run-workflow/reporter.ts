@@ -231,7 +231,7 @@ const markedCriterion = (criterion: CriterionEvaluationRecord): string =>
 // lines with a label in the column before them, which further lines leave empty
 const labelled = (label: string, lines: string[]): Item[] =>
   lines.map((line, index) => ({
-    line: `${style.note((index === 0 ? label : '').padEnd(10))} ${line}`,
+    line: `${style.note((index === 0 ? label : '').padEnd(17))} ${line}`,
     under: [],
   }));
 
@@ -540,7 +540,7 @@ class StylishReporter {
       const lines = checked.length > 0 && explained ? checked : [...checked, result];
       items.push(...labelled(`attempt ${number}`, lines));
     } else {
-      items.push(...labelled('criteria', checked));
+      items.push(...labelled('success criteria', checked));
     }
     if (verbose && exchange) {
       items.push(requestItem(exchange, redact), ...responseItems(exchange, redact));
