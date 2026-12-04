@@ -127,6 +127,16 @@ describe('HyperjumpSchemaValidator', function () {
       ]);
     });
 
+    specify('should report a failure the errors library has no words for', async function () {
+      const violations = await validator.validate(
+        { type: 'object', propertyNames: false },
+        { anything: 1 },
+        options,
+      );
+
+      assert.isNotEmpty(violations);
+    });
+
     specify('should report every member additionalProperties rejects', async function () {
       const closed = { type: 'object', additionalProperties: false, properties: { a: {} } };
 
@@ -256,6 +266,17 @@ describe('HyperjumpSchemaValidator', function () {
       assert.instanceOf(error, InvalidSchemaError);
       // resolved against a URI of a scheme nothing can fetch
       assert.match((error.cause as Error).message, /Unable to load resource 'usearazzo:/);
+    });
+
+    specify('should let a module that is not the library fail as it is', async function () {
+      const error = await captureRejection(
+        new HyperjumpSchemaValidator({} as never, hyperjumpErrors).validate({}, {}, options),
+      );
+
+      assert.instanceOf(error, TypeError);
+      assert.isFalse(error instanceof InvalidSchemaError);
+      // the error of the missing registerSchema, not of a missing unregisterSchema
+      assert.match(error.message, /\bregisterSchema is not a function/);
     });
 
     specify('should reject with the library error for a value that is not JSON', async function () {

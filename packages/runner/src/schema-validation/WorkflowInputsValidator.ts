@@ -13,18 +13,14 @@ import { SchemaDialect, type SchemaValidator, type SchemaViolation } from './Sch
  * The schema validator is handed the schema as the workflow normalizer left
  * it, dereferenced, as a plain value, and the inputs in their JSON form: a
  * JSON Schema describes JSON values, and inputs may hold more than that. The
- * JSON form is what `JSON.stringify` would write, without the writing:
+ * JSON form is what `JSON.stringify` writes, with two exceptions:
  *
- * - a member that is `undefined`, a function or a symbol is left out, and is
- *   `null` as an array item: an input that resolves to nothing is not given;
- * - a value with a `toJSON` method, a `Date` above all, is shown as that
- *   method gives it;
- * - any other object is shown as its own enumerable members.
+ * - binary data (a `Blob`, a `File`, an `ArrayBuffer` or a view of one, a
+ *   `Buffer` too) is shown as the string `[binary]`, without being read;
+ * - a `bigint` is shown as a number.
  *
- * With one exception: binary data (a `Blob`, a `File`, an `ArrayBuffer` or a
- * view of one) is shown as the string `[binary]`, without being read. A
- * schema can say it is a string, and nothing about its content can be
- * checked.
+ * Any string keyword of the schema (`pattern`, `minLength`, ...) is checked
+ * against that placeholder, so only `type` is meaningful for a binary input.
  *
  * The inputs themselves are not changed.
  * @public
@@ -69,35 +65,44 @@ class WorkflowInputsValidator {
 
     throw new InvalidInputsError(
       `the inputs of workflow "${workflowId}" fail its "inputs" schema: ${violations
-        .map(({ instanceLocation, message }) =>
-          instanceLocation === '' ? message : `"${instanceLocation}": ${message}`,
-        )
+        .map((violation) => this.#describe(violation, ''))
         .join('; ')}`,
       { workflowId, violations },
     );
   }
 
-  #jsonForm(value: unknown): unknown {
-    if (Array.isArray(value)) {
-      return value.map((item) => (this.#isLeftOut(item) ? null : this.#jsonForm(item)));
-    }
-    if (typeof value !== 'object' || value === null) return value;
-    if (value instanceof Blob || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
-      return '[binary]';
-    }
-    if ('toJSON' in value && typeof value.toJSON === 'function') {
-      return this.#jsonForm((value as { toJSON(): unknown }).toJSON());
-    }
+  #describe(violation: SchemaViolation, parentLocation: string): string {
+    const { instanceLocation, message, alternatives } = violation;
+    const located =
+      instanceLocation === parentLocation ? message : `"${instanceLocation}": ${message}`;
+    if (alternatives === undefined || alternatives.length === 0) return located;
 
-    return Object.fromEntries(
-      Object.entries(value)
-        .filter(([, member]) => !this.#isLeftOut(member))
-        .map(([name, member]) => [name, this.#jsonForm(member)]),
-    );
+    // the message of a choice ends "...of the following options"
+    return `${located}: ${alternatives
+      .map(
+        (alternative) =>
+          `(${alternative.map((inner) => this.#describe(inner, instanceLocation)).join(', ')})`,
+      )
+      .join(' | ')}`;
   }
 
-  #isLeftOut(value: unknown): boolean {
-    return value === undefined || typeof value === 'function' || typeof value === 'symbol';
+  #jsonForm(value: unknown): unknown {
+    // `this[key]` is the value before its `toJSON`, so a `Buffer` is still
+    // recognised as binary
+    const replacer = function (this: unknown, key: string, current: unknown): unknown {
+      const original = (this as Record<string, unknown>)[key];
+      if (
+        original instanceof Blob ||
+        original instanceof ArrayBuffer ||
+        ArrayBuffer.isView(original)
+      ) {
+        return '[binary]';
+      }
+      if (typeof current === 'bigint') return Number(current);
+      return current;
+    };
+    const written = JSON.stringify(value, replacer);
+    return written === undefined ? undefined : JSON.parse(written);
   }
 }
 

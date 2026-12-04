@@ -72,6 +72,10 @@ export interface HyperjumpErrors {
  * - **A schema that cannot be used** (not a valid schema, an unknown dialect,
  *   a reference that cannot be resolved) makes `validate` reject with
  *   `InvalidSchemaError`, the library's error as its `cause`.
+ * - **References.** A `$ref` left in the schema is resolved by the library.
+ *   Relative to the schema itself it cannot be retrieved; relative to an
+ *   absolute `$id` in the schema it is retrieved by the library, outside the
+ *   runner's own retrieval options.
  * - **A value the library cannot validate** (one that is not JSON) makes
  *   `validate` reject with the library's own error. The runner shows its
  *   validators the JSON form of the inputs, so a `Date` or a file among them
@@ -96,9 +100,11 @@ class HyperjumpSchemaValidator implements SchemaValidator {
   ): Promise<readonly SchemaViolation[]> {
     // the library keeps schemas in a registry of the whole process, by URI: a
     // URI of this call's own, removed again whatever happens. Of a scheme
-    // nothing can retrieve, so a relative reference left in the schema fails
-    // here instead of going out as a request; with a path, so a relative
-    // `$id` resolves against it.
+    // nothing can retrieve, so a reference relative to it fails here instead
+    // of going out as a request; that holds only while the schema has no
+    // absolute `$id`, against which a relative reference resolves and is
+    // retrieved by the library. With a path, so a relative `$id` resolves
+    // against it.
     const uri = `usearazzo://schema-validation/${HyperjumpSchemaValidator.#IDS.randomUUID()}/`;
 
     try {
@@ -107,6 +113,12 @@ class HyperjumpSchemaValidator implements SchemaValidator {
         this.#hyperjump.registerSchema(schema as never, uri, options.dialect);
         compiled = await this.#hyperjump.validate(uri);
       } catch (error: unknown) {
+        // a module handed in that is not the library is the application's
+        // mistake, not a broken schema. Told by the module, not by a
+        // TypeError: the library throws those for a broken schema too, e.g.
+        // a JSON Pointer to nothing
+        const { registerSchema, validate } = this.#hyperjump;
+        if (typeof registerSchema !== 'function' || typeof validate !== 'function') throw error;
         throw new InvalidSchemaError('The schema cannot be used to validate', { cause: error });
       }
 
@@ -119,9 +131,18 @@ class HyperjumpSchemaValidator implements SchemaValidator {
         uri,
         value as never,
       );
+      // the verdict is the library's: a failure the errors library cannot
+      // word is still a failure
+      if (errors.length === 0) {
+        return [
+          { instanceLocation: '', schemaLocations: ['#'], message: 'The value fails the schema' },
+        ];
+      }
       return errors.map((error) => this.#violation(error, uri));
     } finally {
-      this.#hyperjump.unregisterSchema(uri);
+      // optional: a module handed in without it has already failed above, and
+      // that failure is the one to report
+      this.#hyperjump.unregisterSchema?.(uri);
     }
   }
 

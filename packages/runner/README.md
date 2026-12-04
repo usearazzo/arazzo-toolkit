@@ -84,7 +84,7 @@ A runner is four building blocks, composed bottom-up; `ArazzoRunner` composes th
 
 A failed run is a result, not an exception. When a step's criteria go unmet, the run resolves with `status: 'failed'`. A criterion that can't be evaluated, such as an invalid regex, counts as unmet. Each step in `result.steps` lists its criteria and whether each was met ([The result](https://usearazzo.com/docs/runner/#result)).
 
-Only four things throw: a document that can't be loaded or run as written, inputs that fail a workflow's `inputs` schema when you gave the runner an `inputsValidator` (`InvalidInputsError`, with the `violations`), a request that can't be built or sent, and a cancelled run. Every such error extends `ArazzoRunnerError`, and most carry a `reason` to compare against static fields such as `ExecutionError.WorkflowNotFound` ([Errors](https://usearazzo.com/docs/runner/#errors)).
+Only four things throw: a document that can't be loaded or run as written, inputs that fail a workflow's `inputs` schema when you gave the runner an `inputsValidator` (`InvalidInputsError`, with the `violations`), a request that can't be built or sent, and a cancelled run. An `inputs` schema the validator cannot use throws `ExecutionError` with `ExecutionError.InvalidInputsSchema`. Every such error extends `ArazzoRunnerError`, except a failure of the validator you handed in, which is rethrown as it is; most carry a `reason` to compare against static fields such as `ExecutionError.WorkflowNotFound` ([Errors](https://usearazzo.com/docs/runner/#errors)).
 
 ## Installation
 
@@ -174,6 +174,7 @@ const result = await runner.execute('authenticateAndOrderPet', {
 | Send the events to several consumers at once | `combineObservers(...observers)` | [Observing a run](https://usearazzo.com/docs/runner/#observability) |
 | Observe every runner in the process, and run code around each workflow and step | `instrument({ observer, wrap })` | [Observing a run](https://usearazzo.com/docs/runner/#observability) |
 | Reject inputs that fail a workflow's `inputs` schema before its first request | `inputsValidator: new HyperjumpSchemaValidator(hyperjump, hyperjumpErrors)` on `load`, from `@usearazzo/runner/schema-validation/hyperjump`, with `hyperjump` imported from `@hyperjump/json-schema/draft-2020-12` and `hyperjumpErrors` from `@hyperjump/json-schema-errors` | [Input validation](https://usearazzo.com/docs/runner/#input-validation) |
+| Run one workflow without input validation | `validateInputs: false` on `execute` | [Input validation](https://usearazzo.com/docs/runner/#input-validation) |
 | Log a run through pino, winston, the console or any logger, masked | `loggingObserver(log)` from `@usearazzo/runner/observability/logging` | [Observing a run](https://usearazzo.com/docs/runner/#observability) |
 | Read a run's events with `for await`, or pipe them as a `ReadableStream`, masked | `eventStream()` from `@usearazzo/runner/observability/stream` | [Observing a run](https://usearazzo.com/docs/runner/#observability) |
 | Trace every run with OpenTelemetry, with the HTTP spans of each step under it | `new ArazzoRunnerInstrumentation()` from `@usearazzo/runner/observability/opentelemetry`, listed with the SDK's instrumentations (needs `@opentelemetry/api`) | [Observing a run](https://usearazzo.com/docs/runner/#observability) |
