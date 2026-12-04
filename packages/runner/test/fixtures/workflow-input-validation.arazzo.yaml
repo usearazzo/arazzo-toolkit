@@ -55,6 +55,25 @@ workflows:
           - name: limit
             value: $inputs.limit
 
+  # inputs that are not JSON: a date and a file, described as strings.
+  - workflowId: takesDateAndFile
+    inputs:
+      type: object
+      required:
+        - takenAt
+        - avatar
+      properties:
+        takenAt:
+          type: string
+        avatar:
+          type: string
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      takenAt: $inputs.takenAt
+      avatar: $inputs.avatar
+
   # a default that fails the schema it is declared in.
   - workflowId: defaultFailsSchema
     inputs:

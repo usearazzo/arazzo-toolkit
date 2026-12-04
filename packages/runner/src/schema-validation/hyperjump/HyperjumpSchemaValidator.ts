@@ -66,8 +66,10 @@ export interface Hyperjump {
  * - **A schema that cannot be used** (not a valid schema, an unknown dialect,
  *   a reference that cannot be resolved) makes `validate` reject with
  *   `InvalidSchemaError`, the library's error as its `cause`.
- * - **A value the library cannot validate** (one that is not JSON, such as a
- *   `Date` or a `Blob`) makes `validate` reject with the library's own error.
+ * - **A value the library cannot validate** (one that is not JSON) makes
+ *   `validate` reject with the library's own error. The runner shows its
+ *   validators the JSON form of the inputs, so a `Date` or a file among them
+ *   does not come to that.
  * @public
  */
 class HyperjumpSchemaValidator implements SchemaValidator {
@@ -87,10 +89,11 @@ class HyperjumpSchemaValidator implements SchemaValidator {
     options: SchemaValidationOptions,
   ): Promise<readonly SchemaViolation[]> {
     // the library keeps schemas in a registry of the whole process, by URI: a
-    // URI of this call's own, removed again whatever happens. A URN, so a
-    // relative reference left in the schema names nothing that can be
-    // retrieved, and fails here instead of going out as a request.
-    const uri = `urn:uuid:${globalThis.crypto.randomUUID()}`;
+    // URI of this call's own, removed again whatever happens. Of a scheme
+    // nothing can retrieve, so a relative reference left in the schema fails
+    // here instead of going out as a request; with a path, so a relative
+    // `$id` resolves against it.
+    const uri = `usearazzo://schema-validation/${globalThis.crypto.randomUUID()}/`;
 
     try {
       let compiled: Awaited<ReturnType<Hyperjump['validate']>>;
@@ -102,8 +105,9 @@ class HyperjumpSchemaValidator implements SchemaValidator {
       }
 
       const output = compiled(value as never, 'DETAILED');
+      const resources = this.#resources(schema, uri);
       return this.#telling(output.errors ?? []).map((unit) =>
-        this.#violation(unit, schema, value, uri),
+        this.#violation(unit, resources, value),
       );
     } finally {
       this.#hyperjump.unregisterSchema(uri);
@@ -138,9 +142,8 @@ class HyperjumpSchemaValidator implements SchemaValidator {
 
   #violation(
     unit: HyperjumpOutputUnit,
-    schema: unknown,
+    resources: ReadonlyMap<string, unknown>,
     value: unknown,
-    uri: string,
   ): SchemaViolation {
     const keyword = this.#keyword(unit);
     // where the boolean schema under this unit said no, when that is all
@@ -152,7 +155,7 @@ class HyperjumpSchemaValidator implements SchemaValidator {
     // the name of a property as `#*/limit`
     const instanceLocation = decodeURIComponent(located.instanceLocation.replace(/^#\*?/, ''));
     const where = instanceLocation === '' ? 'the value' : `"${instanceLocation}"`;
-    const expected = this.#expected(unit, schema, uri);
+    const expected = this.#expected(unit, resources);
 
     let detail = '';
     if (keyword === 'required' && Array.isArray(expected)) {
@@ -170,16 +173,42 @@ class HyperjumpSchemaValidator implements SchemaValidator {
   }
 
   /**
-   * What the schema asks for at the keyword that failed, when the keyword sits
-   * in the schema that was validated against, which is where every keyword of
-   * a dereferenced schema sits. A schema is known to the library by its `$id`
-   * when it has one.
+   * What the schema asks for at the keyword that failed. The library names a
+   * keyword by the schema resource it sits in and a JSON Pointer from there.
    */
-  #expected(unit: HyperjumpOutputUnit, schema: unknown, uri: string): unknown {
+  #expected(unit: HyperjumpOutputUnit, resources: ReadonlyMap<string, unknown>): unknown {
     const [base, fragment = ''] = unit.absoluteKeywordLocation.split('#');
-    const $id = this.#has(schema, '$id') ? (schema as { $id: unknown }).$id : undefined;
-    if (base !== uri && base !== $id) return undefined;
-    return this.#at(schema, decodeURIComponent(fragment));
+    const resource = resources.get(this.#normalized(base));
+    return resource === undefined ? undefined : this.#at(resource, decodeURIComponent(fragment));
+  }
+
+  /**
+   * The schema resources of `schema`, by the URI the library knows each
+   * under: `schema` itself under `uri`, and every schema with an `$id` under
+   * that `$id`, resolved against the resource it sits in.
+   */
+  #resources(schema: unknown, uri: string, resources = new Map<string, unknown>()) {
+    resources.set(this.#normalized(uri), schema);
+
+    const walk = (node: unknown, base: string): void => {
+      if (Array.isArray(node)) return node.forEach((item) => walk(item, base));
+      if (typeof node !== 'object' || node === null) return;
+
+      let within = base;
+      const { $id } = node as { $id?: unknown };
+      if (typeof $id === 'string' && URL.canParse($id, base)) {
+        within = new URL($id, base).href.split('#')[0];
+        resources.set(within, node);
+      }
+      Object.values(node).forEach((member) => walk(member, within));
+    };
+    walk(schema, uri);
+
+    return resources;
+  }
+
+  #normalized(uri: string): string {
+    return URL.canParse(uri) ? new URL(uri).href : uri;
   }
 
   /**

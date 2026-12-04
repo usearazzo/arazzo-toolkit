@@ -147,6 +147,29 @@ describe('WorkflowExecutor input validation', function () {
       assert.deepEqual(asked[0].value, { username: 'u', paging: {}, limit: 10 });
     });
 
+    specify('should hand it the JSON form of inputs that are not JSON', async function () {
+      const { validator, asked } = recordingValidator();
+      const { executor } = makeExecutor(validator);
+
+      await executor.execute('takesDateAndFile', {
+        inputs: {
+          takenAt: new Date(0),
+          avatar: new Blob(['x']),
+          bytes: new Uint8Array(2),
+          buffer: new ArrayBuffer(2),
+          nested: [{ when: new Date(0) }],
+        },
+      });
+
+      assert.deepEqual(asked[0].value, {
+        takenAt: '1970-01-01T00:00:00.000Z',
+        avatar: '[binary]',
+        bytes: '[binary]',
+        buffer: '[binary]',
+        nested: [{ when: '1970-01-01T00:00:00.000Z' }],
+      });
+    });
+
     specify('should ask it once for every workflow the run enters', async function () {
       const { validator, asked } = recordingValidator();
       const { executor } = makeExecutor(validator);
@@ -228,6 +251,34 @@ describe('WorkflowExecutor input validation', function () {
       const result = await executor.execute('requiresInputs');
 
       assert.strictEqual(result.status, 'completed');
+    });
+  });
+
+  context('given inputs that are not JSON', function () {
+    specify('should validate a date and a file against a string schema', async function () {
+      const { executor } = makeExecutor();
+      const takenAt = new Date(0);
+      const avatar = new Blob(['x']);
+
+      const result = await executor.execute('takesDateAndFile', {
+        inputs: { takenAt, avatar },
+      });
+
+      assert.strictEqual(result.status, 'completed');
+      // the workflow runs with the inputs as they were given
+      assert.strictEqual(result.outputs.takenAt, takenAt);
+      assert.strictEqual(result.outputs.avatar, avatar);
+    });
+
+    specify('should still report one that is missing', async function () {
+      const { executor } = makeExecutor();
+
+      const error = await captureError(
+        executor.execute('takesDateAndFile', { inputs: { takenAt: new Date(0) } }),
+      );
+
+      assert.strictEqual(error.reason, 'invalid-inputs');
+      assert.match(error.message, /missing "avatar"/);
     });
   });
 

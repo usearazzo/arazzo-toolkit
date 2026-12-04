@@ -2004,8 +2004,8 @@ class WorkflowExecutor {
    * or when the run opted out.
    *
    * The validator is handed the schema as the normalizer left it,
-   * dereferenced, as a plain value, and the inputs without the members that
-   * were not given. It rejects with {@link InvalidSchemaError} when it cannot
+   * dereferenced, as a plain value, and the inputs in their JSON form (see
+   * {@link WorkflowExecutor.#jsonForm}). It rejects with {@link InvalidSchemaError} when it cannot
    * use the schema, which is `ExecutionError.InvalidInputsSchema`; anything
    * else it rejects with is the validator's own failure and is not caught.
    */
@@ -2022,7 +2022,7 @@ class WorkflowExecutor {
     try {
       violations = await this.#inputsValidator.validate(
         toValue(workflow.inputs),
-        this.#given(inputs),
+        this.#jsonForm(inputs),
         { dialect: SchemaDialect.JSONSchema202012 },
       );
     } catch (error: unknown) {
@@ -2043,21 +2043,36 @@ class WorkflowExecutor {
   }
 
   /**
-   * `value` without the members whose value is `undefined`, at every depth:
-   * an input that resolves to nothing is not given, and a schema validates
-   * what was given. Only plain objects are looked into; anything else is
-   * handed on as it is.
+   * The form of `value` a schema validator is shown: a JSON Schema describes
+   * JSON values, and inputs may hold more than that. The workflow itself runs
+   * with the inputs as they are.
+   *
+   * - a member whose value is `undefined` is left out, at every depth: an
+   *   input that resolves to nothing is not given;
+   * - binary data (a `Blob`, a `File`, an `ArrayBuffer` or a view of one) is
+   *   shown as the string `[binary]`, without being read: a schema can say it
+   *   is a string, and nothing about its content can be checked;
+   * - anything else with a `toJSON` method, a `Date` above all, is shown as
+   *   that method gives it, as `JSON.stringify` would;
+   * - arrays and plain objects are gone through; any other value is shown as
+   *   it is.
    */
-  #given(value: unknown): unknown {
-    if (Array.isArray(value)) return value.map((item) => this.#given(item));
+  #jsonForm(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map((item) => this.#jsonForm(item));
     if (typeof value !== 'object' || value === null) return value;
+    if (value instanceof Blob || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+      return '[binary]';
+    }
+    if ('toJSON' in value && typeof value.toJSON === 'function') {
+      return this.#jsonForm((value as { toJSON(): unknown }).toJSON());
+    }
     const prototype: unknown = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) return value;
 
     return Object.fromEntries(
       Object.entries(value)
         .filter(([, member]) => member !== undefined)
-        .map(([name, member]) => [name, this.#given(member)]),
+        .map(([name, member]) => [name, this.#jsonForm(member)]),
     );
   }
 

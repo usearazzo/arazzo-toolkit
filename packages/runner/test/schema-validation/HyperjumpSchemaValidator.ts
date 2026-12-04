@@ -183,8 +183,8 @@ describe('HyperjumpSchemaValidator', function () {
       );
 
       assert.instanceOf(error, InvalidSchemaError);
-      // resolved against a URN, which names nothing that can be fetched
-      assert.match((error.cause as Error).message, /Unable to load resource 'urn:/);
+      // resolved against a URI of a scheme nothing can fetch
+      assert.match((error.cause as Error).message, /Unable to load resource 'usearazzo:/);
     });
 
     specify('should reject with the library error for a value that is not JSON', async function () {
@@ -228,6 +228,34 @@ describe('HyperjumpSchemaValidator', function () {
 
       assert.strictEqual(firstViolations[0].message, 'the value fails "required": missing "a"');
       assert.strictEqual(secondViolations[0].message, 'the value fails "required": missing "b"');
+    });
+
+    specify('should say what a schema with a relative $id asks for', async function () {
+      const violations = await validator.validate(
+        { $id: 'inputs', type: 'object', required: ['a'] },
+        {},
+        options,
+      );
+
+      assert.strictEqual(violations[0].message, 'the value fails "required": missing "a"');
+    });
+
+    specify('should say what a subschema with its own $id asks for', async function () {
+      const violations = await validator.validate(
+        {
+          properties: {
+            a: { $id: 'https://example.com/embedded', type: 'integer' },
+            b: { $id: 'nested/b', type: 'string' },
+          },
+        },
+        { a: 'x', b: 1 },
+        options,
+      );
+
+      assert.deepEqual(
+        violations.map(({ message }) => message),
+        ['"/a" fails "type": "integer"', '"/b" fails "type": "string"'],
+      );
     });
 
     specify('should accept the same schema again after it rejected', async function () {
