@@ -64,7 +64,7 @@ A runner is four building blocks, composed bottom-up; `ArazzoRunner` composes th
 
 A failed run is a result, not an exception. When a step's criteria go unmet, the run resolves with `status: 'failed'`. A criterion that can't be evaluated, such as an invalid regex, counts as unmet. Each step in `result.steps` lists its criteria and whether each was met ([The result](https://usearazzo.com/docs/runner/#result)).
 
-Only four things throw: a document that can't be loaded or run as written, inputs that fail a workflow's `inputs` schema when you gave the runner an `inputsValidator`, a request that can't be built or sent, and a cancelled run. Every such error extends `ArazzoRunnerError`, and most carry a `reason` to compare against static fields such as `ExecutionError.WorkflowNotFound` ([Errors](https://usearazzo.com/docs/runner/#errors)).
+Only four things throw: a document that can't be loaded or run as written, inputs that fail a workflow's `inputs` schema when you gave the runner an `inputsValidator` (`InvalidInputsError`, with the `violations`), a request that can't be built or sent, and a cancelled run. Every such error extends `ArazzoRunnerError`, and most carry a `reason` to compare against static fields such as `ExecutionError.WorkflowNotFound` ([Errors](https://usearazzo.com/docs/runner/#errors)).
 
 ## Installation
 

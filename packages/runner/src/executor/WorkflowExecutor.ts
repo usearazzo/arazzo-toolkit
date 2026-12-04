@@ -58,6 +58,7 @@ import StepTransitionInterpreter, {
 } from './StepTransitionInterpreter.ts';
 import type { SelectedAction } from '../action/ActionResolver.ts';
 import ExecutionError, { type ExecutionErrorReason } from '../errors/ExecutionError.ts';
+import InvalidInputsError from '../errors/InvalidInputsError.ts';
 import InvalidSchemaError from '../errors/InvalidSchemaError.ts';
 import ResolverError from '../errors/ResolverError.ts';
 import { throwIfAborted } from './abort.ts';
@@ -1999,7 +2000,7 @@ class WorkflowExecutor {
 
   /**
    * Validates the inputs a workflow is entered with against its `inputs`
-   * schema, throwing `ExecutionError.InvalidInputs` with every violation when
+   * schema, throwing {@link InvalidInputsError} with every violation when
    * they fail it. Nothing is validated without a validator, without a schema,
    * or when the run opted out.
    *
@@ -2039,11 +2040,11 @@ class WorkflowExecutor {
     }
     if (violations.length === 0) return;
 
-    throw new ExecutionError(
+    throw new InvalidInputsError(
       `the inputs of workflow "${workflowId}" fail its "inputs" schema: ${violations
         .map((violation) => violation.message)
         .join('; ')}`,
-      { workflowId, reason: ExecutionError.InvalidInputs, violations },
+      { workflowId, violations },
     );
   }
 

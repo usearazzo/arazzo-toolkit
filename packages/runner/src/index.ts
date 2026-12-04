@@ -242,6 +242,7 @@ export type { CriterionErrorReason } from './errors/CriterionError.ts';
 export { default as CriterionEvaluationError } from './errors/CriterionEvaluationError.ts';
 export { default as ResolverError } from './errors/ResolverError.ts';
 export type { ResolverErrorReason } from './errors/ResolverError.ts';
+export { default as InvalidInputsError } from './errors/InvalidInputsError.ts';
 export { default as InvalidSchemaError } from './errors/InvalidSchemaError.ts';
 export { default as ExecutionError } from './errors/ExecutionError.ts';
 export type { ExecutionErrorReason } from './errors/ExecutionError.ts';

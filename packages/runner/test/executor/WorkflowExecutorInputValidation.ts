@@ -10,6 +10,7 @@ import {
   StepExecutor,
   OpenAPIOperationExecutor,
   ExecutionError,
+  InvalidInputsError,
   InvalidSchemaError,
   SchemaDialect,
   type HTTPClient,
@@ -37,6 +38,21 @@ const captureError = async (promise: Promise<unknown>): Promise<ExecutionError> 
   }
   assert.instanceOf(caught, ExecutionError);
   return caught as ExecutionError;
+};
+
+/**
+ * Runs a promise expected to reject because the inputs fail a schema, and
+ * returns the InvalidInputsError it rejected with.
+ */
+const captureInvalidInputs = async (promise: Promise<unknown>): Promise<InvalidInputsError> => {
+  let caught: unknown;
+  try {
+    await promise;
+  } catch (error) {
+    caught = error;
+  }
+  assert.instanceOf(caught, InvalidInputsError);
+  return caught as InvalidInputsError;
 };
 
 describe('WorkflowExecutor input validation', function () {
@@ -207,9 +223,7 @@ describe('WorkflowExecutor input validation', function () {
     specify('should throw invalid-inputs before any request', async function () {
       const { executor, calls } = makeExecutor();
 
-      const error = await captureError(executor.execute('requiresInputs'));
-
-      assert.strictEqual(error.reason, 'invalid-inputs');
+      const error = await captureInvalidInputs(executor.execute('requiresInputs'));
       assert.strictEqual(error.workflowId, 'requiresInputs');
       assert.lengthOf(calls, 0);
     });
@@ -217,12 +231,12 @@ describe('WorkflowExecutor input validation', function () {
     specify('should carry every violation', async function () {
       const { executor } = makeExecutor();
 
-      const error = await captureError(
+      const error = await captureInvalidInputs(
         executor.execute('requiresInputs', { inputs: { limit: 'many', paging: { offset: -1 } } }),
       );
 
       assert.deepEqual(
-        error.violations?.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
+        error.violations.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
         [
           ['', 'required'],
           ['/limit', 'type'],
@@ -235,10 +249,8 @@ describe('WorkflowExecutor input validation', function () {
     specify('should throw for a default that fails its own schema', async function () {
       const { executor, calls } = makeExecutor();
 
-      const error = await captureError(executor.execute('defaultFailsSchema'));
-
-      assert.strictEqual(error.reason, 'invalid-inputs');
-      assert.deepEqual(error.violations?.[0].instanceLocation, '/limit');
+      const error = await captureInvalidInputs(executor.execute('defaultFailsSchema'));
+      assert.deepEqual(error.violations[0].instanceLocation, '/limit');
       assert.lengthOf(calls, 0);
     });
 
@@ -292,11 +304,9 @@ describe('WorkflowExecutor input validation', function () {
     specify('should still report one that is missing', async function () {
       const { executor } = makeExecutor();
 
-      const error = await captureError(
+      const error = await captureInvalidInputs(
         executor.execute('takesDateAndFile', { inputs: { takenAt: new Date(0) } }),
       );
-
-      assert.strictEqual(error.reason, 'invalid-inputs');
       assert.match(error.message, /missing "avatar"/);
     });
   });
@@ -314,11 +324,16 @@ describe('WorkflowExecutor input validation', function () {
     specify('should validate it when the caller gave it', async function () {
       const { executor } = makeExecutor();
 
-      const error = await captureError(
+      const error = await captureInvalidInputs(
         executor.execute('passesLimitOn', { inputs: { username: 'u', limit: 'many' } }),
       );
 
-      assert.strictEqual(error.reason, 'invalid-inputs');
+      // the workflow that was called, with the value the step passed on
+      assert.strictEqual(error.workflowId, 'requiresInputs');
+      assert.deepEqual(
+        error.violations.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
+        [['/limit', 'type']],
+      );
     });
   });
 
@@ -387,9 +402,7 @@ describe('WorkflowExecutor input validation', function () {
     specify('should throw for a called workflow, naming it', async function () {
       const { executor, calls } = makeExecutor();
 
-      const error = await captureError(executor.execute('callsWithoutRequired'));
-
-      assert.strictEqual(error.reason, 'invalid-inputs');
+      const error = await captureInvalidInputs(executor.execute('callsWithoutRequired'));
       assert.strictEqual(error.workflowId, 'requiresInputs');
       assert.lengthOf(calls, 0);
     });
@@ -399,9 +412,9 @@ describe('WorkflowExecutor input validation', function () {
       async function () {
         const { executor, calls } = makeExecutor();
 
-        const error = await captureError(executor.execute('callsWithoutRequiredAfterStep'));
+        const error = await captureInvalidInputs(executor.execute('callsWithoutRequiredAfterStep'));
 
-        assert.strictEqual(error.reason, 'invalid-inputs');
+        assert.strictEqual(error.workflowId, 'requiresInputs');
         // the values a step passes are only known when the run reaches it.
         assert.lengthOf(calls, 1);
       },
@@ -410,9 +423,7 @@ describe('WorkflowExecutor input validation', function () {
     specify('should throw for a dependsOn prerequisite', async function () {
       const { executor, calls } = makeExecutor();
 
-      const error = await captureError(executor.execute('dependsOnRequiresInputs'));
-
-      assert.strictEqual(error.reason, 'invalid-inputs');
+      const error = await captureInvalidInputs(executor.execute('dependsOnRequiresInputs'));
       assert.strictEqual(error.workflowId, 'requiresInputs');
       assert.lengthOf(calls, 0);
     });
@@ -420,11 +431,9 @@ describe('WorkflowExecutor input validation', function () {
     specify('should throw for a goto transfer target', async function () {
       const { executor, calls } = makeExecutor();
 
-      const error = await captureError(executor.execute('transfersWithWrongType'));
-
-      assert.strictEqual(error.reason, 'invalid-inputs');
+      const error = await captureInvalidInputs(executor.execute('transfersWithWrongType'));
       assert.deepEqual(
-        error.violations?.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
+        error.violations.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
         [['/username', 'type']],
       );
       assert.lengthOf(calls, 1);
@@ -433,9 +442,7 @@ describe('WorkflowExecutor input validation', function () {
     specify('should throw for a retry reference', async function () {
       const { executor, calls } = makeExecutor(hyperjumpValidator, [500, 200]);
 
-      const error = await captureError(executor.execute('retryReferenceWithoutRequired'));
-
-      assert.strictEqual(error.reason, 'invalid-inputs');
+      const error = await captureInvalidInputs(executor.execute('retryReferenceWithoutRequired'));
       assert.strictEqual(error.workflowId, 'requiresInputs');
       assert.lengthOf(calls, 1);
     });
@@ -472,11 +479,14 @@ describe('WorkflowExecutor input validation', function () {
     specify('should check above a reference back into its own schema', async function () {
       const { executor } = makeExecutor();
 
-      const error = await captureError(
+      const error = await captureInvalidInputs(
         executor.execute('circularInputs', { inputs: { label: 42 } }),
       );
 
-      assert.strictEqual(error.reason, 'invalid-inputs');
+      assert.deepEqual(
+        error.violations.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
+        [['/label', 'type']],
+      );
     });
 
     specify(
@@ -485,12 +495,10 @@ describe('WorkflowExecutor input validation', function () {
         const { executor } = makeExecutor();
 
         // `nullable: true` in the OpenAPI 3.0 schema allows null there
-        const error = await captureError(
+        const error = await captureInvalidInputs(
           executor.execute('openAPI30Inputs', { inputs: { note: null } }),
         );
-
-        assert.strictEqual(error.reason, 'invalid-inputs');
-        assert.strictEqual(error.violations?.[0].keyword, 'type');
+        assert.strictEqual(error.violations[0].keyword, 'type');
       },
     );
 

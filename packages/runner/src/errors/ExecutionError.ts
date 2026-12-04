@@ -1,6 +1,5 @@
 import type { ApiDOMErrorOptions } from '@speclynx/apidom-error';
 
-import type { SchemaViolation } from '../schema-validation/SchemaValidator.ts';
 import ArazzoRunnerError from './ArazzoRunnerError.ts';
 
 /**
@@ -26,8 +25,6 @@ class ExecutionError extends ArazzoRunnerError {
   static readonly GotoTargetNotFound = 'goto-target-not-found' as const;
   /** A process-wide instrumentation wrap (see `instrument`) settled without running its workflow or step. */
   static readonly InstrumentationWrap = 'instrumentation-wrap' as const;
-  /** The inputs a workflow was entered with fail its `inputs` schema; `violations` lists how. */
-  static readonly InvalidInputs = 'invalid-inputs' as const;
   /** A workflow's `inputs` schema cannot be used to validate, e.g. it is not a valid schema; the validator's error is the `cause`. */
   static readonly InvalidInputsSchema = 'invalid-inputs-schema' as const;
   /** An `operationId` or `operationPath` is not a valid operation reference. */
@@ -77,11 +74,6 @@ class ExecutionError extends ArazzoRunnerError {
    * cycle, or the call chain in progress when a budget ran out.
    */
   declare readonly path?: readonly string[];
-  /**
-   * How the inputs fail the workflow's `inputs` schema, on an
-   * `ExecutionError.InvalidInputs` error.
-   */
-  declare readonly violations?: readonly SchemaViolation[];
 
   constructor(
     message?: string,

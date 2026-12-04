@@ -10,6 +10,7 @@ import {
   ArazzoRunnerError,
   DocumentLoadError,
   ExecutionError,
+  InvalidInputsError,
   InvalidEntryDocumentError,
   type HTTPClient,
   type OpenAPIOperationRequest,
@@ -374,8 +375,8 @@ describe('ArazzoRunner', function () {
 
       const error = await captureRejection(runner.execute('requiresInputs'));
 
-      assert.instanceOf(error, ExecutionError);
-      assert.strictEqual((error as ExecutionError).reason, 'invalid-inputs');
+      assert.instanceOf(error, InvalidInputsError);
+      assert.strictEqual((error as InvalidInputsError).workflowId, 'requiresInputs');
       assert.lengthOf(calls, 0);
     });
 
