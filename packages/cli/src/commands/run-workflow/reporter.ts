@@ -4,12 +4,11 @@ import type {
   ActionSelectedEvent,
   ArazzoRunnerEvent,
   CriterionEvaluationRecord,
-  OpenAPIOperationRequestStartEvent,
   WorkflowExecutionResult,
   WorkflowStartEvent,
 } from '@usearazzo/runner';
 
-import { brand as success, dataShade } from '../../banner.ts';
+import { brand } from '../../banner.ts';
 import { bodyPlaceholder, bodyValue, type Exchange } from './exchange.ts';
 import { CENSOR, sanitize, sanitizeLine, type Mask, type Redact } from './output.ts';
 
@@ -34,6 +33,8 @@ interface ConsideredAction {
 
 // an attempt at a step, printed when it settles
 interface StepAttempt {
+  // starting at 1
+  readonly number: number;
   readonly startedAt: number;
   // the steps settled before it, in #settled
   readonly settledBefore: number;
@@ -43,12 +44,18 @@ interface StepAttempt {
   readonly actions: Map<string, ConsideredAction>;
 }
 
-// a retry that was selected, announced once it is known how long it waits
-interface Retry {
-  readonly attempt: number;
-  // the attempts there can be, as the retry action limits them
-  readonly limit: number;
-  readonly criteria: CriterionEvaluationRecord[];
+// what stands under one bar: the steps of a workflow, or what happened to a step
+interface Block {
+  // of each of its lines, the bars included
+  readonly prefix: string;
+  // whether its last item has lines under it: undefined before the first one
+  lastHasLines?: boolean;
+}
+
+// an item of a block, with the lines under it
+interface Item {
+  readonly line: string;
+  readonly under: string[];
 }
 
 // a step in progress
@@ -57,22 +64,22 @@ interface StepFrame {
   readonly depth: number;
   // the attempt in progress: none before the first one, and between two
   attempt?: StepAttempt;
-  retry?: Retry;
-  // the pointers of the retry actions taken so far
-  readonly retriedBy: string[];
+  // what stands under the step: from the start for one that runs a workflow, and once
+  // the first attempt has settled for one that is retried
+  block?: Block;
   // what a retry action references, while it runs
   reference?: string;
 }
 
-// the colours of the stylish output, in one place: one green for data, whatever
-// comes from the documents, the inputs or an API, so it stands apart from the CLI's
-// own words; the brand green, yellow and red for outcomes. chalk turns them off when
-// stdout is not a terminal, so none carries what the text does not say already.
+// the colours of the stylish output, in one place: names stand out in bold, the brand
+// green is for data, whatever comes from the documents, the inputs or an API, and for
+// what went well, yellow and red for what did not. chalk turns them off when stdout is
+// not a terminal, so none carries what the text does not say already.
 const style = {
-  data: dataShade,
-  // of a workflow or a step
-  id: dataShade.bold,
-  outcome: (passed: boolean): ChalkInstance => (passed ? success : chalk.red),
+  data: brand,
+  // of a workflow, a step or an action, and the value an unmet criterion got
+  name: chalk.bold,
+  outcome: (passed: boolean): ChalkInstance => (passed ? brand : chalk.red),
   mark: (passed: boolean): string => style.outcome(passed)(passed ? '✔' : '✖'),
   heading: chalk.bold,
   // the CLI's own words that label or comment on what is next to them
@@ -84,7 +91,7 @@ const style = {
   },
 };
 
-const indent = (depth: number): string => '  '.repeat(depth);
+const nameText = (name: unknown): string => style.name(sanitizeLine(name));
 
 const pluralize = (word: string, count: number): string =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -121,9 +128,9 @@ const tallyText = ({ total, failed }: Tally): string => {
 const actionText = (transition: ActionSelectedEvent['transition']): string => {
   switch (transition.kind) {
     case 'goto':
-      return `go to step ${style.id(sanitizeLine(transition.stepId))}`;
+      return `go to step ${nameText(transition.stepId)}`;
     case 'transfer':
-      return `go to workflow ${style.id(sanitizeLine(transition.workflowId))}`;
+      return `go to workflow ${nameText(transition.workflowId)}`;
     default:
       return 'end the workflow';
   }
@@ -131,12 +138,14 @@ const actionText = (transition: ActionSelectedEvent['transition']): string => {
 
 // the operation as its OpenAPI document has it, the path with its parameters, or the
 // path of the URL for one written elsewhere than under `paths`
-const operationText = ({ operation, request }: OpenAPIOperationRequestStartEvent): string => {
+const operationText = (exchange?: Exchange): string => {
+  if (!exchange) return '';
+  const { operation, request } = exchange.sent;
   const template = /^\/paths\/([^/]+)\/[^/]+$/.exec(operation.jsonPointer)?.[1];
   const path =
     template?.replaceAll('~1', '/').replaceAll('~0', '~') ??
     new URL(request.url, 'http://localhost').pathname;
-  return style.data(sanitizeLine(`${request.method} ${path}`));
+  return `  ${style.data(sanitizeLine(`${request.method} ${path}`))}`;
 };
 
 // JSON.stringify gives undefined for an output that resolved to nothing
@@ -156,20 +165,11 @@ const bodyLines = (raw: unknown, redacted: unknown, size?: number): string[] => 
   return (JSON.stringify(value, null, 2) ?? String(value)).split('\n').map(bodyLine);
 };
 
-interface Block {
-  readonly title: string;
-  readonly note?: string;
-  // the colour of its bar
-  readonly bar: ChalkInstance;
-  readonly lines: string[];
-}
-
-// a heading, set off by an empty line, over lines with a bar along them
-const drawBlock = ({ title, note, bar, lines }: Block): string[] => [
-  '',
-  `${style.heading(title)}${note === undefined ? '' : `  ${style.note(note)}`}`,
-  ...lines.map((line) => (line === '' ? bar('│') : `${bar('│')} ${line}`)),
-];
+// a heading over indented lines
+const section = (heading: string, lines: string[], note = ''): Item => ({
+  line: `${style.heading(heading)}${note === '' ? '' : `  ${style.note(note)}`}`,
+  under: lines.map((line) => (line === '' ? '' : `  ${line}`)),
+});
 
 // a request and a response in the plain HTTP message shape: the request as in the
 // `.http` file format (request line without an HTTP version, a line per header as
@@ -188,64 +188,52 @@ const messageLines = (
   ...(body.length > 0 ? ['', ...body] : []),
 ];
 
-const requestBlock = ({ sent }: Exchange, redact: Redact): Block => {
+const requestItem = ({ sent }: Exchange, redact: Redact): Item => {
   const { request } = redact(sent);
   const startLine = style.data(sanitizeLine(`${request.method} ${request.url}`));
   const body = bodyLines(sent.request.body, request.body);
-  return {
-    title: 'Request',
-    bar: style.note,
-    lines: messageLines(startLine, request.headers, body),
-  };
+  return section('Request', messageLines(startLine, request.headers, body));
 };
 
-const responseBlocks = ({ sent, received }: Exchange, redact: Redact): Block[] => {
+const responseItems = ({ sent, received }: Exchange, redact: Redact): Item[] => {
   if (!received) return [];
   const { response } = redact(received);
   const { status, statusText, size } = response;
   const error = style.httpError(status);
   const startLine = (error ?? style.data).bold(sanitizeLine(`${status} ${statusText}`.trimEnd()));
   const body = bodyLines(received.response.body, response.body, size);
-  return [
-    {
-      title: 'Response',
-      note: `${Math.round(received.timestamp - sent.timestamp)} ms, ${pluralize('byte', size)}`,
-      bar: error ?? style.note,
-      lines: messageLines(startLine, response.headers, body),
-    },
-  ];
+  const note = `${Math.round(received.timestamp - sent.timestamp)} ms, ${pluralize('byte', size)}`;
+  return [section('Response', messageLines(startLine, response.headers, body), note)];
 };
 
 // what an unmet criterion saw, or why it could not be evaluated
 const whyText = ({ met, diagnostic, values }: CriterionEvaluationRecord): string => {
   if (met) return '';
-  if (diagnostic) return `${style.note('reason:')} ${sanitizeLine(diagnostic.message)}`;
+  if (diagnostic) return sanitizeLine(diagnostic.message);
   const seen = Object.entries(values).map(
     ([expression, value]) => [expression, JSON.stringify(value) ?? 'not set'] as const,
   );
   if (seen.length === 0) return '';
-  if (seen.length === 1)
-    return `${style.note('actual value:')} ${style.data(sanitizeLine(seen[0][1]))}`;
+  if (seen.length === 1) return `${style.note('got ')}${style.name(sanitizeLine(seen[0][1]))}`;
   const list = seen.map(([expression, value]) => `${expression} = ${value}`).join(', ');
-  return `${style.note('actual values:')} ${style.data(sanitizeLine(list))}`;
+  return `${style.note('got ')}${style.name(sanitizeLine(list))}`;
 };
 
 const conditionText = ({ condition, met }: CriterionEvaluationRecord): string =>
   (met ? style.data : style.outcome(false))(sanitizeLine(condition.trim()));
 
-// each criterion, after what it is of, and under an unmet one the reason
-const criterionLines = (criteria: readonly CriterionEvaluationRecord[], label = ''): string[] =>
-  criteria.flatMap((criterion) => {
-    const line = `${style.mark(criterion.met)} ${style.note(label)}${conditionText(criterion)}`;
-    const why = whyText(criterion);
-    return why === '' ? [line] : [line, `    ${why}`];
-  });
+const criterionText = (criterion: CriterionEvaluationRecord): string =>
+  [conditionText(criterion), whyText(criterion)].filter(Boolean).join('  ');
 
-const criteriaBlocks = (criteria: readonly CriterionEvaluationRecord[]): Block[] => {
-  if (criteria.length === 0) return [];
-  const bar = style.outcome(criteria.every((criterion) => criterion.met));
-  return [{ title: 'Success criteria', bar, lines: criterionLines(criteria) }];
-};
+const markedCriterion = (criterion: CriterionEvaluationRecord): string =>
+  `${style.mark(criterion.met)} ${criterionText(criterion)}`;
+
+// lines with a label in the column before them, which further lines leave empty
+const labelled = (label: string, lines: string[]): Item[] =>
+  lines.map((line, index) => ({
+    line: `${style.note((index === 0 ? label : '').padEnd(10))} ${line}`,
+    under: [],
+  }));
 
 // the action at a JSON Pointer, added when it is new. The runner also runs an action
 // without the name it should have: it goes by its position then.
@@ -257,16 +245,17 @@ const actionAt = (attempt: StepAttempt, pointer: string, name: unknown): Conside
   return action;
 };
 
-// the progress of a workflow run as a story, in the order things happen: a line per
-// attempt at a step as it settles, with its success criteria under it, a sentence for
-// each action taken and each workflow entered, and a summary at the end. Built on the
-// runner's events only, so it shows what ran, not what the document says.
+// the progress of a workflow run: a line per step, and under it whatever happened to it,
+// as it happens, with a summary at the end. Built on the runner's events only, so it
+// shows what ran, not what the document says.
 // Colors come from chalk, which turns them off when stdout is not a terminal.
 class StylishReporter {
   readonly #options: StylishReporterOptions;
   // the steps in progress, innermost last: a sub-workflow step stays open while
   // the steps of its workflow run, and a request belongs to the innermost step
   readonly #frames: StepFrame[] = [];
+  // where the steps of each workflow in progress stand, innermost last
+  readonly #blocks: Block[] = [];
   readonly #settled: SettledStep[] = [];
   // how many of them there were when each prerequisite in progress started
   readonly #prerequisites: number[] = [];
@@ -294,19 +283,16 @@ class StylishReporter {
 
   #report(event: ArazzoRunnerEvent): void {
     const frame = this.#frames.at(-1);
-    // a retry that waits says so in the event right after the one that selected it
-    if (frame?.retry) {
-      const { retry } = frame;
-      frame.retry = undefined;
-      this.#writeRetry(frame, retry, event.type === 'retry:wait' ? event.delayMs : 0);
-    }
     // a retry action's step reference runs a step within this one, without a
     // step:start: its request and criteria are not this step's. It runs between two
     // attempts of this step, so there is none to add them to.
     const attempt = frame?.attempt;
     switch (event.type) {
       case 'workflow:start':
-        this.#writeWorkflow(event, frame);
+        this.#blocks.push(this.#openWorkflow(event, frame));
+        break;
+      case 'workflow:settled':
+        this.#blocks.pop();
         break;
       case 'dependency:start':
         this.#dependent = event.workflowId;
@@ -323,12 +309,12 @@ class StylishReporter {
         this.#frames.push({
           stepId: event.stepId,
           depth: event.path.length - 1,
-          retriedBy: [],
         });
         break;
       case 'step:attempt':
         if (frame && frame.reference === undefined) {
           frame.attempt = {
+            number: event.attempt,
             startedAt: event.timestamp,
             settledBefore: this.#settled.length,
             criteria: [],
@@ -367,24 +353,12 @@ class StylishReporter {
           const action = actionAt(attempt, pointer, event.action.name?.toValue());
           action.transition = event.transition;
           if (event.transition.kind === 'retry') {
-            frame.retriedBy.push(pointer);
-            // the runner retries once when the action sets no limit
-            const retryLimit =
-              'retryLimit' in event.action ? event.action.retryLimit?.toValue() : undefined;
-            const left =
-              (typeof retryLimit === 'number' ? retryLimit : 1) -
-              frame.retriedBy.filter((retriedBy) => retriedBy === pointer).length;
-            frame.retry = {
-              attempt: event.attempt + 1,
-              limit: event.attempt + 1 + left,
-              criteria: action.criteria,
-            };
             frame.attempt = undefined;
             // what ran within the attempt runs again within the next one
             const within = this.#settled.splice(attempt.settledBefore);
             this.#settled.push(...within.filter(({ prerequisite }) => prerequisite));
             this.#wentOn = false;
-            this.#writeAttempt(frame, attempt, false, event.timestamp);
+            this.#writeRetried(frame, attempt);
           }
         }
         break;
@@ -406,14 +380,11 @@ class StylishReporter {
             failures,
             prerequisite: false,
           });
-          this.#writeAttempt(frame, attempt, event.successful, event.timestamp);
+          this.#writeSettled(frame, attempt, event.successful, event.timestamp);
           if (!event.successful) {
-            const workflow =
-              frame.depth > 0 ? ` of workflow ${style.id(sanitizeLine(event.workflowId))}` : '';
-            const step = `${style.mark(false)} Step ${style.id(sanitizeLine(frame.stepId))}${workflow}`;
-            const reasons = unmet.map((criterion) =>
-              [step, conditionText(criterion), whyText(criterion)].filter(Boolean).join('  '),
-            );
+            const workflow = frame.depth > 0 ? ` of workflow ${nameText(event.workflowId)}` : '';
+            const step = `${style.mark(false)} Step ${nameText(frame.stepId)}${workflow}`;
+            const reasons = unmet.map((criterion) => `${step}  ${criterionText(criterion)}`);
             failures.push(...(reasons.length > 0 ? reasons : [step]));
           }
         }
@@ -435,7 +406,7 @@ class StylishReporter {
     const status = style.outcome(result.settledStatus !== 'failed').bold(result.settledStatus);
     this.#write('');
     this.#write(style.heading('Summary'));
-    this.#writeRow('Workflow', [`${style.id(sanitizeLine(result.workflowId))} ${status}`]);
+    this.#writeRow('Workflow', [`${nameText(result.workflowId)} ${status}`]);
     if (this.#servers.size > 0) {
       this.#writeRow('Server', [style.data(sanitizeLine([...this.#servers].join(', ')))]);
     }
@@ -483,84 +454,144 @@ class StylishReporter {
       .concat(unsetLines);
   }
 
-  // how a workflow was entered, before its steps. A workflow that an action continues
-  // with has been announced by the action.
-  #writeWorkflow({ via, workflowId, path }: WorkflowStartEvent, frame?: StepFrame): void {
-    const workflow = `workflow ${style.id(sanitizeLine(workflowId))}`;
-    if (via === 'root') {
+  // says why a workflow runs, and gives the block its steps stand in
+  #openWorkflow({ via, workflowId }: WorkflowStartEvent, frame?: StepFrame): Block {
+    const workflow = `workflow ${nameText(workflowId)}`;
+    const current = this.#blocks.at(-1);
+    if (!current) {
       this.#write(`Running ${workflow}`);
       this.#write(`${style.note('from')} ${style.data(sanitizeLine(this.#options.document))}`);
-      return;
+      return { prefix: '', lastHasLines: true };
     }
-    if (via === 'goto') return;
-    const sentences = {
-      dependsOn: `Workflow ${style.id(sanitizeLine(this.#dependent))} first needs ${workflow}`,
-      step: `Step ${style.id(sanitizeLine(frame?.reference ?? frame?.stepId))} runs ${workflow}`,
-      retry: `The retry of step ${style.id(sanitizeLine(frame?.stepId))} first runs ${workflow}`,
-    };
-    this.#write('');
-    this.#write(`${indent(path.length - 2)}${sentences[via]}`);
+    // the action that goes to a workflow has said so
+    if (via === 'goto') return current;
+    if (via === 'dependsOn' || !frame) {
+      const dependent = nameText(this.#dependent);
+      return this.#writeHeader(
+        current,
+        `▸ Workflow ${nameText(workflowId)}  runs first, as workflow ${dependent} depends on it`,
+      );
+    }
+    // what a retry action references stands between two attempts of the retried step
+    if (frame.reference !== undefined) {
+      const header =
+        via === 'retry'
+          ? `▸ Workflow ${nameText(workflowId)}  runs before the next attempt`
+          : `▸ Step ${nameText(frame.reference)}  runs ${workflow} before the next attempt`;
+      return this.#writeHeader(frame.block ?? current, header);
+    }
+    frame.block ??= this.#writeHeader(
+      current,
+      `▸ Step ${nameText(frame.stepId)}  runs ${workflow}`,
+    );
+    return frame.block;
   }
 
-  #writeAttempt(
-    { stepId, depth }: StepFrame,
-    { startedAt, exchange, criteria, actions }: StepAttempt,
+  // an attempt that another one follows
+  #writeRetried(frame: StepFrame, attempt: StepAttempt): void {
+    frame.block ??= this.#writeHeader(
+      this.#blocks.at(-1)!,
+      `↻ Step ${nameText(frame.stepId)}${operationText(attempt.exchange)}`,
+    );
+    this.#writeItems(frame.block, this.#attemptItems(attempt, false, true));
+    // an attempt with more than its own line, requests or steps, is set off from the next
+    if (this.#options.verbose || !attempt.exchange) frame.block.lastHasLines = true;
+  }
+
+  #writeSettled(
+    { stepId, block }: StepFrame,
+    attempt: StepAttempt,
     successful: boolean,
     settledAt: number,
   ): void {
+    const items = this.#attemptItems(attempt, successful, attempt.number > 1);
+    if (block && (successful || attempt.number > 1)) {
+      this.#writeItems(block, items);
+      return;
+    }
+    const current = this.#blocks.at(-1)!;
+    // the line that closes the workflow a step ran stands right under it, and is set off
+    // from what follows with it
+    if (block) current.lastHasLines = undefined;
+    const what = block ? `  ${style.outcome(false)('failed')}` : operationText(attempt.exchange);
+    const duration = style.note(`(${Math.round(settledAt - attempt.startedAt)} ms)`);
+    const line = `${style.mark(successful)} Step ${nameText(stepId)}${what}  ${duration}`;
+    if (items.length > 0) this.#writeItems(this.#writeHeader(current, line), items);
+    else this.#writeItems(current, [{ line, under: [] }]);
+    if (block) current.lastHasLines = true;
+  }
+
+  // what stands under a step for an attempt at it: one of several, or the only one
+  #attemptItems(
+    { number, exchange, criteria, actions }: StepAttempt,
+    successful: boolean,
+    oneOfSeveral: boolean,
+  ): Item[] {
     const { redact, verbose } = this.#options;
-    const pad = indent(depth);
-    const operation = exchange ? `  ${operationText(exchange.sent)}` : '';
-    const duration = style.note(`(${Math.round(settledAt - startedAt)} ms)`);
-    this.#write('');
-    this.#write(
-      `${pad}${style.mark(successful)} Step ${style.id(sanitizeLine(stepId))}${operation}  ${duration}`,
-    );
+    const items: Item[] = [];
+    // verbose mode has the criteria in a section of their own, as the verdict on the
+    // response
+    const checked = verbose ? [] : criteria.map(markedCriterion);
+    // a step can fail for another reason than its criteria
+    const explained = successful || criteria.some(({ met }) => !met);
+    if (oneOfSeveral) {
+      const passed = criteria.length > 0 ? 'all criteria met' : 'succeeded';
+      const result = `${style.mark(successful)} ${successful ? passed : 'failed'}`;
+      const lines = checked.length > 0 && explained ? checked : [...checked, result];
+      items.push(...labelled(`attempt ${number}`, lines));
+    } else {
+      items.push(...labelled('criteria', checked));
+    }
+    if (verbose && exchange) {
+      items.push(requestItem(exchange, redact), ...responseItems(exchange, redact));
+    }
+    if (verbose && criteria.length > 0) {
+      items.push(section('Success criteria', criteria.map(markedCriterion)));
+    }
 
-    // verbose mode shows the exchange first and the criteria after it, as the
-    // verdict on the response; a step that made no request (a sub-workflow step)
-    // prints as in normal mode
-    const lines =
-      verbose && exchange
-        ? [
-            requestBlock(exchange, redact),
-            ...responseBlocks(exchange, redact),
-            ...criteriaBlocks(criteria),
-          ].flatMap(drawBlock)
-        : criterionLines(criteria, 'success criterion  ');
-    for (const line of lines) this.#write(line === '' ? '' : `${pad}    ${line}`);
-
-    // a step considers the actions of its outcome only. The one taken comes last, next
-    // to what it leads to; a retry is announced on its own.
-    const kind = successful ? 'Success action' : 'Failure action';
+    // a step considers the actions of its outcome only
+    const kind = successful ? 'success action' : 'failure action';
     const considered = [...actions.values()];
-    for (const { name, criteria: when, transition } of considered) {
-      if (verbose && !transition) {
-        const text = `${kind} ${style.data(sanitizeLine(name))}: ${style.note('not taken')}`;
-        this.#writeSentence(depth, text, when);
-      }
+    if (verbose) {
+      const notTaken = considered.filter(({ transition }) => !transition);
+      const lines = notTaken.flatMap(({ name, criteria: when }) =>
+        when.map((criterion) => `${kind} ${nameText(name)}: ${markedCriterion(criterion)}`),
+      );
+      items.push(...labelled('not taken', lines));
     }
     const taken = considered.find(({ transition }) => transition);
+    // the next attempt says that a step is retried
     if (taken?.transition && taken.transition.kind !== 'retry') {
-      const text = `→ ${kind} ${style.data(sanitizeLine(taken.name))}: ${actionText(taken.transition)}`;
-      this.#writeSentence(depth, text, taken.criteria);
+      const conditions = taken.criteria.map(conditionText).join(' and ');
+      const when = conditions === '' ? '' : `, when ${conditions}`;
+      const text = `${kind} ${nameText(taken.name)}: ${actionText(taken.transition)}${when}`;
+      items.push(...labelled('then', [text]));
+    }
+    return items;
+  }
+
+  // a line that others follow under a bar of their own: gives the block for them
+  #writeHeader(block: Block, line: string): Block {
+    this.#separate(block, true);
+    this.#write(`${block.prefix}${line}`);
+    return { prefix: `${block.prefix}  ${style.note('│')} ` };
+  }
+
+  #writeItems(block: Block, items: readonly Item[]): void {
+    for (const { line, under } of items) {
+      this.#separate(block, under.length > 0);
+      for (const text of [line, ...under]) {
+        this.#write(text === '' ? block.prefix.trimEnd() : `${block.prefix}${text}`);
+      }
     }
   }
 
-  #writeRetry({ stepId, depth }: StepFrame, retry: Retry, delayMs: number): void {
-    const delay = delayMs > 0 ? ` after ${Math.round(delayMs)} ms` : '';
-    const count = style.note(`(attempt ${retry.attempt} of ${retry.limit})`);
-    const text = `↻ Retrying step ${style.id(sanitizeLine(stepId))}${delay} ${count}`;
-    this.#writeSentence(depth, text, retry.criteria);
-  }
-
-  // what an action does, and the criteria it does it by
-  #writeSentence(depth: number, text: string, criteria: CriterionEvaluationRecord[]): void {
-    this.#write('');
-    this.#write(`${indent(depth)}${text}`);
-    for (const line of criterionLines(criteria, 'when ')) {
-      this.#write(`${indent(depth)}    ${line}`);
+  // an empty line between two items when either has lines under it
+  #separate(block: Block, hasLines: boolean): void {
+    if (block.lastHasLines || (hasLines && block.lastHasLines === false)) {
+      this.#write(block.prefix.trimEnd());
     }
+    block.lastHasLines = hasLines;
   }
 
   // a row of the summary, its further lines aligned under the first

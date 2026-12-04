@@ -6,10 +6,6 @@ import chalk from 'chalk';
 // is no colour at all.
 export const brand = chalk.hex('#6BA543');
 
-// a calmer shade of it, for what comes from the documents, the inputs or an API. Far
-// enough from it to stay another colour on a terminal with 256 of them.
-export const dataShade = chalk.hex('#5F8F6B');
-
 export const BANNER = [
   '██    ██ ███████ ███████  █████  ██████   █████  ███████ ███████  ██████',
   '██    ██ ██      ██      ██   ██ ██   ██ ██   ██    ███     ███  ██    ██',

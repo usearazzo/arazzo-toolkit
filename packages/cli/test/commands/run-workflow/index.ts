@@ -170,11 +170,11 @@ describe('usearazzo run-workflow', function () {
         `from ${document}`,
         '',
         '✔ Step login  POST /login  (N ms)',
-        '    ✔ success criterion  $statusCode == 200',
+        '  │ criteria   ✔ $statusCode == 200',
         '',
         '✔ Step getPet  GET /pets/{petId}  (N ms)',
-        '    ✔ success criterion  $statusCode == 200',
-        "    ✔ success criterion  $response.body#/status == 'available'",
+        '  │ criteria   ✔ $statusCode == 200',
+        "  │            ✔ $response.body#/status == 'available'",
         '',
         'Summary',
         '  Workflow  adoptPet completed',
@@ -200,9 +200,10 @@ describe('usearazzo run-workflow', function () {
         inline({ ...inputs, petId: 2 }),
       ]);
       expect(code).to.equal(1);
-      expect(withoutDurations(stdout)).to.include('\n✖ Step getPet  GET /pets/{petId}  (N ms)\n');
-      expect(stdout).to.include(
-        '\n    ✖ success criterion  $response.body#/status == \'available\'\n        actual value: "sold"\n',
+      expect(withoutDurations(stdout)).to.include(
+        '\n\n✖ Step getPet  GET /pets/{petId}  (N ms)\n' +
+          '  │ criteria   ✔ $statusCode == 200\n' +
+          '  │            ✖ $response.body#/status == \'available\'  got "sold"\n\n',
       );
       // the failed step is right above the summary
       expect(stdout).to.not.include('\nFailed\n');
@@ -238,15 +239,15 @@ describe('usearazzo run-workflow', function () {
         api,
       ]);
       expect(stdout).to.include(
-        "\n    ✖ success criterion  $statusCode == 200 || $method == 'POST'\n" +
-          '        actual values: $statusCode = 401, $method = "GET"\n',
+        "\n  │ criteria   ✖ $statusCode == 200 || $method == 'POST'" +
+          '  got $statusCode = 401, $method = "GET"\n',
       );
     });
 
     it('should say that a value an unmet criterion reads is not set', async function () {
       const notSet = [path.join(fixtures, 'summary.arazzo.yaml'), '-w', 'notSet', '--server', api];
       const { stdout } = await run(notSet);
-      expect(stdout).to.include('\n        actual value: not set\n');
+      expect(stdout).to.include("#/token == 'tok-123'  got not set\n");
       const json = await run([...notSet, '--json']);
       expect(JSON.parse(json.stdout).steps[0].successCriteria[0].values).to.deep.equal({});
     });
@@ -294,7 +295,7 @@ describe('usearazzo run-workflow', function () {
           expect(failed).to.equal(
             code === 0
               ? undefined
-              : '  ✖ Step getPet of workflow flaky  $statusCode == 200  actual value: 500\n' +
+              : '  ✖ Step getPet of workflow flaky  $statusCode == 200  got 500\n' +
                   '  ✖ Step inner of workflow flakyCall\n' +
                   '  ✖ Step outer',
           );
@@ -321,34 +322,23 @@ describe('usearazzo run-workflow', function () {
     it('should show every attempt, and list the failure before the summary', async function () {
       const { stdout, code } = await run([recovery, '-w', 'main', '--server', api]);
       expect(code).to.equal(0);
-      const attempt = [
-        '✖ Step flaky  GET /pets/{petId}  (N ms)',
-        "    ✖ success criterion  $response.body#/status == 'available'",
-        '        actual value: "sold"',
-        '',
-      ];
       expect(withoutDurations(stdout).split('\n')).to.deep.equal([
         'Running workflow main',
         `from ${recovery}`,
         '',
-        'Step callPrepare runs workflow prepare',
+        '▸ Step callPrepare  runs workflow prepare',
+        '  │ ✔ Step login  POST /login  (N ms)',
+        '  │   │ criteria   ✔ $statusCode == 200',
         '',
-        '  ✔ Step login  POST /login  (N ms)',
-        '      ✔ success criterion  $statusCode == 200',
-        '',
-        '✔ Step callPrepare  (N ms)',
-        '',
-        ...attempt,
-        '↻ Retrying step flaky after N ms (attempt 2 of 2)',
-        '    ✔ when $statusCode == 200',
-        '',
-        ...attempt,
-        '→ Failure action skipToLast: go to step last',
+        '↻ Step flaky  GET /pets/{petId}',
+        '  │ attempt 1  ✖ $response.body#/status == \'available\'  got "sold"',
+        '  │ attempt 2  ✖ $response.body#/status == \'available\'  got "sold"',
+        '  │ then       failure action skipToLast: go to step last',
         '',
         '✔ Step last  GET /pets/{petId}  (N ms)',
         '',
         'Failed',
-        '  ✖ Step flaky  $response.body#/status == \'available\'  actual value: "sold"',
+        '  ✖ Step flaky  $response.body#/status == \'available\'  got "sold"',
         '',
         'Summary',
         '  Workflow  main completed',
@@ -360,23 +350,22 @@ describe('usearazzo run-workflow', function () {
         '            not set: missing',
         '',
       ]);
-      // an attempt's time is its own, the wait for the next one is not in it
-      const times = [...stdout.matchAll(/✖ Step flaky.*\((\d+) ms\)/g)];
-      expect(times.map(([, time]) => Number(time) < 100)).to.deep.equal([true, true]);
     });
 
     it('should show the request and response of every attempt with --verbose', async function () {
       const { stdout } = await run([recovery, '-w', 'main', '--server', api, '--verbose']);
-      const [, first, second] = withoutDurations(stdout).split('✖ Step flaky  GET /pets/{petId}');
+      const [, first, second] = withoutDurations(stdout).split(/\n {2}│ attempt \d {2}✖ failed\n/);
       for (const attempt of [first, second]) {
-        expect(attempt).to.include(`\n    Request\n    │ GET ${api}/pets/2\n`);
-        expect(attempt).to.include('\n    │   "status": "sold"\n');
-        expect(attempt).to.include("\n    │ ✖ $response.body#/status == 'available'\n");
+        expect(attempt).to.include(`  │\n  │ Request\n  │   GET ${api}/pets/2\n`);
+        expect(attempt).to.include('\n  │     "status": "sold"\n');
+        expect(attempt).to.include(
+          '\n  │   ✖ $response.body#/status == \'available\'  got "sold"\n',
+        );
       }
-      expect(first).to.match(
-        /\n\n↻ Retrying step flaky after N ms \(attempt 2 of 2\)\n {4}✔ when \$statusCode == 200\n\n$/,
+      expect(second).to.include(
+        '\n  │\n  │ not taken  failure action again: ✔ $statusCode == 200\n' +
+          '  │ then       failure action skipToLast: go to step last\n\n',
       );
-      expect(second).to.include('\n\n→ Failure action skipToLast: go to step last\n\n');
       expect(stdout).to.include('\n  Outputs   petName = Rex\n            not set: missing\n');
     });
 
@@ -384,8 +373,8 @@ describe('usearazzo run-workflow', function () {
       const { stdout } = await run([recovery, '-w', 'failedCall', '--server', api]);
       expect(stdout).to.include(
         '\n\nFailed\n' +
-          '  ✖ Step getPet of workflow unauthorized  $statusCode == 200  actual value: 401\n' +
-          '  ✖ Step getPet of workflow unauthorized  $statusCode < 400  actual value: 401\n' +
+          '  ✖ Step getPet of workflow unauthorized  $statusCode == 200  got 401\n' +
+          '  ✖ Step getPet of workflow unauthorized  $statusCode < 400  got 401\n' +
           '  ✖ Step called\n' +
           '\nSummary\n',
       );
@@ -395,7 +384,7 @@ describe('usearazzo run-workflow', function () {
   describe('workflows entered from another one', function () {
     const subWorkflows = path.join(fixtures, 'sub-workflows.arazzo.yaml');
 
-    it('should say how each was entered, with its steps indented', async function () {
+    it('should say how each was entered, with its steps under it', async function () {
       let count = 0;
       const flaky = http.createServer((req, res) => {
         count += 1;
@@ -407,37 +396,30 @@ describe('usearazzo run-workflow', function () {
         expect(code).to.equal(0);
         expect(withoutDurations(stdout).split('\n').slice(2, -8)).to.deep.equal([
           '',
-          'Workflow main first needs workflow prepare',
+          '▸ Workflow prepare  runs first, as workflow main depends on it',
+          '  │ ✔ Step getPet  GET /pets/{petId}  (N ms)',
           '',
-          '  ✔ Step getPet  GET /pets/{petId}  (N ms)',
+          '↻ Step retried  GET /pets/{petId}',
+          '  │ attempt 1  ✖ $statusCode == 200  got 500',
+          '  │',
+          '  │ ▸ Workflow prepare  runs before the next attempt',
+          '  │   │ ✔ Step getPet  GET /pets/{petId}  (N ms)',
+          '  │',
+          '  │ attempt 2  ✔ $statusCode == 200',
           '',
-          '✖ Step retried  GET /pets/{petId}  (N ms)',
-          '    ✖ success criterion  $statusCode == 200',
-          '        actual value: 500',
+          '▸ Step called  runs workflow prepare',
+          '  │ ✔ Step getPet  GET /pets/{petId}  (N ms)',
+          '  │ then       success action continue: go to workflow finish',
           '',
-          '↻ Retrying step retried (attempt 2 of 2)',
-          '',
-          'The retry of step retried first runs workflow prepare',
-          '',
-          '  ✔ Step getPet  GET /pets/{petId}  (N ms)',
-          '',
-          '✔ Step retried  GET /pets/{petId}  (N ms)',
-          '    ✔ success criterion  $statusCode == 200',
-          '',
-          'Step called runs workflow prepare',
-          '',
-          '  ✔ Step getPet  GET /pets/{petId}  (N ms)',
-          '',
-          '✔ Step called  (N ms)',
-          '',
-          '→ Success action continue: go to workflow finish',
-          '',
-          '  ✔ Step getPet  GET /pets/{petId}  (N ms)',
+          '✔ Step getPet  GET /pets/{petId}  (N ms)',
         ]);
       });
     });
 
-    for (const verbose of [[], ['--verbose']]) {
+    for (const [verbose, label] of [
+      [[], '  │ criteria   ✖ '],
+      [['--verbose'], '  │ Success criteria\n  │   ✖ '],
+    ] as const) {
       it(
         `should say why a criterion cannot be evaluated ${verbose.join('')}`.trim(),
         async function () {
@@ -450,15 +432,70 @@ describe('usearazzo run-workflow', function () {
             ...verbose,
           ]);
           expect(code).to.equal(1);
-          // a step without a request prints the same in both modes
-          expect(withoutDurations(stdout)).to.include(
-            '\n\n✖ Step called  (N ms)\n' +
-              '    ✖ success criterion  $statusCode == 200\n' +
-              '        reason: Runtime expression "$statusCode" is not available: ',
+          // the line that closes the workflow the step ran stands right under it
+          expect(withoutDurations(stdout)).to.match(
+            /\n {2}│ .*\n✖ Step called {2}failed {2}\(N ms\)\n/,
+          );
+          expect(stdout).to.include(
+            `\n${label}$statusCode == 200  Runtime expression "$statusCode" is not available: `,
           );
         },
       );
     }
+
+    it('should set off the attempts of a step that runs a workflow', async function () {
+      const broken = http.createServer((req, res) => {
+        res.writeHead(req.url === '/pets/2' ? 500 : 200).end();
+      });
+      await withServer(broken, async (origin) => {
+        const { stdout } = await run([
+          ...[path.join(fixtures, 'summary.arazzo.yaml'), '-w', 'flakyCall', '--server', origin],
+        ]);
+        const attempt = [
+          '  │ ✖ Step getPet  GET /pets/{petId}  (N ms)',
+          '  │   │ criteria   ✖ $statusCode == 200  got 500',
+          '  │',
+        ];
+        expect(withoutDurations(stdout).split('\n').slice(6, 16)).to.deep.equal([
+          '▸ Step inner  runs workflow flaky',
+          ...attempt,
+          '  │ attempt 1  ✖ failed',
+          '  │',
+          ...attempt,
+          '  │ attempt 2  ✖ failed',
+        ]);
+      });
+    });
+
+    it('should say that a step failed although its criteria were met', async function () {
+      const broken = http.createServer((req, res) => {
+        res.writeHead(req.url === '/pets/2' ? 500 : 200).end();
+      });
+      await withServer(broken, async (origin) => {
+        const { stdout } = await run([
+          ...[path.join(fixtures, 'summary.arazzo.yaml'), '-w', 'metButFailed', '--server', origin],
+        ]);
+        const called = [
+          '  │ ✖ Step getPet  GET /pets/{petId}  (N ms)',
+          '  │   │ criteria   ✖ $statusCode == 200  got 500',
+          '  │',
+        ];
+        expect(withoutDurations(stdout).split('\n').slice(3, 17)).to.deep.equal([
+          // steps without a line under them follow each other without an empty line
+          '✔ Step first  GET /pets/{petId}  (N ms)',
+          '✔ Step second  GET /pets/{petId}  (N ms)',
+          '',
+          '▸ Step called  runs workflow flaky',
+          ...called,
+          '  │ attempt 1  ✔ 1 == 1',
+          '  │            ✖ failed',
+          '  │',
+          ...called,
+          '  │ attempt 2  ✔ 1 == 1',
+        ]);
+        expect(stdout.match(/\n {2}│ {12}✖ failed\n/g)).to.have.lengthOf(2);
+      });
+    });
   });
 
   describe('actions', function () {
@@ -469,17 +506,12 @@ describe('usearazzo run-workflow', function () {
       expect(code).to.equal(0);
       expect(withoutDurations(stdout).split('\n').slice(3, -6)).to.deep.equal([
         '✔ Step first  GET /pets/{petId}  (N ms)',
-        '    ✔ success criterion  $statusCode == 401',
-        '',
-        '→ Success action skipAhead: go to step last',
-        '    ✔ when $statusCode == 401',
+        '  │ criteria   ✔ $statusCode == 401',
+        '  │ then       success action skipAhead: go to step last, when $statusCode == 401',
         '',
         '✖ Step last  GET /pets/{petId}  (N ms)',
-        '    ✖ success criterion  $statusCode == 200',
-        '        actual value: 401',
-        '',
-        '→ Failure action giveUp: end the workflow',
-        '    ✔ when $statusCode == 401',
+        '  │ criteria   ✖ $statusCode == 200  got 401',
+        '  │ then       failure action giveUp: end the workflow, when $statusCode == 401',
         '',
         'Summary',
       ]);
@@ -490,16 +522,11 @@ describe('usearazzo run-workflow', function () {
     it('should show those considered but not taken too with --verbose', async function () {
       const { stdout } = await run([actions, '-w', 'stepActions', '--server', api, '--verbose']);
       expect(stdout).to.include(
-        '\n\n    Success criteria\n' +
-          '    │ ✖ $statusCode == 200\n' +
-          '    │     actual value: 401\n' +
-          '\n' +
-          'Failure action 1: not taken\n' +
-          '    ✖ when $statusCode == 503\n' +
-          '        actual value: 401\n' +
-          '\n' +
-          '→ Failure action giveUp: end the workflow\n' +
-          '    ✔ when $statusCode == 401\n\n',
+        '\n  │\n  │ Success criteria\n' +
+          '  │   ✖ $statusCode == 200  got 401\n' +
+          '  │\n' +
+          '  │ not taken  failure action 1: ✖ $statusCode == 503  got 401\n' +
+          '  │ then       failure action giveUp: end the workflow, when $statusCode == 401\n\n',
       );
     });
 
@@ -508,11 +535,8 @@ describe('usearazzo run-workflow', function () {
         ...[actions, '-w', 'inheritedActions', '--server', api, '--verbose'],
       ]);
       expect(stdout).to.include(
-        '\nSuccess action wasCreated: not taken\n' +
-          '    ✖ when $statusCode == 201\n' +
-          '        actual value: 401\n' +
-          '\n' +
-          '→ Success action done: end the workflow\n',
+        '\n  │ not taken  success action wasCreated: ✖ $statusCode == 201  got 401\n' +
+          '  │ then       success action done: end the workflow\n',
       );
     });
   });
@@ -591,7 +615,7 @@ describe('usearazzo run-workflow', function () {
       const end = lines.findIndex((line, index) => index > start && /^\S/.test(line));
       return lines
         .slice(start, end)
-        .filter((line) => !/^ {4}│ (connection|date|keep-alive|transfer-encoding):/.test(line));
+        .filter((line) => !/^ {2}│ {3}(connection|date|keep-alive|transfer-encoding):/.test(line));
     };
 
     it('should show each request and response, then the criteria, with credentials masked', async function () {
@@ -608,53 +632,51 @@ describe('usearazzo run-workflow', function () {
       expect(code).to.equal(0);
       expect(exchange(stdout, 'login')).to.deep.equal([
         '✔ Step login  POST /login  (N ms)',
-        '',
-        '    Request',
-        `    │ POST ${api}/login`,
-        '    │ Content-Type: application/json',
-        '    │ accept: application/json',
-        '    │',
-        '    │ {',
-        '    │   "username": "alice",',
-        '    │   "password": "REDACTED"',
-        '    │ }',
-        '',
-        '    Response  N ms, 19 bytes',
-        '    │ 200 OK',
-        '    │ content-type: application/json',
-        '    │',
-        '    │ {',
-        '    │   "token": "REDACTED"',
-        '    │ }',
-        '',
-        '    Success criteria',
-        '    │ ✔ $statusCode == 200',
+        '  │ Request',
+        `  │   POST ${api}/login`,
+        '  │   Content-Type: application/json',
+        '  │   accept: application/json',
+        '  │',
+        '  │   {',
+        '  │     "username": "alice",',
+        '  │     "password": "REDACTED"',
+        '  │   }',
+        '  │',
+        '  │ Response  N ms, 19 bytes',
+        '  │   200 OK',
+        '  │   content-type: application/json',
+        '  │',
+        '  │   {',
+        '  │     "token": "REDACTED"',
+        '  │   }',
+        '  │',
+        '  │ Success criteria',
+        '  │   ✔ $statusCode == 200',
         '',
       ]);
       expect(exchange(stdout, 'getPet')).to.deep.equal([
         '✔ Step getPet  GET /pets/{petId}  (N ms)',
-        '',
-        '    Request',
-        `    │ GET ${api}/pets/1`,
-        '    │ accept: application/json',
-        '    │ Authorization: REDACTED',
-        '',
-        '    Response  N ms, 35 bytes',
-        '    │ 200 OK',
-        '    │ content-type: application/json',
-        '    │',
-        '    │ {',
-        '    │   "name": "Rex",',
-        '    │   "status": "available"',
-        '    │ }',
-        '',
-        '    Success criteria',
-        '    │ ✔ $statusCode == 200',
-        "    │ ✔ $response.body#/status == 'available'",
+        '  │ Request',
+        `  │   GET ${api}/pets/1`,
+        '  │   accept: application/json',
+        '  │   Authorization: REDACTED',
+        '  │',
+        '  │ Response  N ms, 35 bytes',
+        '  │   200 OK',
+        '  │   content-type: application/json',
+        '  │',
+        '  │   {',
+        '  │     "name": "Rex",',
+        '  │     "status": "available"',
+        '  │   }',
+        '  │',
+        '  │ Success criteria',
+        '  │   ✔ $statusCode == 200',
+        "  │   ✔ $response.body#/status == 'available'",
         '',
       ]);
       expect(stdout).to.include(
-        "    │ ✔ $response.body#/status == 'available'\n\nSummary\n  Workflow  adoptPet completed\n",
+        "  │   ✔ $response.body#/status == 'available'\n\nSummary\n  Workflow  adoptPet completed\n",
       );
       expect(stdout).to.include('\n  Outputs   petName = Rex\n            token = REDACTED\n');
       expect(stdout).to.not.include('tok-123');
@@ -674,9 +696,9 @@ describe('usearazzo run-workflow', function () {
       ]);
       expect(code).to.equal(1);
       expect(withoutDurations(stdout)).to.include(
-        '\n    Response  N ms, 2 bytes\n    │ 401 Unauthorized\n',
+        '\n  │ Response  N ms, 2 bytes\n  │   401 Unauthorized\n',
       );
-      expect(stdout).to.include('\n    │ ✖ $statusCode == 200\n    │     actual value: 401\n');
+      expect(stdout).to.include('\n  │   ✖ $statusCode == 200  got 401\n');
       const summary = withoutDurations(stdout.slice(stdout.indexOf('\nSummary\n')));
       expect(summary).to.equal(noOutputsSummary(api));
     });
@@ -710,8 +732,9 @@ describe('usearazzo run-workflow', function () {
       expect(statusLine).to.match(ansi);
       // the time and the size are dim, as the other durations are
       expect(stdout).to.match(/\[2m\d+ ms, 19 bytes/);
-      // data is green, and what is masked in it dim as well
-      const green = '\u001b[38;2;95;143;107m';
+      // names are bold, data is green, and what is masked in it dim as well
+      expect(stdout).to.include('Step \u001b[1mlogin\u001b[22m');
+      const green = '\u001b[38;2;107;165;67m';
       expect(stdout).to.include(`${green}application/json`);
       expect(stdout).to.include(`${green}\u001b[2mREDACTED\u001b[22m`);
     });
@@ -727,19 +750,23 @@ describe('usearazzo run-workflow', function () {
           );
         });
       const red = (text: string): string => `\u001b[31m${text}\u001b[39m`;
-      const green = (text: string): string => `\u001b[38;2;95;143;107m${text}\u001b[39m`;
+      const green = (text: string): string => `\u001b[38;2;107;165;67m${text}\u001b[39m`;
       const dim = (text: string): string => `\u001b[2m${text}\u001b[22m`;
-      const why = `${dim('actual value:')} ${green('401')}`;
+      const bold = (text: string): string => `\u001b[1m${text}\u001b[22m`;
 
       const normal = await colourful('recovery.arazzo.yaml', ['-w', 'failedCall']);
-      const criterion = `${red('✖')} ${dim('success criterion  ')}${red('$statusCode == 200')}\n`;
-      expect(normal).to.include(`${criterion}          ${why}\n`);
-      expect(normal).to.include(`  ${red('$statusCode == 200')}  ${why}\n`);
-      expect(normal).to.include(`${dim('success criterion  ')}${green('$statusCode == 401')}\n`);
+      const unmet = red('$statusCode == 200');
+      expect(normal).to.include(
+        `${dim('criteria  ')} ${red('✖')} ${unmet}  ${dim('got ')}${bold('401')}\n`,
+      );
+      expect(normal).to.include(`  ${unmet}  ${dim('got ')}${bold('401')}\n`);
 
       const verbose = await colourful('actions.arazzo.yaml', ['-w', 'stepActions', '--verbose']);
-      expect(verbose).to.include(`${red('│')} ${red('✖')} ${red('$statusCode == 200')}\n`);
-      expect(verbose).to.include(`${red('✖')} ${dim('when ')}${red('$statusCode == 503')}\n`);
+      expect(verbose).to.include(
+        `${dim('│')}   ${red('✖')} ${unmet}  ${dim('got ')}${bold('401')}\n`,
+      );
+      expect(verbose).to.include(`${bold('1')}: ${red('✖')} ${red('$statusCode == 503')}  `);
+      expect(verbose).to.include(`, when ${green('$statusCode == 401')}\n`);
     });
 
     it('should not colour anything with NO_COLOR or --no-color, even under FORCE_COLOR', async function () {
@@ -958,8 +985,8 @@ describe('usearazzo run-workflow', function () {
 
     it('should print every value as it is', async function () {
       const { stdout } = await run(adoptPet());
-      expect(stdout).to.include('\n    │   "password": "secret"\n');
-      expect(stdout).to.include('\n    │ Authorization: tok-123\n');
+      expect(stdout).to.include('\n  │     "password": "secret"\n');
+      expect(stdout).to.include('\n  │   Authorization: tok-123\n');
       expect(stdout).to.include('\n            token = tok-123\n');
       expect(stdout).to.not.include('REDACTED');
     });
@@ -1026,8 +1053,9 @@ describe('usearazzo run-workflow', function () {
       ]);
       expect(code).to.equal(2);
       expect(stderr).to.equal('Error: the run timed out after 5000 ms\n');
-      expect(stdout).to.include('\n↻ Retrying step getPet (attempt 2 of 2)\n');
-      expect(stdout).to.match(/\n↻ Retrying step getPet after 600000 ms \(attempt 3 of 4\)\n$/);
+      expect(stdout).to.match(
+        /\n↻ Step getPet .*\n {2}│ attempt 1 {2}✖ .* got 401\n {2}│ attempt 2 {2}✖ .* got 401\n$/,
+      );
       expect(requests).to.have.lengthOf(2);
     });
 
@@ -1091,7 +1119,7 @@ describe('usearazzo run-workflow', function () {
         '--verbose',
       ]);
       expect(stderr).to.equal('');
-      expect(stdout).to.include(`\n    │ GET ${api}/pets\n    │ X-Limit: 5\n`);
+      expect(stdout).to.include(`\n  │   GET ${api}/pets\n  │   X-Limit: 5\n`);
       expect(requests).to.have.lengthOf(2);
     });
 
@@ -1133,11 +1161,8 @@ describe('usearazzo run-workflow', function () {
         expect(code).to.equal(2);
         expect(withoutDurations(stdout).split('\n').slice(2)).to.deep.equal([
           '',
-          '✖ Step getPet  GET /pets/{petId}  (N ms)',
-          '    ✖ success criterion  $statusCode == 200',
-          '        actual value: 500',
-          '',
-          '↻ Retrying step getPet (attempt 2 of 2)',
+          '↻ Step getPet  GET /pets/{petId}',
+          '  │ attempt 1  ✖ $statusCode == 200  got 500',
           '',
         ]);
       });
@@ -1373,8 +1398,8 @@ describe('usearazzo run-workflow', function () {
         }
         expect(stdout).to.include('Running workflow lookUp\\x1b[2K\n');
         expect(stdout).to.include('✖ Step getPet\\x1b[1A\\n✔ completed  GET ');
-        expect(withoutDurations(stdout)).to.include('    Response  N ms, 1 byte\n');
-        expect(stdout).to.include('    │ 200 OK\\x1b]0;x\\x07\n');
+        expect(withoutDurations(stdout)).to.include('  │ Response  N ms, 1 byte\n');
+        expect(stdout).to.include('  │   200 OK\\x1b]0;x\\x07\n');
         expect(stdout).to.include("'\\x1b[2K\\x0d✔ completed'");
         expect(stderr).to.include('status\\x1b]0;title\\x07');
       });

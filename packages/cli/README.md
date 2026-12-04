@@ -61,30 +61,19 @@ usearazzo run-workflow petstore-order.arazzo.yaml --workflow-id authenticateAndO
 Running workflow main
 from adopt-pet.arazzo.yaml
 
-Step callPrepare runs workflow prepare
+▸ Step callPrepare  runs workflow prepare
+  │ ✔ Step login  POST /login  (30 ms)
+  │   │ criteria   ✔ $statusCode == 200
 
-  ✔ Step login  POST /login  (30 ms)
-      ✔ success criterion  $statusCode == 200
-
-✔ Step callPrepare  (33 ms)
-
-✖ Step flaky  GET /pets/{petId}  (3 ms)
-    ✖ success criterion  $response.body#/status == 'available'
-        actual value: "sold"
-
-↻ Retrying step flaky after 100 ms (attempt 2 of 2)
-
-✖ Step flaky  GET /pets/{petId}  (2 ms)
-    ✖ success criterion  $response.body#/status == 'available'
-        actual value: "sold"
-
-→ Failure action skipToLast: go to step last
-    ✔ when $statusCode == 200
+↻ Step flaky  GET /pets/{petId}
+  │ attempt 1  ✖ $response.body#/status == 'available'  got "sold"
+  │ attempt 2  ✖ $response.body#/status == 'available'  got "sold"
+  │ then       failure action skipToLast: go to step last, when $statusCode == 200
 
 ✔ Step last  GET /pets/{petId}  (5 ms)
 
 Failed
-  ✖ Step flaky  $response.body#/status == 'available'  actual value: "sold"
+  ✖ Step flaky  $response.body#/status == 'available'  got "sold"
 
 Summary
   Workflow  main completed
@@ -96,7 +85,7 @@ Summary
             not set: missing
 ```
 
-Every attempt at a step is printed, with its own time; the summary counts a step once, by its last attempt. `Failed` is there when the run went on after a failed step, and lists the unmet criteria of each. `Criteria` counts the success criteria; `Outputs` names the workflow's outputs, those that got no value after `not set:`.
+What happened to a step stands under it: its success criteria, for each attempt when it was retried, and the action it took. The steps of a workflow that a step runs stand under that step. The summary counts a step once, by its last attempt. `Failed` is there when the run went on after a failed step, and lists the unmet criteria of each. `Criteria` counts the success criteria; `Outputs` names the workflow's outputs, those that got no value after `not set:`.
 
 On a terminal at least as wide as the UseArazzo wordmark, the stylish output of `run-workflow` and `usearazzo --help` open with it; it is never printed in piped or redirected output, nor with `--format json`. Without `--workflow-id`, or with an id the document does not have, it lists the ids the document has.
 
@@ -129,7 +118,7 @@ Inline JSON goes in single quotes, so a POSIX shell passes it on as one argument
 usearazzo run-workflow adopt-pet.arazzo.yaml -w adoptPet --inputs '{"petId": 7}'
 ```
 
-Credentials and inputs that are secrets do not go on the command line, where they end up in shell history, the process list and CI logs. They go in the configuration file's `runner` section, which holds the options of the runner's `ArazzoRunner.load` (`load`) and `execute` (`execute`), and which a JavaScript configuration can fill from the environment. The secrets of the credentials under `securities` (not a username that has a password) and those in the document's URL (userinfo, and query parameters such as `token`) are masked wherever they occur in the output, except for values shorter than 4 characters and the keys of the JSON result. The command-line options are laid over it: `--inputs` deep-merged over `execute.inputs`, and `--server` over the `server` of each `execute.executeOptions` entry, keeping the rest of the entry.
+Credentials and inputs that are secrets do not go on the command line, where they end up in shell history, the process list and CI logs. They go in the configuration file's `runner` section, which holds the options of the runner's `ArazzoRunner.load` (`load`) and `execute` (`execute`), and which a JavaScript configuration can fill from the environment. The secrets of the credentials under `securities` (not a username that has a password) and those in the document's URL (userinfo, and query parameters such as `token`) are masked wherever they occur in the output, except for values shorter than 4 characters and the keys of the JSON result. In every other URL, such as a server's or a source description's, they are masked where the URL is printed. The command-line options are laid over it: `--inputs` deep-merged over `execute.inputs`, and `--server` over the `server` of each `execute.executeOptions` entry, keeping the rest of the entry.
 
 ```js
 // usearazzo.config.mjs

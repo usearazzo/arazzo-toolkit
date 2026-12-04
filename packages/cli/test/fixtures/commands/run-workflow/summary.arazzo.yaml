@@ -89,3 +89,25 @@ workflows:
             value: 2
         successCriteria:
           - condition: $statusCode == 200
+  # two steps without criteria, and one that fails although its criterion is met
+  - workflowId: metButFailed
+    steps:
+      - stepId: first
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+      - stepId: second
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+      - stepId: called
+        workflowId: flaky
+        successCriteria:
+          - condition: 1 == 1
+        onFailure:
+          - name: again
+            type: retry
