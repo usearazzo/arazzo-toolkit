@@ -546,15 +546,39 @@ describe('usearazzo validate', function () {
         });
       });
 
-      for (const value of ['false', '0']) {
-        it(`should skip a JavaScript configuration with USEARAZZO_JS_CONFIG=${value}`, async function () {
+      it('should skip a JavaScript configuration with USEARAZZO_JS_CONFIG=false', async function () {
+        await withTmpDir(async (dir) => {
+          fs.writeFileSync(path.join(dir, 'usearazzo.config.mjs'), esm);
+          const { stdout, stderr } = await runIn(dir, [schemaInvalidYAML, '--json'], {
+            USEARAZZO_JS_CONFIG: 'false',
+          });
+          expect(codes(stdout)).to.not.include('json-schema');
+          expect(stderr).to.include('skipping usearazzo.config.mjs');
+        });
+      });
+
+      it('should load a JavaScript configuration with USEARAZZO_JS_CONFIG=true', async function () {
+        await withTmpDir(async (dir) => {
+          fs.writeFileSync(path.join(dir, 'usearazzo.config.mjs'), esm);
+          const { stdout, stderr } = await runIn(dir, [schemaInvalidYAML, '--json'], {
+            USEARAZZO_JS_CONFIG: 'true',
+          });
+          expect(codes(stdout)).to.include('json-schema');
+          expect(stderr).to.equal('');
+        });
+      });
+
+      for (const value of ['0', 'off', 'FALSE']) {
+        it(`should fail for USEARAZZO_JS_CONFIG=${value}`, async function () {
           await withTmpDir(async (dir) => {
             fs.writeFileSync(path.join(dir, 'usearazzo.config.mjs'), esm);
-            const { stdout, stderr } = await runIn(dir, [schemaInvalidYAML, '--json'], {
+            const { stderr, code } = await runIn(dir, [validYAML], {
               USEARAZZO_JS_CONFIG: value,
             });
-            expect(codes(stdout)).to.not.include('json-schema');
-            expect(stderr).to.include('skipping usearazzo.config.mjs');
+            expect(code).to.equal(1);
+            expect(stderr).to.equal(
+              `Error: invalid USEARAZZO_JS_CONFIG value "${value}": expected true or false\n`,
+            );
           });
         });
       }

@@ -12,4 +12,10 @@ export const unknownKey = {
   runnr: {},
 };
 
+/** @type {import('@usearazzo/cli').Config} */
+export const nestedPartial = {
+  // the language service context is merged over the defaults two levels deep
+  languageService: { defaultContentLanguage: { version: '1.1.0' } },
+};
+
 export default config;

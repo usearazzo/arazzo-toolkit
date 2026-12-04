@@ -59,7 +59,7 @@ export default {
 };
 ```
 
-Load the toolkit's own packages (`@usearazzo/*`) with `import`, static in an ES module or `await import()` in CommonJS: they resolve to the copies the CLI runs with, even when the project has not installed them. `require()` is not redirected.
+Load the toolkit's own packages (`@usearazzo/*`) with `import`, static in an ES module or `await import()` in CommonJS: imports made by the configuration and the project's own modules resolve to the copies the CLI runs with, even when the project has not installed them. `require()` is not redirected.
 
 The code in a JavaScript configuration runs when the CLI runs. In an untrusted checkout, such as CI on a pull request from a fork, turn JavaScript configuration off with `USEARAZZO_JS_CONFIG=false` (or `--no-js-config`): a JavaScript configuration file is then skipped with a note on stderr, and a YAML/JSON one is still used.
 

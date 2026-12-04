@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
 import { isPlainObject } from 'ramda-adjunct';
+import type { PartialOptions } from '@usearazzo/parser';
 import type { LanguageServiceContext } from '@usearazzo/validator';
 
 import { discover, isJavaScript } from './discovery.ts';
@@ -20,21 +21,32 @@ export interface Config {
   /**
    * Deep-merged over `@usearazzo/validator`'s `defaultLanguageServiceContext`.
    */
-  languageService?: Partial<LanguageServiceContext>;
+  languageService?: PartialOptions<LanguageServiceContext>;
 }
 
 /**
- * Options of {@link loadConfig}, named like the command-line options they come from.
+ * Options of {@link loadConfig}, set from the `--config` and `--no-js-config`
+ * command-line options.
  */
 export interface LoadConfigOptions {
   // an explicit configuration file, relative to the current working directory
   config?: string;
-  // false turns JavaScript configuration off, as does USEARAZZO_JS_CONFIG=false|0
-  jsConfig?: boolean;
+  // false turns JavaScript configuration off, as does USEARAZZO_JS_CONFIG=false
+  allowJsConfig?: boolean;
 }
 
-const isJsConfigOffByEnv = (): boolean =>
-  ['false', '0'].includes((process.env.USEARAZZO_JS_CONFIG ?? '').toLowerCase());
+// only the exact values are accepted: a typo must not leave JavaScript
+// configuration on in a checkout that meant to turn it off
+const isJsConfigOnByEnv = (): boolean => {
+  const value = process.env.USEARAZZO_JS_CONFIG;
+  if (value === undefined || value === '' || value === 'true') {
+    return true;
+  }
+  if (value === 'false') {
+    return false;
+  }
+  throw new Error(`invalid USEARAZZO_JS_CONFIG value "${value}": expected true or false`);
+};
 
 const readConfig = (absPath: string): unknown => {
   try {
@@ -51,13 +63,14 @@ const readConfig = (absPath: string): unknown => {
  * otherwise. Parent directories are not searched.
  *
  * @throws Error - When the file cannot be read or imported, is not valid YAML or
- * JSON, has the wrong shape, or is JavaScript while JavaScript configuration is off
+ * JSON, has the wrong shape, or is JavaScript while JavaScript configuration is
+ * off, or when `USEARAZZO_JS_CONFIG` is neither `true` nor `false`
  */
 export const loadConfig = async ({
   config: configPath,
-  jsConfig = true,
+  allowJsConfig = true,
 }: LoadConfigOptions = {}): Promise<Config> => {
-  const jsConfigEnabled = jsConfig && !isJsConfigOffByEnv();
+  const jsConfigEnabled = isJsConfigOnByEnv() && allowJsConfig;
   const absPath = configPath !== undefined ? path.resolve(configPath) : discover(jsConfigEnabled);
 
   if (absPath === undefined) {

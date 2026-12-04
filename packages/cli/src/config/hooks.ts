@@ -18,6 +18,17 @@ export const isRedirected = (specifier: string, packages: readonly string[]): bo
       : specifier === entry || specifier.startsWith(`${entry}/`),
   );
 
+// only imports made by the project's own files are redirected: a package under
+// node_modules (the toolkit's packages importing each other) resolves its
+// dependencies from where it is installed, and an entry point has no importer
+export const isRedirectedImporter = (parentURL: string | undefined): boolean =>
+  parentURL !== undefined && !new URL(parentURL).pathname.includes('/node_modules/');
+
+// redirect only when the CLI does not have the package; any other error (a
+// subpath the package does not export) is the importer's to see
+export const isModuleNotFound = (error: unknown): boolean =>
+  (error as NodeJS.ErrnoException | null)?.code === 'ERR_MODULE_NOT_FOUND';
+
 // the hooks below are the asynchronous ones `module.register` runs on its loader
 // thread, for Node.js versions without `module.registerHooks`; javascript.ts holds
 // the synchronous equivalent
@@ -28,11 +39,12 @@ export const initialize: InitializeHook<RedirectData> = (redirectData) => {
 };
 
 export const resolve: ResolveHook = async (specifier, context, nextResolve) => {
-  if (isRedirected(specifier, data.packages)) {
+  if (isRedirected(specifier, data.packages) && isRedirectedImporter(context.parentURL)) {
     try {
       return await nextResolve(specifier, { ...context, parentURL: data.baseURL });
-    } catch {
-      // the CLI cannot resolve it either: resolve it as the importer asked
+    } catch (error: unknown) {
+      // the CLI does not have the package: resolve it as the importer asked
+      if (!isModuleNotFound(error)) throw error;
     }
   }
   return nextResolve(specifier, context);

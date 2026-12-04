@@ -5,6 +5,7 @@ import os from 'node:os';
 import { defaultLanguageServiceContext } from '@usearazzo/validator';
 
 import { loadConfig } from '../../src/config/index.ts';
+import { isRedirectedImporter } from '../../src/config/hooks.ts';
 
 describe('loadConfig', function () {
   context('given a JavaScript configuration importing a toolkit package', function () {
@@ -46,5 +47,72 @@ describe('loadConfig', function () {
 
       expect(languageService).to.equal(defaultLanguageServiceContext);
     });
+
+    specify('should resolve an import made after an async gap', async function () {
+      const config = path.join(dir, 'usearazzo.config.cjs');
+      fs.writeFileSync(
+        config,
+        'module.exports = (async () => {\n' +
+          '  await new Promise((resolve) => setTimeout(resolve, 10));\n' +
+          "  const validator = await import('@usearazzo/validator');\n" +
+          '  return { languageService: validator.defaultLanguageServiceContext };\n' +
+          '})();\n',
+      );
+
+      const { languageService } = await loadConfig({ config });
+
+      expect(languageService).to.equal(defaultLanguageServiceContext);
+    });
+
+    specify('should report a subpath the package does not export', async function () {
+      const config = path.join(dir, 'usearazzo.config.mjs');
+      fs.writeFileSync(config, "import '@usearazzo/validator/internal';\nexport default {};\n");
+
+      let error: unknown;
+      try {
+        await loadConfig({ config });
+      } catch (e: unknown) {
+        error = e;
+      }
+
+      expect(error).to.be.instanceOf(Error);
+      expect((error as Error).message)
+        .to.include('\'./internal\' is not defined by "exports"')
+        .and.not.include('Cannot find package');
+      expect((error as Error).cause).to.have.property('code', 'ERR_PACKAGE_PATH_NOT_EXPORTED');
+    });
+  });
+
+  context('given a CommonJS configuration compiled from an ES module', function () {
+    specify('should use its exports.default', async function () {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usearazzo-esmodule-'));
+      try {
+        const config = path.join(dir, 'usearazzo.config.cjs');
+        fs.writeFileSync(
+          config,
+          "Object.defineProperty(exports, '__esModule', { value: true });\n" +
+            'exports.default = { languageService: {} };\n',
+        );
+
+        expect(await loadConfig({ config })).to.deep.equal({ languageService: {} });
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
+});
+
+describe('isRedirectedImporter', function () {
+  specify('should redirect imports made by a project file', function () {
+    expect(isRedirectedImporter('file:///project/usearazzo.config.mjs')).to.be.true;
+  });
+
+  specify('should not redirect imports made by a file under node_modules', function () {
+    expect(isRedirectedImporter('file:///project/node_modules/@usearazzo/validator/src/index.mjs'))
+      .to.be.false;
+  });
+
+  specify('should not redirect imports without an importer', function () {
+    expect(isRedirectedImporter(undefined)).to.be.false;
   });
 });

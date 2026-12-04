@@ -1,7 +1,12 @@
 import nodeModule from 'node:module';
 import { pathToFileURL } from 'node:url';
 
-import { isRedirected, type RedirectData } from './hooks.ts';
+import {
+  isModuleNotFound,
+  isRedirected,
+  isRedirectedImporter,
+  type RedirectData,
+} from './hooks.ts';
 
 /**
  * Packages whose imports in a JavaScript configuration resolve to the copies the
@@ -25,11 +30,12 @@ export const redirectToolkitImports = (): (() => void) => {
   if (typeof nodeModule.registerHooks === 'function') {
     const hooks = nodeModule.registerHooks({
       resolve: (specifier, context, nextResolve) => {
-        if (isRedirected(specifier, data.packages)) {
+        if (isRedirected(specifier, data.packages) && isRedirectedImporter(context.parentURL)) {
           try {
             return nextResolve(specifier, { ...context, parentURL: data.baseURL });
-          } catch {
-            // the CLI cannot resolve it either: resolve it as the importer asked
+          } catch (error: unknown) {
+            // the CLI does not have the package: resolve it as the importer asked
+            if (!isModuleNotFound(error)) throw error;
           }
         }
         return nextResolve(specifier, context);
@@ -39,28 +45,45 @@ export const redirectToolkitImports = (): (() => void) => {
   }
 
   // older Node.js: hooks on the loader thread, which stay registered. They only
-  // redirect to where the CLI resolves the same specifiers anyway.
+  // redirect the project's own imports of the toolkit's packages, to where the
+  // CLI resolves the same specifiers anyway.
   nodeModule.register(new URL('./hooks.mjs', import.meta.url), import.meta.url, { data });
   return () => {};
 };
 
 export const importConfig = async (absPath: string): Promise<unknown> => {
+  // the redirect stays until the default export has settled: a CommonJS
+  // configuration exporting a promise imports the toolkit's packages after an
+  // async gap
   const removeRedirect = redirectToolkitImports();
-  let namespace: Record<string, unknown>;
   try {
-    namespace = await import(pathToFileURL(absPath).href);
-  } catch (error: unknown) {
-    throw loadError(absPath, error);
+    let namespace: Record<string, unknown>;
+    try {
+      namespace = await import(pathToFileURL(absPath).href);
+    } catch (error: unknown) {
+      throw loadError(absPath, error);
+    }
+    // a CommonJS module's default export is its module.exports
+    if (!('default' in namespace)) {
+      throw new Error(`invalid configuration file ${absPath}: expected a default export`);
+    }
+    try {
+      const value: unknown = await namespace.default;
+      // TypeScript/Babel CommonJS output: `exports.default` with `__esModule`
+      if (
+        typeof value === 'object' &&
+        value !== null &&
+        '__esModule' in value &&
+        value.__esModule === true &&
+        'default' in value
+      ) {
+        return await value.default;
+      }
+      return value;
+    } catch (error: unknown) {
+      throw loadError(absPath, error);
+    }
   } finally {
     removeRedirect();
-  }
-  // a CommonJS module's default export is its module.exports
-  if (!('default' in namespace)) {
-    throw new Error(`invalid configuration file ${absPath}: expected a default export`);
-  }
-  try {
-    return await namespace.default;
-  } catch (error: unknown) {
-    throw loadError(absPath, error);
   }
 };
