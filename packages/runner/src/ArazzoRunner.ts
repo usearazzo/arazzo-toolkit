@@ -53,7 +53,7 @@ export interface ArazzoRunnerLoadOptions
     Pick<OpenAPIOperationExecutorOptions, 'httpClient' | 'requestInterceptor' | 'captureBodies'>,
     Pick<
       WorkflowExecutorOptions,
-      'maxSteps' | 'maxWorkflowDepth' | 'sleep' | 'now' | 'schemaValidator'
+      'maxSteps' | 'maxWorkflowDepth' | 'sleep' | 'now' | 'inputsValidator'
     > {
   /**
    * The registry to load the documents into. A registry backs one entry

@@ -60,8 +60,8 @@ export interface SchemaValidator {
    * Resolves with every way `value` fails `schema`, none when it passes.
    *
    * `schema` is a plain value, dereferenced: an object, or `true` / `false`.
-   * Rejects when the schema itself cannot be used, e.g. it is not a valid
-   * schema of its dialect.
+   * Rejects with `InvalidSchemaError` when the schema itself cannot be used,
+   * e.g. it is not a valid schema of its dialect.
    */
   validate(
     schema: unknown,

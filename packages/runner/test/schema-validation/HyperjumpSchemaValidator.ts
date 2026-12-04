@@ -1,7 +1,11 @@
 import { assert } from 'chai';
 
-import { SchemaDialect } from '../../src/index.ts';
-import { HyperjumpSchemaValidator } from '../../src/schema-validation/hyperjump/index.ts';
+import { InvalidSchemaError, SchemaDialect } from '../../src/index.ts';
+import {
+  HyperjumpSchemaValidator,
+  type Hyperjump,
+} from '../../src/schema-validation/hyperjump/index.ts';
+import { loadHyperjump } from './hyperjump.ts';
 
 const options = { dialect: SchemaDialect.JSONSchema202012 };
 
@@ -15,10 +19,15 @@ const captureRejection = async (promise: Promise<unknown>): Promise<Error> => {
 };
 
 describe('HyperjumpSchemaValidator', function () {
+  let hyperjump: Hyperjump;
   let validator: HyperjumpSchemaValidator;
 
+  before(async function () {
+    hyperjump = await loadHyperjump();
+  });
+
   beforeEach(function () {
-    validator = new HyperjumpSchemaValidator();
+    validator = new HyperjumpSchemaValidator(hyperjump);
   });
 
   const schema = {
@@ -108,10 +117,104 @@ describe('HyperjumpSchemaValidator', function () {
       assert.lengthOf(await validator.validate(false, { anything: 1 }, options), 1);
     });
 
-    specify('should reject for a schema that is not valid', async function () {
-      const error = await captureRejection(validator.validate({ type: 'nope' }, {}, options));
+    specify(
+      'should report the member additionalProperties rejects, by that keyword',
+      async function () {
+        const closed = {
+          type: 'object',
+          additionalProperties: false,
+          properties: { a: { type: 'string' } },
+        };
 
-      assert.match(error.message, /Invalid Schema/);
+        const violations = await validator.validate(closed, { a: 'x', b: 1 }, options);
+
+        assert.deepEqual(violations, [
+          {
+            instanceLocation: '/b',
+            keyword: 'additionalProperties',
+            message: '"/b" fails "additionalProperties": false',
+          },
+        ]);
+      },
+    );
+
+    specify('should locate a property name that propertyNames rejects', async function () {
+      const violations = await validator.validate(
+        { propertyNames: { pattern: '^a' } },
+        { b: 1 },
+        options,
+      );
+
+      assert.deepEqual(
+        violations.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
+        [['/b', 'pattern']],
+      );
+    });
+
+    specify('should report a failed anyOf once, not each of its branches', async function () {
+      const violations = await validator.validate(
+        { properties: { a: { anyOf: [{ type: 'string' }, { type: 'integer' }] } } },
+        { a: true },
+        options,
+      );
+
+      assert.deepEqual(violations, [
+        { instanceLocation: '/a', keyword: 'anyOf', message: '"/a" fails "anyOf"' },
+      ]);
+    });
+
+    specify(
+      'should reject with InvalidSchemaError for a schema that is not valid',
+      async function () {
+        const error = await captureRejection(validator.validate({ type: 'nope' }, {}, options));
+
+        assert.instanceOf(error, InvalidSchemaError);
+        assert.match((error.cause as Error).message, /Invalid Schema/);
+      },
+    );
+
+    specify('should fail on a relative reference without retrieving anything', async function () {
+      const error = await captureRejection(
+        validator.validate(
+          { properties: { tenant: { $ref: './schemas/tenant.yaml#/Tenant' } } },
+          { tenant: 'main' },
+          options,
+        ),
+      );
+
+      assert.instanceOf(error, InvalidSchemaError);
+      // resolved against a URN, which names nothing that can be fetched
+      assert.match((error.cause as Error).message, /Unable to load resource 'urn:/);
+    });
+
+    specify('should reject with the library error for a value that is not JSON', async function () {
+      const error = await captureRejection(
+        validator.validate({ type: 'object' }, { when: new Date(0) }, options),
+      );
+
+      assert.isFalse(error instanceof InvalidSchemaError);
+      assert.match(error.message, /Not a JSON compatible type/);
+    });
+
+    specify('should leave nothing in the library registry', async function () {
+      const registered: string[] = [];
+      const recording: Hyperjump = {
+        ...hyperjump,
+        registerSchema: (schema, uri, dialect) => {
+          registered.push(uri);
+          hyperjump.registerSchema(schema, uri, dialect);
+        },
+        unregisterSchema: (uri) => {
+          registered.splice(registered.indexOf(uri), 1);
+          hyperjump.unregisterSchema(uri);
+        },
+      };
+      const recordingValidator = new HyperjumpSchemaValidator(recording);
+
+      await recordingValidator.validate({ type: 'object' }, {}, options);
+      await captureRejection(recordingValidator.validate({ type: 'nope' }, {}, options));
+
+      assert.deepEqual(registered, []);
     });
 
     specify('should validate schemas that share an $id independently', async function () {
@@ -142,7 +245,8 @@ describe('HyperjumpSchemaValidator', function () {
         ),
       );
 
-      assert.match(error.message, /unknown dialect/);
+      assert.instanceOf(error, InvalidSchemaError);
+      assert.match((error.cause as Error).message, /unknown dialect/);
     });
   });
 });

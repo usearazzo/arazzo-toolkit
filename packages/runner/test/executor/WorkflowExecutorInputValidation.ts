@@ -10,6 +10,7 @@ import {
   StepExecutor,
   OpenAPIOperationExecutor,
   ExecutionError,
+  InvalidSchemaError,
   SchemaDialect,
   type HTTPClient,
   type OpenAPIOperationRequest,
@@ -17,6 +18,7 @@ import {
   type SchemaViolation,
 } from '../../src/index.ts';
 import { HyperjumpSchemaValidator } from '../../src/schema-validation/hyperjump/index.ts';
+import { loadHyperjump } from '../schema-validation/hyperjump.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fixturesPath = path.join(__dirname, '..', 'fixtures');
@@ -40,19 +42,22 @@ const captureError = async (promise: Promise<unknown>): Promise<ExecutionError> 
 describe('WorkflowExecutor input validation', function () {
   let registry: DocumentRegistry;
   let entry: ArazzoDocument;
+  let hyperjumpValidator: HyperjumpSchemaValidator;
 
   before(async function () {
     registry = new DocumentRegistry();
     entry = await registry.acquireEntryDocument(entryPath);
+    hyperjumpValidator = new HyperjumpSchemaValidator(await loadHyperjump());
   });
 
   /**
-   * Builds a workflow executor with the given validator (`null` for none),
-   * whose stub transport answers the nth request with the nth of `statuses`,
-   * repeating the last one, and records the sent requests as `calls`.
+   * Builds a workflow executor with the given validator (`null` for none, the
+   * hyperjump one by default), whose stub transport answers the nth request
+   * with the nth of `statuses`, repeating the last one, and records the sent
+   * requests as `calls`.
    */
   const makeExecutor = (
-    schemaValidator: SchemaValidator | null = new HyperjumpSchemaValidator(),
+    inputsValidator: SchemaValidator | null = hyperjumpValidator,
     statuses: readonly number[] = [200],
   ): { executor: WorkflowExecutor; calls: OpenAPIOperationRequest[] } => {
     const calls: OpenAPIOperationRequest[] = [];
@@ -70,7 +75,7 @@ describe('WorkflowExecutor input validation', function () {
         operationExecutor: new OpenAPIOperationExecutor({ httpClient }),
       }),
       sleep: async () => {},
-      schemaValidator: schemaValidator ?? undefined,
+      inputsValidator: inputsValidator ?? undefined,
     });
     return { executor, calls };
   };
@@ -128,6 +133,18 @@ describe('WorkflowExecutor input validation', function () {
       await executor.execute('requiresInputs', { validateInputs: false });
 
       assert.lengthOf(asked, 0);
+    });
+
+    specify('should not hand it the inputs that were not given', async function () {
+      const { validator, asked } = recordingValidator();
+      const { executor } = makeExecutor(validator);
+
+      await executor.execute('requiresInputs', {
+        inputs: { username: 'u', paging: { offset: undefined }, nickname: undefined },
+      });
+
+      // an input that resolves to nothing is not there to be validated
+      assert.deepEqual(asked[0].value, { username: 'u', paging: {}, limit: 10 });
     });
 
     specify('should ask it once for every workflow the run enters', async function () {
@@ -214,6 +231,64 @@ describe('WorkflowExecutor input validation', function () {
     });
   });
 
+  context('given an optional input that is passed on', function () {
+    specify('should run when the caller did not give it', async function () {
+      const { executor } = makeExecutor();
+
+      // the step maps `limit: $inputs.limit`, which resolves to nothing
+      const result = await executor.execute('passesLimitOn', { inputs: { username: 'u' } });
+
+      assert.strictEqual(result.status, 'completed');
+    });
+
+    specify('should validate it when the caller gave it', async function () {
+      const { executor } = makeExecutor();
+
+      const error = await captureError(
+        executor.execute('passesLimitOn', { inputs: { username: 'u', limit: 'many' } }),
+      );
+
+      assert.strictEqual(error.reason, 'invalid-inputs');
+    });
+  });
+
+  context('given a validator that fails by itself', function () {
+    specify('should reject with what the validator rejected with', async function () {
+      const failure = new Error('the engine is not installed');
+      const failing: SchemaValidator = {
+        async validate() {
+          throw failure;
+        },
+      };
+      const { executor, calls } = makeExecutor(failing);
+
+      const error: unknown = await executor
+        .execute('requiresInputs', { inputs: { username: 'u' } })
+        .catch((thrown: unknown) => thrown);
+
+      // not the schema's fault, so not reported as one
+      assert.strictEqual(error, failure);
+      assert.lengthOf(calls, 0);
+    });
+
+    specify('should throw invalid-inputs-schema for an InvalidSchemaError', async function () {
+      const cause = new InvalidSchemaError('The schema cannot be used to validate');
+      const rejecting: SchemaValidator = {
+        async validate() {
+          throw cause;
+        },
+      };
+      const { executor } = makeExecutor(rejecting);
+
+      const error = await captureError(
+        executor.execute('requiresInputs', { inputs: { username: 'u' } }),
+      );
+
+      assert.strictEqual(error.reason, 'invalid-inputs-schema');
+      assert.strictEqual(error.cause, cause);
+    });
+  });
+
   context('given an inputs schema that cannot be used', function () {
     specify(
       'should throw invalid-inputs-schema with the validator error as cause',
@@ -224,7 +299,7 @@ describe('WorkflowExecutor input validation', function () {
 
         assert.strictEqual(error.reason, 'invalid-inputs-schema');
         assert.strictEqual(error.workflowId, 'brokenSchema');
-        assert.match((error.cause as Error).message, /Invalid Schema/);
+        assert.instanceOf(error.cause, InvalidSchemaError);
         assert.lengthOf(calls, 0);
       },
     );
@@ -286,7 +361,7 @@ describe('WorkflowExecutor input validation', function () {
     });
 
     specify('should throw for a retry reference', async function () {
-      const { executor, calls } = makeExecutor(new HyperjumpSchemaValidator(), [500, 200]);
+      const { executor, calls } = makeExecutor(hyperjumpValidator, [500, 200]);
 
       const error = await captureError(executor.execute('retryReferenceWithoutRequired'));
 

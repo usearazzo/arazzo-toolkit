@@ -17,6 +17,7 @@ import {
   type RequestInterceptor,
 } from '../src/index.ts';
 import { HyperjumpSchemaValidator } from '../src/schema-validation/hyperjump/index.ts';
+import { loadHyperjump } from './schema-validation/hyperjump.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fixturesPath = path.join(__dirname, 'fixtures');
@@ -364,11 +365,11 @@ describe('ArazzoRunner', function () {
       assert.strictEqual((error as ExecutionError).reason, 'workflow-depth');
     });
 
-    specify('should forward schemaValidator', async function () {
+    specify('should forward inputsValidator', async function () {
       const calls: OpenAPIOperationRequest[] = [];
       const runner = await ArazzoRunner.load(inputValidationPath, {
         httpClient: makeHTTPClient(calls),
-        schemaValidator: new HyperjumpSchemaValidator(),
+        inputsValidator: new HyperjumpSchemaValidator(await loadHyperjump()),
       });
 
       const error = await captureRejection(runner.execute('requiresInputs'));
@@ -378,7 +379,7 @@ describe('ArazzoRunner', function () {
       assert.lengthOf(calls, 0);
     });
 
-    specify('should not validate inputs without a schemaValidator', async function () {
+    specify('should not validate inputs without an inputsValidator', async function () {
       const runner = await ArazzoRunner.load(inputValidationPath, {
         httpClient: makeHTTPClient([]),
       });

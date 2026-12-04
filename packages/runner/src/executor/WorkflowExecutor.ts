@@ -58,6 +58,7 @@ import StepTransitionInterpreter, {
 } from './StepTransitionInterpreter.ts';
 import type { SelectedAction } from '../action/ActionResolver.ts';
 import ExecutionError, { type ExecutionErrorReason } from '../errors/ExecutionError.ts';
+import InvalidSchemaError from '../errors/InvalidSchemaError.ts';
 import ResolverError from '../errors/ResolverError.ts';
 import { throwIfAborted } from './abort.ts';
 import EventChannel, { type UnstampedEvent } from '../observability/EventChannel.ts';
@@ -104,8 +105,12 @@ export interface WorkflowExecutorOptions {
    * prerequisites or steps run. Without one, inputs are not validated: the
    * runner brings no JSON Schema validator of its own.
    * `@usearazzo/runner/schema-validation/hyperjump` provides one.
+   *
+   * Named for what it validates: validators for other things a run could be
+   * checked against would be options of their own, so each can be a different
+   * validator, or left out.
    */
-  readonly schemaValidator?: SchemaValidator;
+  readonly inputsValidator?: SchemaValidator;
   /**
    * Upper bound on the number of step attempts in a single run — every attempt
    * of every step counts, including each `retry` and each entry into a
@@ -170,7 +175,7 @@ export interface WorkflowExecuteOptions {
   /**
    * Whether to validate the inputs of every workflow the run enters against
    * its `inputs` schema, with the executor's
-   * {@link WorkflowExecutorOptions.schemaValidator}. Defaults to `true`; it
+   * {@link WorkflowExecutorOptions.inputsValidator}. Defaults to `true`; it
    * changes nothing on an executor without a validator.
    *
    * Pass `false` to run a document whose `inputs` schema cannot be used. The
@@ -657,7 +662,7 @@ class WorkflowExecutor {
   readonly #outputResolver = new OutputResolver();
   readonly #parameterResolver = new WorkflowParameterResolver();
   readonly #inputsResolver = new WorkflowInputsResolver();
-  readonly #schemaValidator: SchemaValidator | undefined;
+  readonly #inputsValidator: SchemaValidator | undefined;
   // the inputs each workflow run ran with, defaults filled in, by its result:
   // what a caller records under `$workflows.{id}.inputs`. Beside the result
   // and not on it, since the events a trace is rebuilt from carry no inputs.
@@ -674,7 +679,7 @@ class WorkflowExecutor {
     this.#registry = options.registry;
     this.#workflowLocatorNormalizer = new ArazzoWorkflowLocatorNormalizer(options.registry);
     this.#normalizer = options.workflowNormalizer ?? new ArazzoWorkflowNormalizer();
-    this.#schemaValidator = options.schemaValidator;
+    this.#inputsValidator = options.inputsValidator;
     this.#maxSteps = options.maxSteps ?? WorkflowExecutor.#DEFAULT_MAX_STEPS;
     this.#maxWorkflowDepth =
       options.maxWorkflowDepth ?? WorkflowExecutor.#DEFAULT_MAX_WORKFLOW_DEPTH;
@@ -1999,8 +2004,10 @@ class WorkflowExecutor {
    * or when the run opted out.
    *
    * The validator is handed the schema as the normalizer left it,
-   * dereferenced, as a plain value. A validator that rejects could not use
-   * the schema at all, which is `ExecutionError.InvalidInputsSchema`.
+   * dereferenced, as a plain value, and the inputs without the members that
+   * were not given. It rejects with {@link InvalidSchemaError} when it cannot
+   * use the schema, which is `ExecutionError.InvalidInputsSchema`; anything
+   * else it rejects with is the validator's own failure and is not caught.
    */
   async #validateInputs(
     workflow: WorkflowElement,
@@ -2008,15 +2015,18 @@ class WorkflowExecutor {
     workflowId: string,
     scope: RunScope,
   ): Promise<void> {
-    if (this.#schemaValidator === undefined || !scope.validateInputs) return;
+    if (this.#inputsValidator === undefined || !scope.validateInputs) return;
     if (workflow.inputs === undefined) return;
 
     let violations: readonly SchemaViolation[];
     try {
-      violations = await this.#schemaValidator.validate(toValue(workflow.inputs), inputs, {
-        dialect: SchemaDialect.JSONSchema202012,
-      });
+      violations = await this.#inputsValidator.validate(
+        toValue(workflow.inputs),
+        this.#given(inputs),
+        { dialect: SchemaDialect.JSONSchema202012 },
+      );
     } catch (error: unknown) {
+      if (!(error instanceof InvalidSchemaError)) throw error;
       throw new ExecutionError(
         `the "inputs" schema of workflow "${workflowId}" cannot be used to validate its inputs`,
         { workflowId, reason: ExecutionError.InvalidInputsSchema, cause: error },
@@ -2029,6 +2039,25 @@ class WorkflowExecutor {
         .map((violation) => violation.message)
         .join('; ')}`,
       { workflowId, reason: ExecutionError.InvalidInputs, violations },
+    );
+  }
+
+  /**
+   * `value` without the members whose value is `undefined`, at every depth:
+   * an input that resolves to nothing is not given, and a schema validates
+   * what was given. Only plain objects are looked into; anything else is
+   * handed on as it is.
+   */
+  #given(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map((item) => this.#given(item));
+    if (typeof value !== 'object' || value === null) return value;
+    const prototype: unknown = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return value;
+
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([, member]) => member !== undefined)
+        .map(([name, member]) => [name, this.#given(member)]),
     );
   }
 

@@ -37,6 +37,24 @@ workflows:
       username: $inputs.username
       limit: $inputs.limit
 
+  # passes its own optional input on; without it the mapped parameter
+  # resolves to nothing.
+  - workflowId: passesLimitOn
+    inputs:
+      type: object
+      properties:
+        username:
+          type: string
+        limit: {}
+    steps:
+      - stepId: call
+        workflowId: requiresInputs
+        parameters:
+          - name: username
+            value: $inputs.username
+          - name: limit
+            value: $inputs.limit
+
   # a default that fails the schema it is declared in.
   - workflowId: defaultFailsSchema
     inputs:
