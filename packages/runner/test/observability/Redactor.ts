@@ -36,7 +36,7 @@ const settled = (
   type: 'openapi:operation:request:settled',
   timestamp: 2,
   ...operation,
-  response: { status: 200, headers: {}, size: 0, ...response },
+  response: { status: 200, statusText: 'OK', headers: {}, size: 0, ...response },
 });
 
 describe('Redactor', function () {

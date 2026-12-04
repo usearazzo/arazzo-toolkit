@@ -81,6 +81,12 @@ export interface OpenAPIOperationRequestSettledEvent extends OpenAPIOperationEve
   readonly type: 'openapi:operation:request:settled';
   readonly response: {
     readonly status: number;
+    /**
+     * The reason phrase of the status line, as the {@link HTTPClient}
+     * returned it: {@link OpenAPIOperationResponse.statusText}. Empty when the
+     * server sent none, as over HTTP/2.
+     */
+    readonly statusText: string;
     readonly headers: Readonly<Record<string, string>>;
     /**
      * The body's size in bytes: {@link OpenAPIOperationResponse.size}.

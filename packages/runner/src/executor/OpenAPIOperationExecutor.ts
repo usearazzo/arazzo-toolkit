@@ -553,6 +553,7 @@ class OpenAPIOperationExecutor {
         location: location(),
         response: {
           status: response.status,
+          statusText: response.statusText,
           headers: response.headers,
           size: response.size,
           ...(this.#captureBodies ? { body: response.body } : {}),
