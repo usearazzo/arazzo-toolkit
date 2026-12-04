@@ -14,7 +14,10 @@ module.exports = {
             modules: 'commonjs',
             forceAllTransforms: false,
             ignoreBrowserslistConfig: false,
-            exclude: ['transform-function-name'],
+            // transform-dynamic-import would turn `import()` into `require()`,
+            // which cannot load an ES module on every Node.js version the
+            // packages support; a CommonJS build keeps `import()` as it is
+            exclude: ['transform-function-name', 'transform-dynamic-import'],
           },
         ],
         [
