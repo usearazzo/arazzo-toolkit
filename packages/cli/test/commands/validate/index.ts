@@ -440,6 +440,262 @@ describe('usearazzo validate', function () {
     });
   });
 
+  describe('JavaScript configuration file', function () {
+    const schemaValidation =
+      '{ languageService: { validationContext: { jsonSchemaValidation: true } } }';
+    const esm = `export default ${schemaValidation};\n`;
+    const cjs = `module.exports = ${schemaValidation};\n`;
+
+    const runIn = (
+      dir: string,
+      args: string[],
+      extraEnv: Record<string, string> = {},
+    ): Promise<RunResult> =>
+      execFileAsync('node', [bin, 'validate', ...args], { env: { ...env, ...extraEnv }, cwd: dir })
+        .then(({ stdout, stderr }) => ({ stdout, stderr, code: 0 }))
+        .catch((error: RunResult) => ({
+          stdout: error.stdout,
+          stderr: error.stderr,
+          code: error.code,
+        }));
+
+    it('should load usearazzo.config.mjs', async function () {
+      await withTmpDir(async (dir) => {
+        fs.writeFileSync(path.join(dir, 'usearazzo.config.mjs'), esm);
+        const { stdout, stderr } = await runIn(dir, [schemaInvalidYAML, '--json']);
+        expect(codes(stdout)).to.include('json-schema');
+        expect(stderr).to.equal('');
+      });
+    });
+
+    it('should load usearazzo.config.cjs', async function () {
+      await withTmpDir(async (dir) => {
+        fs.writeFileSync(path.join(dir, 'usearazzo.config.cjs'), cjs);
+        const { stdout } = await runIn(dir, [schemaInvalidYAML, '--json']);
+        expect(codes(stdout)).to.include('json-schema');
+      });
+    });
+
+    it('should load usearazzo.config.js', async function () {
+      await withTmpDir(async (dir) => {
+        fs.writeFileSync(path.join(dir, 'package.json'), '{ "type": "module" }');
+        fs.writeFileSync(path.join(dir, 'usearazzo.config.js'), esm);
+        const { stdout } = await runIn(dir, [schemaInvalidYAML, '--json']);
+        expect(codes(stdout)).to.include('json-schema');
+      });
+    });
+
+    it('should resolve a default export that is a promise', async function () {
+      await withTmpDir(async (dir) => {
+        fs.writeFileSync(
+          path.join(dir, 'usearazzo.config.cjs'),
+          `module.exports = Promise.resolve(${schemaValidation});\n`,
+        );
+        const { stdout } = await runIn(dir, [schemaInvalidYAML, '--json']);
+        expect(codes(stdout)).to.include('json-schema');
+      });
+    });
+
+    it('should load a JavaScript file given by --config from another directory', async function () {
+      await withTmpDir(async (dir) => {
+        const config = path.join(dir, 'custom.mjs');
+        fs.writeFileSync(config, esm);
+        const { stdout } = await runIn(emptyCwd, [schemaInvalidYAML, '-c', config, '--json']);
+        expect(codes(stdout)).to.include('json-schema');
+      });
+    });
+
+    it('should prefer a JavaScript configuration and name every ignored file', async function () {
+      await withTmpDir(async (dir) => {
+        fs.writeFileSync(path.join(dir, 'usearazzo.config.mjs'), esm);
+        fs.writeFileSync(path.join(dir, 'usearazzo.config.cjs'), 'module.exports = {};\n');
+        fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), '{}');
+        const { stdout, stderr } = await runIn(dir, [schemaInvalidYAML, '--json']);
+        expect(codes(stdout)).to.include('json-schema');
+        expect(stderr.trimEnd().split('\n')).to.deep.equal([
+          'Warning: using configuration file usearazzo.config.mjs, ignoring usearazzo.config.cjs',
+          'Warning: using configuration file usearazzo.config.mjs, ignoring .usearazzo.yaml',
+        ]);
+      });
+    });
+
+    it('should warn about an ignored YAML/JSON configuration file', async function () {
+      await withTmpDir(async (dir) => {
+        fs.writeFileSync(path.join(dir, '.usearazzo.json'), '{}');
+        fs.writeFileSync(path.join(dir, 'usearazzo.yaml'), '{}');
+        const { stderr } = await runIn(dir, [validYAML]);
+        expect(stderr).to.equal(
+          'Warning: using configuration file .usearazzo.json, ignoring usearazzo.yaml\n',
+        );
+      });
+    });
+
+    describe('turned off', function () {
+      it('should skip a JavaScript configuration with --no-js-config', async function () {
+        await withTmpDir(async (dir) => {
+          fs.writeFileSync(path.join(dir, 'usearazzo.config.mjs'), esm);
+          const { stdout, stderr } = await runIn(dir, [
+            schemaInvalidYAML,
+            '--no-js-config',
+            '--json',
+          ]);
+          expect(codes(stdout)).to.not.include('json-schema');
+          expect(stderr).to.equal(
+            'Warning: JavaScript configuration is turned off, skipping usearazzo.config.mjs\n',
+          );
+        });
+      });
+
+      it('should skip a JavaScript configuration with USEARAZZO_JS_CONFIG=false', async function () {
+        await withTmpDir(async (dir) => {
+          fs.writeFileSync(path.join(dir, 'usearazzo.config.mjs'), esm);
+          const { stdout, stderr } = await runIn(dir, [schemaInvalidYAML, '--json'], {
+            USEARAZZO_JS_CONFIG: 'false',
+          });
+          expect(codes(stdout)).to.not.include('json-schema');
+          expect(stderr).to.include('skipping usearazzo.config.mjs');
+        });
+      });
+
+      it('should load a JavaScript configuration with USEARAZZO_JS_CONFIG=true', async function () {
+        await withTmpDir(async (dir) => {
+          fs.writeFileSync(path.join(dir, 'usearazzo.config.mjs'), esm);
+          const { stdout, stderr } = await runIn(dir, [schemaInvalidYAML, '--json'], {
+            USEARAZZO_JS_CONFIG: 'true',
+          });
+          expect(codes(stdout)).to.include('json-schema');
+          expect(stderr).to.equal('');
+        });
+      });
+
+      for (const value of ['0', 'off', 'FALSE', '']) {
+        it(`should fail for USEARAZZO_JS_CONFIG=${value}`, async function () {
+          await withTmpDir(async (dir) => {
+            fs.writeFileSync(path.join(dir, 'usearazzo.config.mjs'), esm);
+            const { stderr, code } = await runIn(dir, [validYAML], {
+              USEARAZZO_JS_CONFIG: value,
+            });
+            expect(code).to.equal(1);
+            expect(stderr).to.equal(
+              `Error: invalid USEARAZZO_JS_CONFIG value "${value}": expected true or false\n`,
+            );
+          });
+        });
+      }
+
+      it('should still load a YAML configuration next to a skipped one', async function () {
+        await withTmpDir(async (dir) => {
+          fs.writeFileSync(path.join(dir, 'usearazzo.config.mjs'), 'export default {};\n');
+          fs.writeFileSync(
+            path.join(dir, '.usearazzo.json'),
+            '{ "languageService": { "validationContext": { "jsonSchemaValidation": true } } }',
+          );
+          const { stdout, stderr } = await runIn(dir, [
+            schemaInvalidYAML,
+            '--no-js-config',
+            '--json',
+          ]);
+          expect(codes(stdout)).to.include('json-schema');
+          expect(stderr).to.equal(
+            'Warning: JavaScript configuration is turned off, skipping usearazzo.config.mjs\n',
+          );
+        });
+      });
+
+      it('should write nothing to stderr when no JavaScript configuration is present', async function () {
+        const { stderr } = await runIn(emptyCwd, [validYAML, '--no-js-config']);
+        expect(stderr).to.equal('');
+      });
+
+      it('should fail when --config names a JavaScript file', async function () {
+        await withTmpDir(async (dir) => {
+          fs.writeFileSync(path.join(dir, 'custom.mjs'), esm);
+          const { stderr, code } = await runIn(dir, [validYAML, '-c', 'custom.mjs'], {
+            USEARAZZO_JS_CONFIG: 'false',
+          });
+          expect(code).to.equal(1);
+          expect(stderr).to.equal(
+            `Error: cannot load configuration file ${path.join(dir, 'custom.mjs')}: JavaScript configuration is turned off (--no-js-config or USEARAZZO_JS_CONFIG)\n`,
+          );
+        });
+      });
+    });
+
+    describe('errors', function () {
+      const failWith = async (source: string, expected: string): Promise<void> => {
+        await withTmpDir(async (dir) => {
+          const config = path.join(dir, 'usearazzo.config.mjs');
+          fs.writeFileSync(config, source);
+          const { stderr, code } = await runIn(dir, [validYAML]);
+          expect(code).to.equal(1);
+          expect(stderr).to.equal(`Error: ${expected.replace('<file>', config)}\n`);
+        });
+      };
+
+      it('should fail for a default export that is not a plain object', async function () {
+        await failWith(
+          'export default [];\n',
+          'invalid configuration file <file>: expected a plain object',
+        );
+      });
+
+      it('should fail for a module without a default export', async function () {
+        await failWith(
+          'export const languageService = {};\n',
+          'invalid configuration file <file>: expected a default export',
+        );
+      });
+
+      it('should fail for a module that throws while it is imported', async function () {
+        await failWith(
+          "throw new Error('boom');\n",
+          'failed to load configuration file <file>: boom',
+        );
+      });
+
+      it('should fail for a default export that is a rejected promise', async function () {
+        await failWith(
+          "export default Promise.reject(new Error('boom'));\n",
+          'failed to load configuration file <file>: boom',
+        );
+      });
+
+      it('should fail for an unknown top-level key', async function () {
+        await failWith(
+          'export default { languageService: {}, runnr: {} };\n',
+          "invalid configuration file <file>: unknown key 'runnr'",
+        );
+      });
+
+      it('should fail for an unknown top-level key in a YAML file', async function () {
+        await withTmpDir(async (dir) => {
+          fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), 'languageServices: {}\n');
+          const { stderr, code } = await runIn(dir, [validYAML]);
+          expect(code).to.equal(1);
+          expect(stderr).to.equal(
+            `Error: invalid configuration file ${path.join(dir, '.usearazzo.yaml')}: unknown key 'languageServices'\n`,
+          );
+        });
+      });
+    });
+
+    it('should resolve imports of the toolkit packages without a local install', async function () {
+      await withTmpDir(async (dir) => {
+        // the temporary directory has no node_modules above it, so the import only
+        // resolves through the CLI's redirect
+        fs.writeFileSync(
+          path.join(dir, 'usearazzo.config.mjs'),
+          "import { defaultLanguageServiceContext } from '@usearazzo/validator';\n" +
+            'export default { languageService: { validationContext: {\n' +
+            '  ...defaultLanguageServiceContext.validationContext, jsonSchemaValidation: true } } };\n',
+        );
+        const { stdout, stderr } = await runIn(dir, [schemaInvalidYAML, '--json']);
+        expect(stderr).to.equal('');
+        expect(codes(stdout)).to.include('json-schema');
+      });
+    });
+  });
+
   describe('large output', function () {
     it('should emit complete, parseable JSON well beyond the pipe buffer size', async function () {
       await withTmpDir(async (dir) => {

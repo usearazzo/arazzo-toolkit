@@ -1,0 +1,9 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/api-extractor/v7/api-extractor.schema.json",
+  "extends": "../../../../api-extractor.json",
+  // the default rollup name, types/cli.d.ts, is taken by the declarations of src/cli.ts
+  "dtsRollup": {
+    "enabled": true,
+    "untrimmedFilePath": "<projectFolder>/types/usearazzo-cli.d.ts"
+  }
+}

@@ -2,7 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DiagnosticSeverity, type Diagnostic } from 'vscode-languageserver-types';
 
-import { loadConfig } from '../../config.ts';
+import { loadConfig } from '../../config/index.ts';
 import { formatters, defaultFormat } from './formatters/index.ts';
 import writeReport, { wouldOverwriteInput } from './output.ts';
 
@@ -14,6 +14,8 @@ export interface ValidateActionOptions {
   maxProblems?: number;
   failSeverity?: string;
   config?: string;
+  // --no-js-config, under the name commander derives from the flag
+  jsConfig?: boolean;
 }
 
 // --fail-severity choices, mapped to their LSP severity. Error is the most
@@ -80,7 +82,9 @@ const action = async (source: string, opts: ValidateActionOptions): Promise<void
     // precedence: validator defaults < configuration file < command-line flags. A flag
     // only overrides when given, so an absent --json-schema-validation keeps the
     // configuration file's choice.
-    const languageService = loadConfig(opts.config).languageService ?? {};
+    const languageService =
+      (await loadConfig({ config: opts.config, allowJsConfig: opts.jsConfig })).languageService ??
+      {};
     const context = opts.jsonSchemaValidation
       ? {
           ...languageService,

@@ -25,7 +25,11 @@ command
   .option('-o, --output <file>', 'write diagnostics to file instead of stdout')
   .option(
     '-c, --config <file>',
-    'configuration file (default: first of .usearazzo.{yaml,yml,json} or usearazzo.{yaml,yml,json} in the cwd)',
+    'configuration file (default: first of usearazzo.config.{js,mjs,cjs}, .usearazzo.{yaml,yml,json} or usearazzo.{yaml,yml,json} in the cwd)',
+  )
+  .option(
+    '--no-js-config',
+    'do not load a JavaScript configuration file (also USEARAZZO_JS_CONFIG=false)',
   )
   .option('--json-schema-validation', 'enable JSON Schema (AJV) validation')
   .option('--max-problems <n>', 'maximum number of problems to report', parseMaxProblems)
