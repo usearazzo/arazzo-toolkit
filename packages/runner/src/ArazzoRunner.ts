@@ -51,7 +51,10 @@ export type ArazzoRunnerReferenceOptions = Pick<DocumentRegistryProviderOptions,
 export interface ArazzoRunnerLoadOptions
   extends
     Pick<OpenAPIOperationExecutorOptions, 'httpClient' | 'requestInterceptor' | 'captureBodies'>,
-    Pick<WorkflowExecutorOptions, 'maxSteps' | 'maxWorkflowDepth' | 'sleep' | 'now'> {
+    Pick<
+      WorkflowExecutorOptions,
+      'maxSteps' | 'maxWorkflowDepth' | 'sleep' | 'now' | 'schemaValidator'
+    > {
   /**
    * The registry to load the documents into. A registry backs one entry
    * document: loading a different one into it throws.

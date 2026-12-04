@@ -1,0 +1,160 @@
+arazzo: "1.0.1"
+info:
+  title: Workflow input validation test workflows
+  version: "1.0.0"
+  summary: >-
+    Minimal workflows exercising the validation of a workflow's inputs against
+    its inputs schema — for the workflow that is run, and for one reached as a
+    sub-workflow, a dependency, a transfer target and a retry reference —
+    against the petstore API.
+sourceDescriptions:
+  - name: petstoreAPI
+    url: ./petstore.openapi.json
+    type: openapi
+workflows:
+  # requires one input, types another and defaults a third.
+  - workflowId: requiresInputs
+    inputs:
+      type: object
+      required:
+        - username
+      properties:
+        username:
+          type: string
+        limit:
+          type: integer
+          default: 10
+        paging:
+          type: object
+          properties:
+            offset:
+              type: integer
+              minimum: 0
+    steps:
+      - stepId: only
+        operationId: getInventory
+    outputs:
+      username: $inputs.username
+      limit: $inputs.limit
+
+  # a default that fails the schema it is declared in.
+  - workflowId: defaultFailsSchema
+    inputs:
+      type: object
+      properties:
+        limit:
+          type: integer
+          default: ten
+    steps:
+      - stepId: only
+        operationId: getInventory
+
+  # an inputs schema that is not a valid schema.
+  - workflowId: brokenSchema
+    inputs:
+      type: nope
+    steps:
+      - stepId: only
+        operationId: getInventory
+
+  # no inputs schema: nothing to validate against.
+  - workflowId: withoutSchema
+    steps:
+      - stepId: only
+        operationId: getInventory
+
+  # the first step calls requiresInputs without its required input.
+  - workflowId: callsWithoutRequired
+    steps:
+      - stepId: call
+        workflowId: requiresInputs
+
+  # the same after a step of its own has run.
+  - workflowId: callsWithoutRequiredAfterStep
+    steps:
+      - stepId: first
+        operationId: getInventory
+      - stepId: call
+        workflowId: requiresInputs
+
+  # a prerequisite entered with whatever dependencyInputs gives it.
+  - workflowId: dependsOnRequiresInputs
+    dependsOn:
+      - requiresInputs
+    steps:
+      - stepId: only
+        operationId: getInventory
+
+  # a goto transfer that passes the wrong type.
+  - workflowId: transfersWithWrongType
+    steps:
+      - stepId: only
+        operationId: getInventory
+        onSuccess:
+          - name: jump
+            type: goto
+            workflowId: requiresInputs
+            parameters:
+              - name: username
+                value: 42
+
+  # a retry reference that passes no inputs.
+  - workflowId: retryReferenceWithoutRequired
+    steps:
+      - stepId: call
+        operationId: getInventory
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - name: repair
+            type: retry
+            retryLimit: 1
+            workflowId: requiresInputs
+
+  # the three limits of how an inputs schema is dereferenced today
+  # (usearazzo/arazzo-toolkit#406). Each is pinned as it behaves now.
+
+  # `required` beside the reference replaces the `required` behind it, so
+  # `limit` is no longer required.
+  - workflowId: siblingsBesideReference
+    inputs:
+      $ref: "#/components/inputs/strictPaging"
+      required:
+        - extra
+    steps:
+      - stepId: only
+        operationId: getInventory
+
+  # the reference back into `tree` is cut, so nothing below it is checked.
+  - workflowId: circularInputs
+    inputs:
+      $ref: "#/components/inputs/tree"
+    steps:
+      - stepId: only
+        operationId: getInventory
+
+  # the reference inside the OpenAPI 3.1 schema stays unresolved.
+  - workflowId: openAPI31Inputs
+    inputs:
+      $ref: "./workflow-input-validation.openapi-3-1.yaml#/components/schemas/Filter"
+    steps:
+      - stepId: only
+        operationId: getInventory
+components:
+  inputs:
+    strictPaging:
+      type: object
+      required:
+        - limit
+      properties:
+        limit:
+          type: integer
+        extra:
+          type: string
+    tree:
+      type: object
+      properties:
+        label:
+          type: string
+        child:
+          $ref: "#/components/inputs/tree"

@@ -16,6 +16,7 @@ import {
   type RequestContext,
   type RequestInterceptor,
 } from '../src/index.ts';
+import { HyperjumpSchemaValidator } from '../src/schema-validation/hyperjump/index.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fixturesPath = path.join(__dirname, 'fixtures');
@@ -23,6 +24,7 @@ const entryPath = path.join(fixturesPath, 'workflow-control-flow.arazzo.yaml');
 const compositionPath = path.join(fixturesPath, 'workflow-composition.arazzo.yaml');
 const duplicatePath = path.join(fixturesPath, 'duplicate-workflow-id.arazzo.yaml');
 const duplicateOperationPath = path.join(fixturesPath, 'duplicate-operation-id.arazzo.yaml');
+const inputValidationPath = path.join(fixturesPath, 'workflow-input-validation.arazzo.yaml');
 
 /**
  * A stub transport answering every request with the same pet (or, with
@@ -360,6 +362,30 @@ describe('ArazzoRunner', function () {
 
       assert.instanceOf(error, ExecutionError);
       assert.strictEqual((error as ExecutionError).reason, 'workflow-depth');
+    });
+
+    specify('should forward schemaValidator', async function () {
+      const calls: OpenAPIOperationRequest[] = [];
+      const runner = await ArazzoRunner.load(inputValidationPath, {
+        httpClient: makeHTTPClient(calls),
+        schemaValidator: new HyperjumpSchemaValidator(),
+      });
+
+      const error = await captureRejection(runner.execute('requiresInputs'));
+
+      assert.instanceOf(error, ExecutionError);
+      assert.strictEqual((error as ExecutionError).reason, 'invalid-inputs');
+      assert.lengthOf(calls, 0);
+    });
+
+    specify('should not validate inputs without a schemaValidator', async function () {
+      const runner = await ArazzoRunner.load(inputValidationPath, {
+        httpClient: makeHTTPClient([]),
+      });
+
+      const result = await runner.execute('requiresInputs');
+
+      assert.strictEqual(result.status, 'completed');
     });
   });
 });

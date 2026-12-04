@@ -107,6 +107,14 @@ export { default as XPathCriterionEvaluator } from './criterion/XPathCriterionEv
 export { default as WorkflowExecutionState } from './state/WorkflowExecutionState.ts';
 export type { WorkflowExecutionStateOptions } from './state/WorkflowExecutionState.ts';
 
+/* Schema validation */
+export { SchemaDialect } from './schema-validation/SchemaValidator.ts';
+export type {
+  SchemaValidator,
+  SchemaValidationOptions,
+  SchemaViolation,
+} from './schema-validation/SchemaValidator.ts';
+
 /* Resolvers */
 export { default as ArazzoValueResolver } from './resolver/ArazzoValueResolver.ts';
 export type { RuntimeExpressionResolver } from './resolver/ArazzoValueResolver.ts';

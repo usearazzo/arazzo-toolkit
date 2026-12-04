@@ -1,0 +1,350 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { assert } from 'chai';
+
+import {
+  DocumentRegistry,
+  ArazzoDocument,
+  WorkflowExecutor,
+  StepExecutor,
+  OpenAPIOperationExecutor,
+  ExecutionError,
+  SchemaDialect,
+  type HTTPClient,
+  type OpenAPIOperationRequest,
+  type SchemaValidator,
+  type SchemaViolation,
+} from '../../src/index.ts';
+import { HyperjumpSchemaValidator } from '../../src/schema-validation/hyperjump/index.ts';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const fixturesPath = path.join(__dirname, '..', 'fixtures');
+const entryPath = path.join(fixturesPath, 'workflow-input-validation.arazzo.yaml');
+
+/**
+ * Runs a promise expected to reject and returns the ExecutionError it rejected
+ * with, so a test can assert on its `reason` and `violations`.
+ */
+const captureError = async (promise: Promise<unknown>): Promise<ExecutionError> => {
+  let caught: unknown;
+  try {
+    await promise;
+  } catch (error) {
+    caught = error;
+  }
+  assert.instanceOf(caught, ExecutionError);
+  return caught as ExecutionError;
+};
+
+describe('WorkflowExecutor input validation', function () {
+  let registry: DocumentRegistry;
+  let entry: ArazzoDocument;
+
+  before(async function () {
+    registry = new DocumentRegistry();
+    entry = await registry.acquireEntryDocument(entryPath);
+  });
+
+  /**
+   * Builds a workflow executor with the given validator (`null` for none),
+   * whose stub transport answers the nth request with the nth of `statuses`,
+   * repeating the last one, and records the sent requests as `calls`.
+   */
+  const makeExecutor = (
+    schemaValidator: SchemaValidator | null = new HyperjumpSchemaValidator(),
+    statuses: readonly number[] = [200],
+  ): { executor: WorkflowExecutor; calls: OpenAPIOperationRequest[] } => {
+    const calls: OpenAPIOperationRequest[] = [];
+    const httpClient: HTTPClient = async (request) => {
+      const status = statuses[Math.min(calls.length, statuses.length - 1)];
+      calls.push(request);
+      return new Response('{}', { status, headers: { 'content-type': 'application/json' } });
+    };
+    const executor = new WorkflowExecutor({
+      document: entry,
+      registry,
+      stepExecutor: new StepExecutor({
+        document: entry,
+        registry,
+        operationExecutor: new OpenAPIOperationExecutor({ httpClient }),
+      }),
+      sleep: async () => {},
+      schemaValidator: schemaValidator ?? undefined,
+    });
+    return { executor, calls };
+  };
+
+  /**
+   * A validator that records what it is asked and answers with `violations`.
+   */
+  const recordingValidator = (
+    violations: readonly SchemaViolation[] = [],
+  ): {
+    validator: SchemaValidator;
+    asked: { schema: unknown; value: unknown; dialect: string }[];
+  } => {
+    const asked: { schema: unknown; value: unknown; dialect: string }[] = [];
+    const validator: SchemaValidator = {
+      async validate(schema, value, { dialect }) {
+        asked.push({ schema, value, dialect });
+        return violations;
+      },
+    };
+    return { validator, asked };
+  };
+
+  context('given what the validator is asked', function () {
+    specify(
+      'should hand it the schema, the inputs with defaults, and the dialect',
+      async function () {
+        const { validator, asked } = recordingValidator();
+        const { executor } = makeExecutor(validator);
+
+        await executor.execute('requiresInputs', { inputs: { username: 'u' } });
+
+        assert.lengthOf(asked, 1);
+        assert.deepEqual(asked[0].value, { username: 'u', limit: 10 });
+        assert.strictEqual(asked[0].dialect, SchemaDialect.JSONSchema202012);
+        // a plain value, not an element
+        assert.deepEqual((asked[0].schema as { required: string[] }).required, ['username']);
+      },
+    );
+
+    specify('should not ask it about a workflow without an inputs schema', async function () {
+      const { validator, asked } = recordingValidator();
+      const { executor } = makeExecutor(validator);
+
+      const result = await executor.execute('withoutSchema', { inputs: { anything: 1 } });
+
+      assert.strictEqual(result.status, 'completed');
+      assert.lengthOf(asked, 0);
+    });
+
+    specify('should not ask it when the run opts out', async function () {
+      const { validator, asked } = recordingValidator();
+      const { executor } = makeExecutor(validator);
+
+      await executor.execute('requiresInputs', { validateInputs: false });
+
+      assert.lengthOf(asked, 0);
+    });
+
+    specify('should ask it once for every workflow the run enters', async function () {
+      const { validator, asked } = recordingValidator();
+      const { executor } = makeExecutor(validator);
+
+      await executor.execute('dependsOnRequiresInputs', {
+        dependencyInputs: { requiresInputs: { username: 'u' } },
+      });
+
+      // the prerequisite has a schema; the workflow that depends on it has none
+      assert.lengthOf(asked, 1);
+      assert.deepEqual(asked[0].value, { username: 'u', limit: 10 });
+    });
+  });
+
+  context('given inputs that fail the schema', function () {
+    specify('should throw invalid-inputs before any request', async function () {
+      const { executor, calls } = makeExecutor();
+
+      const error = await captureError(executor.execute('requiresInputs'));
+
+      assert.strictEqual(error.reason, 'invalid-inputs');
+      assert.strictEqual(error.workflowId, 'requiresInputs');
+      assert.lengthOf(calls, 0);
+    });
+
+    specify('should carry every violation', async function () {
+      const { executor } = makeExecutor();
+
+      const error = await captureError(
+        executor.execute('requiresInputs', { inputs: { limit: 'many', paging: { offset: -1 } } }),
+      );
+
+      assert.deepEqual(
+        error.violations?.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
+        [
+          ['', 'required'],
+          ['/limit', 'type'],
+          ['/paging/offset', 'minimum'],
+        ],
+      );
+      assert.match(error.message, /missing "username"/);
+    });
+
+    specify('should throw for a default that fails its own schema', async function () {
+      const { executor, calls } = makeExecutor();
+
+      const error = await captureError(executor.execute('defaultFailsSchema'));
+
+      assert.strictEqual(error.reason, 'invalid-inputs');
+      assert.deepEqual(error.violations?.[0].instanceLocation, '/limit');
+      assert.lengthOf(calls, 0);
+    });
+
+    specify('should run when the inputs pass', async function () {
+      const { executor, calls } = makeExecutor();
+
+      const result = await executor.execute('requiresInputs', { inputs: { username: 'u' } });
+
+      assert.strictEqual(result.status, 'completed');
+      assert.deepEqual(result.outputs, { username: 'u', limit: 10 });
+      assert.lengthOf(calls, 1);
+    });
+
+    specify(
+      'should run failing inputs when the run opts out, defaults included',
+      async function () {
+        const { executor } = makeExecutor();
+
+        const result = await executor.execute('requiresInputs', { validateInputs: false });
+
+        assert.strictEqual(result.status, 'completed');
+        assert.strictEqual(result.outputs.limit, 10);
+      },
+    );
+
+    specify('should run failing inputs on an executor without a validator', async function () {
+      const { executor } = makeExecutor(null);
+
+      const result = await executor.execute('requiresInputs');
+
+      assert.strictEqual(result.status, 'completed');
+    });
+  });
+
+  context('given an inputs schema that cannot be used', function () {
+    specify(
+      'should throw invalid-inputs-schema with the validator error as cause',
+      async function () {
+        const { executor, calls } = makeExecutor();
+
+        const error = await captureError(executor.execute('brokenSchema'));
+
+        assert.strictEqual(error.reason, 'invalid-inputs-schema');
+        assert.strictEqual(error.workflowId, 'brokenSchema');
+        assert.match((error.cause as Error).message, /Invalid Schema/);
+        assert.lengthOf(calls, 0);
+      },
+    );
+
+    specify('should run it when the run opts out', async function () {
+      const { executor } = makeExecutor();
+
+      const result = await executor.execute('brokenSchema', { validateInputs: false });
+
+      assert.strictEqual(result.status, 'completed');
+    });
+  });
+
+  context('given a workflow entered from another one', function () {
+    specify('should throw for a called workflow, naming it', async function () {
+      const { executor, calls } = makeExecutor();
+
+      const error = await captureError(executor.execute('callsWithoutRequired'));
+
+      assert.strictEqual(error.reason, 'invalid-inputs');
+      assert.strictEqual(error.workflowId, 'requiresInputs');
+      assert.lengthOf(calls, 0);
+    });
+
+    specify(
+      'should throw when the called workflow is entered, after earlier steps',
+      async function () {
+        const { executor, calls } = makeExecutor();
+
+        const error = await captureError(executor.execute('callsWithoutRequiredAfterStep'));
+
+        assert.strictEqual(error.reason, 'invalid-inputs');
+        // the values a step passes are only known when the run reaches it.
+        assert.lengthOf(calls, 1);
+      },
+    );
+
+    specify('should throw for a dependsOn prerequisite', async function () {
+      const { executor, calls } = makeExecutor();
+
+      const error = await captureError(executor.execute('dependsOnRequiresInputs'));
+
+      assert.strictEqual(error.reason, 'invalid-inputs');
+      assert.strictEqual(error.workflowId, 'requiresInputs');
+      assert.lengthOf(calls, 0);
+    });
+
+    specify('should throw for a goto transfer target', async function () {
+      const { executor, calls } = makeExecutor();
+
+      const error = await captureError(executor.execute('transfersWithWrongType'));
+
+      assert.strictEqual(error.reason, 'invalid-inputs');
+      assert.deepEqual(
+        error.violations?.map(({ instanceLocation, keyword }) => [instanceLocation, keyword]),
+        [['/username', 'type']],
+      );
+      assert.lengthOf(calls, 1);
+    });
+
+    specify('should throw for a retry reference', async function () {
+      const { executor, calls } = makeExecutor(new HyperjumpSchemaValidator(), [500, 200]);
+
+      const error = await captureError(executor.execute('retryReferenceWithoutRequired'));
+
+      assert.strictEqual(error.reason, 'invalid-inputs');
+      assert.strictEqual(error.workflowId, 'requiresInputs');
+      assert.lengthOf(calls, 1);
+    });
+  });
+
+  // how an inputs schema is dereferenced today leaves three gaps
+  // (usearazzo/arazzo-toolkit#406); each is pinned as it behaves now.
+  context('given the limits of a dereferenced inputs schema', function () {
+    specify(
+      'should miss a required input hidden by required beside a reference',
+      async function () {
+        const { executor } = makeExecutor();
+
+        // the schema behind the reference requires `limit`
+        const result = await executor.execute('siblingsBesideReference', {
+          inputs: { extra: 'x' },
+        });
+
+        assert.strictEqual(result.status, 'completed');
+      },
+    );
+
+    specify('should not check below a reference back into its own schema', async function () {
+      const { executor } = makeExecutor();
+
+      // `label` is a string, also one level down
+      const result = await executor.execute('circularInputs', {
+        inputs: { label: 'root', child: { label: 42 } },
+      });
+
+      assert.strictEqual(result.status, 'completed');
+    });
+
+    specify('should check above a reference back into its own schema', async function () {
+      const { executor } = makeExecutor();
+
+      const error = await captureError(
+        executor.execute('circularInputs', { inputs: { label: 42 } }),
+      );
+
+      assert.strictEqual(error.reason, 'invalid-inputs');
+    });
+
+    specify(
+      'should not be able to use a schema of an OpenAPI 3.1 document that has references',
+      async function () {
+        const { executor } = makeExecutor();
+
+        const error = await captureError(
+          executor.execute('openAPI31Inputs', { inputs: { tenant: 'main' } }),
+        );
+
+        assert.strictEqual(error.reason, 'invalid-inputs-schema');
+      },
+    );
+  });
+});
