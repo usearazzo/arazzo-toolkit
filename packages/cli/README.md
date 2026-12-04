@@ -43,7 +43,25 @@ Requires Node.js 20.10 or newer.
 | :------ | :----------- |
 | [`validate`](https://usearazzo.com/docs/cli/#validate) | Validate and lint an Arazzo 1.0.x or 1.1.0 document, from a file or a URL. Wraps [@usearazzo/validator](https://github.com/usearazzo/arazzo-toolkit/tree/main/packages/validator#readme). |
 
-Built for CI: the exit code gates on a severity you choose (`--fail-severity`), and problems are available as JSON (`--format json`). Settings can live in a `.usearazzo.yaml` or `.usearazzo.json` file in the working directory.
+Built for CI: the exit code gates on a severity you choose (`--fail-severity`), and problems are available as JSON (`--format json`).
+
+## Configuration
+
+Settings can live in a configuration file in the working directory. The first of these names is used, and every other one present is reported on stderr as ignored: `usearazzo.config.js`, `usearazzo.config.mjs`, `usearazzo.config.cjs`, `.usearazzo.yaml`, `.usearazzo.yml`, `.usearazzo.json`, `usearazzo.yaml`, `usearazzo.yml`, `usearazzo.json`. `-c, --config <file>` names any other file. An unknown key is an error.
+
+A JavaScript configuration exports the configuration object as its default export (a promise of one works too), so it can hold regular expressions, class instances and functions. A type comment gives editor checks:
+
+```js
+// usearazzo.config.mjs
+/** @type {import('@usearazzo/cli').Config} */
+export default {
+  languageService: { validationContext: { jsonSchemaValidation: true } },
+};
+```
+
+Load the toolkit's own packages (`@usearazzo/*`) with `import`, static in an ES module or `await import()` in CommonJS: they resolve to the copies the CLI runs with, even when the project has not installed them. `require()` is not redirected.
+
+The code in a JavaScript configuration runs when the CLI runs. In an untrusted checkout, such as CI on a pull request from a fork, turn JavaScript configuration off with `USEARAZZO_JS_CONFIG=false` (or `--no-js-config`): a JavaScript configuration file is then skipped with a note on stderr, and a YAML/JSON one is still used.
 
 ## Documentation
 

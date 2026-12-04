@@ -14,6 +14,7 @@ export interface ValidateActionOptions {
   maxProblems?: number;
   failSeverity?: string;
   config?: string;
+  jsConfig?: boolean;
 }
 
 // --fail-severity choices, mapped to their LSP severity. Error is the most
@@ -80,7 +81,7 @@ const action = async (source: string, opts: ValidateActionOptions): Promise<void
     // precedence: validator defaults < configuration file < command-line flags. A flag
     // only overrides when given, so an absent --json-schema-validation keeps the
     // configuration file's choice.
-    const languageService = loadConfig(opts.config).languageService ?? {};
+    const languageService = (await loadConfig(opts)).languageService ?? {};
     const context = opts.jsonSchemaValidation
       ? {
           ...languageService,
