@@ -35,11 +35,12 @@ export interface LoadConfigOptions {
   allowJsConfig?: boolean;
 }
 
-// only the exact values are accepted: a typo must not leave JavaScript
-// configuration on in a checkout that meant to turn it off
+// only the exact values are accepted: a typo, or the empty string a missing CI
+// variable expands to, must not leave JavaScript configuration on in a checkout
+// that meant to turn it off
 const isJsConfigOnByEnv = (): boolean => {
   const value = process.env.USEARAZZO_JS_CONFIG;
-  if (value === undefined || value === '' || value === 'true') {
+  if (value === undefined || value === 'true') {
     return true;
   }
   if (value === 'false') {

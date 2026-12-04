@@ -568,7 +568,7 @@ describe('usearazzo validate', function () {
         });
       });
 
-      for (const value of ['0', 'off', 'FALSE']) {
+      for (const value of ['0', 'off', 'FALSE', '']) {
         it(`should fail for USEARAZZO_JS_CONFIG=${value}`, async function () {
           await withTmpDir(async (dir) => {
             fs.writeFileSync(path.join(dir, 'usearazzo.config.mjs'), esm);
