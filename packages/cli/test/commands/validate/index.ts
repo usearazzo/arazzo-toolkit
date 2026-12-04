@@ -231,6 +231,54 @@ describe('usearazzo validate', function () {
     });
   });
 
+  describe('colour', function () {
+    // the stylish output of a document with errors, which exits 1
+    const stylish = async (
+      extraEnv: Record<string, string>,
+      args: string[] = [],
+    ): Promise<string> => {
+      const { stdout } = await execFileAsync('node', [bin, ...args, 'validate', invalidYAML], {
+        env: { ...baseEnv, FORCE_COLOR: '1', ...extraEnv },
+        cwd: emptyCwd,
+      }).catch((error: unknown) => error as RunResult);
+      expect(stdout).to.include("should always have a 'title'");
+      return stdout;
+    };
+    const ansi = String.fromCharCode(27);
+
+    it('should colour the output under FORCE_COLOR', async function () {
+      expect(await stylish({})).to.include(ansi);
+    });
+
+    it('should not colour the output with NO_COLOR, even under FORCE_COLOR', async function () {
+      expect(await stylish({ NO_COLOR: '1' })).to.not.include(ansi);
+    });
+
+    it('should colour the output with an empty NO_COLOR', async function () {
+      expect(await stylish({ NO_COLOR: '' })).to.include(ansi);
+    });
+
+    it('should not colour the output with --no-color, before or after the command name', async function () {
+      expect(await stylish({}, ['--no-color'])).to.not.include(ansi);
+      const { stdout } = await execFileAsync('node', [bin, 'validate', invalidYAML, '--no-color'], {
+        env: { ...baseEnv, FORCE_COLOR: '1' },
+        cwd: emptyCwd,
+      }).catch((error: unknown) => error as RunResult);
+      expect(stdout).to.include("should always have a 'title'");
+      expect(stdout).to.not.include(ansi);
+    });
+  });
+
+  describe('help', function () {
+    it('should end with examples and the links', async function () {
+      const { stdout } = await run(['--help']);
+      expect(stdout).to.include('Usage: usearazzo validate [options] <document>');
+      expect(stdout).to.include('\nExamples:\n  usearazzo validate ');
+      expect(stdout).to.include('Docs: https://usearazzo.com/docs/cli/\n');
+      expect(stdout).to.include('Issues: https://github.com/usearazzo/arazzo-toolkit/issues\n');
+    });
+  });
+
   describe('--json-schema-validation option', function () {
     it('should not run JSON Schema validation by default', async function () {
       const { stdout } = await runExpectFailure([schemaInvalidYAML, '--json']);

@@ -10,6 +10,8 @@ import type {
   WorkflowExecutionResult,
 } from '@usearazzo/runner';
 
+import { brand as success } from '../../banner.ts';
+
 export interface StylishReporterOptions {
   // the document as the user gave it, echoed in the header
   document: string;
@@ -37,12 +39,9 @@ interface StepFrame {
 
 // the colours of the stylish output, in one place. chalk turns them off when
 // stdout is not a terminal, so none carries what the text does not say already.
-// the moss green of the UseArazzo palette: the one brand green that reads on a
-// dark and on a light terminal. Chalk falls back to the terminal's own green
-// where full colour is not supported.
-const success = chalk.hex('#6BA543');
-
+// Success is the brand green.
 const style = {
+  workflowId: success.bold,
   mark: (passed: boolean): string => (passed ? success('✔') : chalk.red('✖')),
   verdict: (passed: boolean, text: string): string =>
     passed ? success.bold(text) : chalk.red.bold(text),
@@ -52,10 +51,10 @@ const style = {
   note: chalk.dim,
   requestLine: chalk.bold,
   // colour is kept for outcomes: a client or a server error
-  status: (status: number): string => {
-    if (status >= 500) return chalk.red.bold(status);
-    if (status >= 400) return chalk.yellow.bold(status);
-    return chalk.bold(status);
+  status: (status: number, text: string): string => {
+    if (status >= 500) return chalk.red.bold(text);
+    if (status >= 400) return chalk.yellow.bold(text);
+    return chalk.bold(text);
   },
   headerName: chalk.dim,
   // the Redactor's placeholder (Redactor.CENSOR, written out as the runner is
@@ -116,8 +115,9 @@ const bodyLines = (raw: unknown, masked: unknown, size?: number): string[] => {
 // a request and a response in the plain HTTP message shape: the request in the
 // core of the `.http` file format (request line without an HTTP version, a
 // line per header as sent, an empty line, the body), so it pastes into one as it
-// is; the response as a status line (the events carry no reason phrase, and the
-// runner does not know the HTTP version), its headers, an empty line, the body
+// is; the response as a status line (the code and the reason phrase, which HTTP/2
+// does not send; the runner does not know the HTTP version), its headers, an
+// empty line, the body
 const exchangeBlocks = (frame: StepFrame): string[][] => {
   const headerLines = (headers: Readonly<Record<string, string>>): string[] =>
     Object.entries(headers).map(
@@ -139,7 +139,15 @@ const exchangeBlocks = (frame: StepFrame): string[][] => {
   if (response) {
     blocks.push(
       withBody(
-        [style.status(response.status), ...headerLines(response.headers)],
+        [
+          style.status(
+            response.status,
+            response.statusText === ''
+              ? String(response.status)
+              : `${response.status} ${response.statusText}`,
+          ),
+          ...headerLines(response.headers),
+        ],
         bodyLines(frame.rawResponseBody, response.body, response.size),
       ),
     );
@@ -158,6 +166,8 @@ class StylishReporter {
   readonly #frames: StepFrame[] = [];
   #passed = 0;
   #failed = 0;
+  // whether the last line written is empty, so the summary does not add a second
+  #blank = false;
 
   constructor(options: StylishReporterOptions) {
     this.#options = options;
@@ -168,7 +178,9 @@ class StylishReporter {
     switch (event.type) {
       case 'workflow:start':
         if (event.via === 'root') {
-          this.#write(`${style.strong(event.workflowId)} ${style.note(this.#options.document)}`);
+          this.#write(
+            `${style.workflowId(event.workflowId)} ${style.note(this.#options.document)}`,
+          );
         } else {
           this.#write(
             `${indent(event.path.length - 1)}${style.note(`↳ ${event.via} workflow ${event.workflowId}`)}`,
@@ -226,13 +238,23 @@ class StylishReporter {
   summary(result: WorkflowExecutionResult, settled: WorkflowExecutionResult): void {
     const passed = result.settledStatus !== 'failed';
     const counts = `${this.#passed} passed, ${this.#failed} failed, ${pluralize('step', this.#passed + this.#failed)}`;
-    this.#write('');
+    if (!this.#blank) this.#write('');
     this.#write(
       `${style.verdict(passed, `${passed ? '✔' : '✖'} ${result.settledStatus}`)}  ${counts}  ${style.note(`(${Math.round(result.durationMs)} ms)`)}`,
     );
 
-    const names = Object.keys(settled.outputs);
-    if (names.length === 0) return;
+    // a workflow that declares no outputs prints no Outputs line
+    if (Object.keys(settled.outputs).length === 0) return;
+    // an output whose value is undefined was never set (the run failed before its
+    // step), and is left out before anything is masked: there is nothing to mask
+    const set = Object.fromEntries(
+      Object.entries(settled.outputs).filter(([, value]) => value !== undefined),
+    );
+    const names = Object.keys(set);
+    if (names.length === 0) {
+      this.#write(`${style.strong('Outputs:')} none`);
+      return;
+    }
     if (!this.#options.verbose) {
       this.#write(`${style.strong('Outputs:')} ${names.join(', ')}`);
       return;
@@ -247,7 +269,7 @@ class StylishReporter {
       path: [],
       status: settled.status,
       settledStatus: settled.settledStatus,
-      outputs: settled.outputs,
+      outputs: set,
     });
     this.#write(style.strong('Outputs:'));
     for (const [name, value] of Object.entries(outputs)) {
@@ -279,6 +301,8 @@ class StylishReporter {
       if (exchange.length > 0) this.#write('');
       for (const line of block) this.#write(line === '' ? '' : `${pad}    ${line}`);
     }
+    // the exchange is set off from whatever follows: the next step or the summary
+    if (exchange.length > 0) this.#write('');
   }
 
   // what an unmet criterion saw, or why it could not be evaluated
@@ -292,6 +316,7 @@ class StylishReporter {
   }
 
   #write(line: string): void {
+    this.#blank = line === '';
     process.stdout.write(`${line}\n`);
   }
 }

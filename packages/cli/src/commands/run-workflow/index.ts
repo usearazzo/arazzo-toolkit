@@ -1,5 +1,6 @@
 import { Command, InvalidArgumentError, Option } from 'commander';
 
+import { examples } from '../../help.ts';
 import action, { COULD_NOT_RUN, defaultFormat, formatChoices } from './action.ts';
 import { parseServerOption } from './servers.ts';
 
@@ -49,6 +50,14 @@ command
   )
   // a usage error means the workflow could not run: exit code 2, not commander's
   // 1, while --help keeps its 0. Set on this command only, so validate is untouched.
+  .addHelpText(
+    'after',
+    examples([
+      'usearazzo run-workflow adopt-pet.arazzo.yaml --workflow-id adoptPet',
+      'usearazzo run-workflow adopt-pet.arazzo.yaml -w adoptPet --inputs inputs.yaml',
+      'usearazzo run-workflow adopt-pet.arazzo.yaml -w adoptPet --inputs \'{"petId": 7}\' --server http://localhost:8080/api',
+    ]),
+  )
   .exitOverride((error) => {
     process.exit(error.exitCode === 0 ? 0 : COULD_NOT_RUN);
   })

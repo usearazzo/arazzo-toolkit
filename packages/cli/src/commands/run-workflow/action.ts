@@ -2,6 +2,7 @@ import { mergeDeepRight } from 'ramda';
 import type { ArazzoRunner, ArazzoRunnerObserver, SchemaValidator } from '@usearazzo/runner';
 import type { Hyperjump, HyperjumpErrors } from '@usearazzo/runner/schema-validation/hyperjump';
 
+import { writeBanner } from '../../banner.ts';
 import { loadConfig } from '../../config/index.ts';
 import { errorMessage } from '../validate/action.ts';
 import { readInputs } from './inputs.ts';
@@ -78,6 +79,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     process.exitCode = COULD_NOT_RUN;
     return;
   }
+  if (format === 'stylish') writeBanner();
 
   // Ctrl-C cancels the run, the request in flight included; a second one is
   // Node.js's default and ends the process at once
@@ -100,13 +102,10 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     runnerModule = await import('@usearazzo/runner');
     const { ArazzoRunner, Redactor, combineObservers, settledResult } = runnerModule;
 
+    const redactor = new Redactor();
     const reporter =
       format === 'stylish'
-        ? new StylishReporter({
-            document,
-            redactor: new Redactor(),
-            verbose: opts.verbose === true,
-          })
+        ? new StylishReporter({ document, redactor, verbose: opts.verbose === true })
         : undefined;
     const observers = [load.observer, reporter?.observer].filter(
       (observer): observer is ArazzoRunnerObserver => observer !== undefined,
@@ -140,7 +139,21 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     if (reporter) {
       reporter.summary(result, settledResult(result));
     } else {
-      process.stdout.write(`${JSON.stringify(result, jsonReplacer, 2)}\n`);
+      // masked as the stylish output masks the output and criterion values. The
+      // Redactor masks events, so the result travels as the outputs of a settled
+      // event: one walk masks every output and criterion value, at any depth
+      // (dependencies, sub-workflows, transfers), and leaves the shape as it is
+      const { outputs: masked } = redactor.event({
+        type: 'workflow:settled',
+        timestamp: 0,
+        runId: '',
+        workflowId: result.workflowId,
+        path: [],
+        status: result.status,
+        settledStatus: result.settledStatus,
+        outputs: { ...result },
+      });
+      process.stdout.write(`${JSON.stringify(masked, jsonReplacer, 2)}\n`);
     }
     // the exit code is set and the process left to exit naturally, so a piped
     // stdout drains in full

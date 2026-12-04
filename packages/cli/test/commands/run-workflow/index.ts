@@ -139,6 +139,8 @@ describe('usearazzo run-workflow', function () {
       ]);
       expect(lines[7]).to.equal('✔ completed  2 passed, 0 failed, 2 steps  (N ms)');
       expect(lines.slice(8)).to.deep.equal(['Outputs: petName, token', '']);
+      // stdout is a pipe here, which never shows the banner
+      expect(stdout).to.not.include('██╗');
     });
 
     it('should show the unmet criterion and exit 1 for a failed run', async function () {
@@ -158,6 +160,22 @@ describe('usearazzo run-workflow', function () {
       );
       expect(stdout).to.match(/\n✖ failed {2}1 passed, 1 failed, 2 steps {2}\(\d+ ms\)\n/);
     });
+
+    it('should print Outputs: none when the run fails before any output is set', async function () {
+      const { stdout, code } = await run([
+        document,
+        '--workflow-id',
+        'adoptPet',
+        '--server',
+        api,
+        '--inputs',
+        inline({ ...inputs, password: 'wrong' }),
+      ]);
+      expect(code).to.equal(1);
+      expect(stdout).to.match(
+        /\n✖ failed {2}0 passed, 1 failed, 1 step {2}\(\d+ ms\)\nOutputs: none\n$/,
+      );
+    });
   });
 
   describe('--json option', function () {
@@ -175,7 +193,17 @@ describe('usearazzo run-workflow', function () {
       expect(code).to.equal(0);
       const result = JSON.parse(stdout);
       expect(result).to.include({ workflowId: 'adoptPet', status: 'completed' });
-      expect(result.outputs).to.deep.equal({ petName: 'Rex', token: 'tok-123' });
+      // masked as the stylish output masks it
+      expect(result.outputs).to.deep.equal({ petName: 'Rex', token: 'REDACTED' });
+      expect(stdout).to.not.include('tok-123');
+      expect(Object.keys(result)).to.have.members([
+        'workflowId',
+        'steps',
+        'durationMs',
+        'outputs',
+        'status',
+        'settledStatus',
+      ]);
       expect(result.steps.map((step: { stepId: string }) => step.stepId)).to.deep.equal([
         'login',
         'getPet',
@@ -235,7 +263,7 @@ describe('usearazzo run-workflow', function () {
         '        "password": "REDACTED"',
         '      }',
         '',
-        '      200',
+        '      200 OK',
         '      content-type: application/json',
         '',
         '      {',
@@ -243,6 +271,7 @@ describe('usearazzo run-workflow', function () {
         '      }',
         '',
         '      ✔ $statusCode == 200',
+        '',
       ]);
       expect(exchange(stdout, 'getPet')).to.deep.equal([
         `  ✔ getPet  GET ${api}/pets/1  (N ms)`,
@@ -251,7 +280,7 @@ describe('usearazzo run-workflow', function () {
         '      accept: application/json',
         '      Authorization: REDACTED',
         '',
-        '      200',
+        '      200 OK',
         '      content-type: application/json',
         '',
         '      {',
@@ -263,9 +292,33 @@ describe('usearazzo run-workflow', function () {
         "      ✔ $response.body#/status == 'available'",
         '',
       ]);
+      expect(stdout).to.include(
+        "      ✔ $response.body#/status == 'available'\n\n✔ completed  2 passed",
+      );
       expect(stdout).to.include('Outputs:\n  petName: Rex\n  token: REDACTED\n');
       expect(stdout).to.not.include('tok-123');
       expect(stdout).to.not.include('secret');
+    });
+
+    it('should leave out the outputs that were never set', async function () {
+      const { stdout, code } = await run([
+        document,
+        '--workflow-id',
+        'adoptPet',
+        '--server',
+        api,
+        '--inputs',
+        inline({ ...inputs, password: 'wrong' }),
+        '--verbose',
+      ]);
+      expect(code).to.equal(1);
+      expect(stdout).to.include('      401 Unauthorized\n');
+      const summary = stdout.slice(stdout.lastIndexOf('✖ failed'));
+      expect(summary).to.match(
+        /^✖ failed {2}0 passed, 1 failed, 1 step {2}\(\d+ ms\)\nOutputs: none\n$/,
+      );
+      expect(summary).to.not.include('undefined');
+      expect(summary).to.not.include('REDACTED');
     });
 
     it('should colour the step and status lines when colour is forced', async function () {
@@ -292,9 +345,42 @@ describe('usearazzo run-workflow', function () {
       const ansi = /\u001b\[\d+m/;
       const lines = stdout.split('\n');
       const stepLine = lines.find((line) => line.includes('login') && line.includes('ms)'));
-      const statusLine = lines.find((line) => /^ {6}\S*200\S*$/.test(line));
+      const statusLine = lines.find((line) => /^ {6}\S*200 OK\S*$/.test(line));
       expect(stepLine).to.match(ansi);
       expect(statusLine).to.match(ansi);
+    });
+
+    it('should not colour anything with NO_COLOR or --no-color, even under FORCE_COLOR', async function () {
+      const colourful = (extraEnv: Record<string, string>, extraArgs: string[]): Promise<string> =>
+        new Promise((resolve) => {
+          execFile(
+            'node',
+            [
+              bin,
+              'run-workflow',
+              document,
+              '-w',
+              'adoptPet',
+              '--server',
+              api,
+              '--inputs',
+              inline(inputs),
+              '--verbose',
+              ...extraArgs,
+            ],
+            { env: { ...baseEnv, FORCE_COLOR: '1', ...extraEnv }, cwd: emptyCwd },
+            (_error, out) => resolve(out),
+          );
+        });
+      const escape = String.fromCharCode(27);
+      expect(await colourful({}, [])).to.include(escape);
+      for (const out of [
+        await colourful({ NO_COLOR: '1' }, []),
+        await colourful({}, ['--no-color']),
+      ]) {
+        expect(out).to.include('✔ completed');
+        expect(out).to.not.include(escape);
+      }
     });
 
     for (const format of [['--json'], ['--format', 'json']]) {
@@ -675,6 +761,8 @@ describe('usearazzo run-workflow', function () {
       const { stdout, code } = await run(['--help']);
       expect(code).to.equal(0);
       expect(stdout).to.include('Usage: usearazzo run-workflow [options] <document>');
+      expect(stdout).to.include('\nExamples:\n  usearazzo run-workflow ');
+      expect(stdout).to.include('Docs: https://usearazzo.com/docs/cli/\n');
     });
   });
 
