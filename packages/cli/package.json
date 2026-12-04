@@ -1,7 +1,7 @@
 {
   "name": "@usearazzo/cli",
   "version": "1.0.1-alpha.41",
-  "description": "Command-line interface for Arazzo documents: validate and lint from your terminal or CI/CD pipeline.",
+  "description": "Command-line interface for Arazzo documents: validate, lint and run workflows from your terminal or CI/CD pipeline.",
   "keywords": [
     "arazzo",
     "arazzo-specification",
@@ -60,10 +60,14 @@
   "license": "Apache-2.0",
   "dependencies": {
     "@babel/runtime-corejs3": "^8.1.4",
+    "@hyperjump/json-schema": "^1.18.1",
+    "@hyperjump/json-schema-errors": "^1.0.1",
     "@usearazzo/parser": "1.0.1-alpha.41",
+    "@usearazzo/runner": "1.0.1-alpha.41",
     "@usearazzo/validator": "1.0.1-alpha.41",
     "chalk": "^5.6.2",
     "commander": "^14.0.3",
+    "ramda": "^0.32.0",
     "ramda-adjunct": "^6.1.0",
     "vscode-languageserver-types": "=3.18.6",
     "yaml": "^2.9.1"

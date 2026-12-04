@@ -2,7 +2,7 @@
 
 <p align="center">
   Command-line interface for <a href="https://spec.openapis.org/arazzo/latest.html">Arazzo</a> documents:
-  validate and lint from your terminal or CI/CD pipeline.
+  validate, lint and run workflows from your terminal or CI/CD pipeline.
 </p>
 
 <p align="center">
@@ -42,8 +42,60 @@ Requires Node.js 20.10 or newer.
 | Command | What it does |
 | :------ | :----------- |
 | [`validate`](https://usearazzo.com/docs/cli/#validate) | Validate and lint an Arazzo 1.0.x or 1.1.0 document, from a file or a URL. Wraps [@usearazzo/validator](https://github.com/usearazzo/arazzo-toolkit/tree/main/packages/validator#readme). |
+| `run-workflow` | Run a workflow of an Arazzo document against its APIs. Wraps [@usearazzo/runner](https://github.com/usearazzo/arazzo-toolkit/tree/main/packages/runner#readme). |
 
 Built for CI: the exit code gates on a severity you choose (`--fail-severity`), and problems are available as JSON (`--format json`).
+
+## Running a workflow
+
+```sh
+usearazzo run-workflow petstore-order.arazzo.yaml --workflow-id authenticateAndOrderPet \
+  --inputs inputs.yaml --server petstoreAPI=http://localhost:8080/api/v3
+```
+
+`run-workflow <document> -w, --workflow-id <id>` loads the document (a path or a URL), checks the inputs against the workflow's `inputs` schema, runs the workflow and prints a line per step as it settles, with the step's success criteria under it, then a summary with the names of the workflow's outputs. Without `--workflow-id`, or with an id the document does not have, it lists the ids the document has.
+
+| Option | What it does |
+| :----- | :----------- |
+| `-w, --workflow-id <id>` | The `workflowId` of the workflow to run. |
+| `--inputs <file\|json>` | The workflow's inputs. A value starting with `{` is a JSON object, anything else the path of a JSON or YAML file (a file whose name starts with `{` is given as `./{name}`). Given once. |
+| `--server <[source=]url>` | `source=url` sets the server of the source description named `source`; a bare URL sets the server of every OpenAPI source description of the document. Repeatable, once per source. |
+| `--no-validate-inputs` | Skip the check of the inputs against the `inputs` schema. |
+| `--verbose` | Also show each step's request (method, URL, headers) and response (status, headers, body), and the output values, with credentials masked. |
+| `-f, --format <stylish\|json>`, `--json` | `json` prints nothing while the workflow runs and writes the runner's result as one JSON document at the end. |
+| `-c, --config <file>`, `--no-js-config` | As for `validate`. |
+
+Inline JSON goes in single quotes, so a POSIX shell passes it on as one argument:
+
+```sh
+usearazzo run-workflow adopt-pet.arazzo.yaml -w adoptPet --inputs '{"petId": 7}'
+```
+
+Credentials and inputs that are secrets do not go on the command line, where they end up in shell history, the process list and CI logs. They go in the configuration file's `runner` section, which holds the options of the runner's `ArazzoRunner.load` (`load`) and `execute` (`execute`), and which a JavaScript configuration can fill from the environment. The command-line options are laid over it: `--inputs` deep-merged over `execute.inputs`, and `--server` over the `server` of each `execute.executeOptions` entry, keeping the rest of the entry.
+
+```js
+// usearazzo.config.mjs
+/** @type {import('@usearazzo/cli').Config} */
+export default {
+  runner: {
+    execute: {
+      inputs: { username: 'theUser', password: process.env.PETSTORE_PASSWORD },
+      executeOptions: {
+        petstoreAPI: { securities: { authorized: { api_key: process.env.PETSTORE_API_KEY } } },
+      },
+    },
+  },
+};
+```
+
+A `runner.load.inputsValidator` replaces the built-in input validation.
+
+| Exit code | Meaning |
+| :-------- | :------ |
+| 0 | The workflow completed (or an `end` action ended it). |
+| 1 | The workflow ran and failed. |
+| 2 | It could not run: a usage error, the configuration, invalid `--inputs`, inputs that fail the schema (one line per violation on stderr), a document that cannot be loaded, an unknown workflow id, or any other error the runner throws. |
+| 130 | Interrupted with Ctrl-C: the run is cancelled, the request in flight included. |
 
 ## Configuration
 
@@ -59,7 +111,7 @@ export default {
 };
 ```
 
-Load the toolkit's own packages (`@usearazzo/*`) with `import`, static in an ES module or `await import()` in CommonJS: imports made by the configuration and the project's own modules resolve to the copies the CLI runs with, whether or not the project has installed its own. `require()` is not redirected.
+Load the toolkit's own packages (`@usearazzo/*`), and `@hyperjump/json-schema` and `@hyperjump/json-schema-errors` for an input validator, with `import`, static in an ES module or `await import()` in CommonJS: imports made by the configuration and the project's own modules resolve to the copies the CLI runs with, whether or not the project has installed its own. `require()` is not redirected.
 
 The code in a JavaScript configuration runs when the CLI runs. In an untrusted checkout, such as CI on a pull request from a fork, turn JavaScript configuration off with `USEARAZZO_JS_CONFIG=false` (or `--no-js-config`): a discovered JavaScript configuration file is then skipped with a note on stderr and a YAML/JSON one is still used, while naming a JavaScript file with `-c/--config` is an error. The variable accepts exactly `true` and `false`; any other value, an empty one included, is an error, so a mistake cannot leave JavaScript configuration on.
 

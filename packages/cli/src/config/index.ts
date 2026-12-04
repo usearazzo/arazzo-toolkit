@@ -4,6 +4,7 @@ import { parse } from 'yaml';
 import { isPlainObject } from 'ramda-adjunct';
 import type { PartialOptions } from '@usearazzo/parser';
 import type { LanguageServiceContext } from '@usearazzo/validator';
+import type { ArazzoRunnerLoadOptions, WorkflowExecuteOptions } from '@usearazzo/runner';
 
 import { discover, isJavaScript } from './discovery.ts';
 import { importConfig, loadError } from './javascript.ts';
@@ -22,6 +23,20 @@ export interface Config {
    * Deep-merged over `@usearazzo/validator`'s `defaultLanguageServiceContext`.
    */
   languageService?: PartialOptions<LanguageServiceContext>;
+  /**
+   * The options `run-workflow` hands to `@usearazzo/runner`; the command-line
+   * options are laid over them.
+   */
+  runner?: {
+    /**
+     * Options of `ArazzoRunner.load`.
+     */
+    load?: ArazzoRunnerLoadOptions;
+    /**
+     * Options of `ArazzoRunner.execute`.
+     */
+    execute?: WorkflowExecuteOptions;
+  };
 }
 
 /**

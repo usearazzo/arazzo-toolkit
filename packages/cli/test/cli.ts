@@ -24,4 +24,9 @@ describe('usearazzo', function () {
     expect(stdout).to.include('Usage: usearazzo');
     expect(stdout).to.match(/validate \[options\] <uri>/);
   });
+
+  it('should list the run-workflow command in --help', async function () {
+    const { stdout } = await execFileAsync('node', [bin, '--help']);
+    expect(stdout).to.match(/run-workflow \[options\] <document>/);
+  });
 });

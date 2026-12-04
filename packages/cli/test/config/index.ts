@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { defaultLanguageServiceContext } from '@usearazzo/validator';
+import { HyperjumpSchemaValidator } from '@usearazzo/runner/schema-validation/hyperjump';
 
 import { loadConfig } from '../../src/config/index.ts';
 import { isRedirectedImporter } from '../../src/config/hooks.ts';
@@ -62,6 +63,23 @@ describe('loadConfig', function () {
       const { languageService } = await loadConfig({ config });
 
       expect(languageService).to.equal(defaultLanguageServiceContext);
+    });
+
+    specify('should resolve the packages an input validator is built from', async function () {
+      const config = path.join(dir, 'usearazzo.config.mjs');
+      fs.writeFileSync(
+        config,
+        "import { HyperjumpSchemaValidator } from '@usearazzo/runner/schema-validation/hyperjump';\n" +
+          "import * as hyperjump from '@hyperjump/json-schema/draft-2020-12';\n" +
+          "import * as hyperjumpErrors from '@hyperjump/json-schema-errors';\n" +
+          'export default { runner: { load: {\n' +
+          '  inputsValidator: new HyperjumpSchemaValidator(hyperjump, hyperjumpErrors),\n' +
+          '} } };\n',
+      );
+
+      const { runner } = await loadConfig({ config });
+
+      expect(runner?.load?.inputsValidator).to.be.instanceOf(HyperjumpSchemaValidator);
     });
 
     specify('should report a subpath the package does not export', async function () {

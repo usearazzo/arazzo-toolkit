@@ -9,6 +9,7 @@ export interface ConfigShape {
 
 export const configShape: ConfigShape = {
   languageService: 'mapping',
+  runner: { load: 'mapping', execute: 'mapping' },
 };
 
 export const checkShape = (

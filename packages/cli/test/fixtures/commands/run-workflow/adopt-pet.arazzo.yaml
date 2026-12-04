@@ -1,0 +1,52 @@
+arazzo: 1.0.1
+info:
+  title: Adopt a pet
+  version: 1.0.0
+sourceDescriptions:
+  - name: petstore
+    url: ./petstore.openapi.yaml
+    type: openapi
+workflows:
+  - workflowId: adoptPet
+    inputs:
+      type: object
+      required:
+        - username
+        - password
+        - petId
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+        petId:
+          type: integer
+    steps:
+      - stepId: login
+        operationId: login
+        requestBody:
+          contentType: application/json
+          payload:
+            username: $inputs.username
+            password: $inputs.password
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          token: $response.body#/token
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: $inputs.petId
+          - name: Authorization
+            in: header
+            value: $steps.login.outputs.token
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'available'
+        outputs:
+          petName: $response.body#/name
+    outputs:
+      petName: $steps.getPet.outputs.petName
+      token: $steps.login.outputs.token

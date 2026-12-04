@@ -54,7 +54,7 @@ const toInputPath = (source: string): string | undefined => {
 // the root reason of a read failure (ENOENT, HTTP 404, ...) sits several `cause`
 // levels below ValidateError, so the whole chain is walked; a message already
 // contained in the text so far is skipped
-const errorMessage = (error: unknown): string => {
+export const errorMessage = (error: unknown): string => {
   let message = error instanceof Error ? error.message : String(error);
   let cause = error instanceof Error ? error.cause : undefined;
   while (cause instanceof Error) {

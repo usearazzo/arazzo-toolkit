@@ -1,0 +1,57 @@
+import { Command, InvalidArgumentError, Option } from 'commander';
+
+import action, { COULD_NOT_RUN, defaultFormat, formatChoices } from './action.ts';
+import { parseServerOption } from './servers.ts';
+
+// --workflow-id and --inputs are given at most once: making them repeatable later
+// (several workflows, merged inputs) then breaks nobody, while "the last one wins"
+// turning into something else would
+const parseOnce = (value: string, previous: string | undefined): string => {
+  if (previous !== undefined) {
+    throw new InvalidArgumentError('can be given only once.');
+  }
+  return value;
+};
+
+const command = new Command('run-workflow');
+
+command
+  .description('Run a workflow of an Arazzo document against its APIs')
+  .argument('<document>', 'path or URL to the Arazzo document (JSON or YAML)')
+  // an option rather than a required one, so a missing id is reported once the
+  // document has loaded, with the ids it has
+  .option('-w, --workflow-id <id>', 'the workflowId of the workflow to run', parseOnce)
+  .option(
+    '--inputs <file|json>',
+    'the workflow inputs: a JSON object if it starts with "{", else a JSON or YAML file',
+    parseOnce,
+  )
+  .option(
+    '--server <[source=]url>',
+    'server of the source description named source, or of every one without source= (repeatable)',
+    parseServerOption,
+  )
+  .option('--no-validate-inputs', 'do not validate the inputs against the workflow inputs schema')
+  .option('--verbose', 'show the request and response of each step and the output values, masked')
+  .addOption(
+    new Option('-f, --format <format>', 'output format')
+      .choices(formatChoices)
+      .default(defaultFormat),
+  )
+  .option('--json', 'shorthand for --format json')
+  .option(
+    '-c, --config <file>',
+    'configuration file (default: first of usearazzo.config.{js,mjs,cjs}, .usearazzo.{yaml,yml,json} or usearazzo.{yaml,yml,json} in the cwd)',
+  )
+  .option(
+    '--no-js-config',
+    'do not load a JavaScript configuration file (also USEARAZZO_JS_CONFIG=false)',
+  )
+  // a usage error means the workflow could not run: exit code 2, not commander's
+  // 1, while --help keeps its 0. Set on this command only, so validate is untouched.
+  .exitOverride((error) => {
+    process.exit(error.exitCode === 0 ? 0 : COULD_NOT_RUN);
+  })
+  .action(action);
+
+export default command;

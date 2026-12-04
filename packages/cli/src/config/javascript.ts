@@ -12,7 +12,13 @@ import {
  * Packages whose imports in a JavaScript configuration resolve to the copies the
  * CLI runs with: a package name, or a whole scope as `@scope/*`.
  */
-export const REDIRECTED_PACKAGES = ['@usearazzo/*'] as const;
+export const REDIRECTED_PACKAGES = [
+  '@usearazzo/*',
+  // the CLI's own dependencies for input validation, so a configuration can build
+  // a HyperjumpSchemaValidator of its own under npx
+  '@hyperjump/json-schema',
+  '@hyperjump/json-schema-errors',
+] as const;
 
 export const loadError = (absPath: string, error: unknown): Error => {
   const message = error instanceof Error ? error.message : String(error);
