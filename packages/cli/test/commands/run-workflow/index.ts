@@ -975,6 +975,28 @@ describe('usearazzo run-workflow', function () {
         expect(bodyPlaceholder(body)).to.equal(undefined);
       }
     });
+
+    for (const [name, content, placeholder] of [
+      ['stand for a binary response', Buffer.from([0, 255, 1]), '<binary body, 3 bytes>'],
+      ['not stand for an empty response', Buffer.alloc(0), undefined],
+    ] as const) {
+      it(`should ${name}, in both formats`, async function () {
+        const binary = http.createServer((_req, res) => {
+          res.writeHead(200, { 'content-type': 'application/octet-stream' });
+          res.end(content);
+        });
+        await withServer(binary, async (origin) => {
+          const args = [path.join(fixtures, 'summary.arazzo.yaml'), '-w', 'unchecked'];
+          args.push('--server', origin, '--verbose');
+          const { stdout } = await run(args);
+          expect(stdout).to.include(`, ${content.length} bytes\n`);
+          expect(/<binary.*>/.exec(stdout)?.[0]).to.equal(placeholder);
+          const { steps } = JSON.parse((await run([...args, '--json'])).stdout);
+          expect(steps[0].exchanges[0].response.size).to.equal(content.length);
+          expect(steps[0].exchanges[0].response.body).to.equal(placeholder);
+        });
+      });
+    }
   });
 
   describe('--no-mask-secrets option', function () {
@@ -1318,6 +1340,31 @@ describe('usearazzo run-workflow', function () {
     });
   });
 
+  describe('secrets in a coloured output value', function () {
+    it('should not be printed', async function () {
+      const name = 'My dog\nhttps://alice:hunter2pass@db.example.com/?token=abcdefgh';
+      const own = http.createServer((_req, res) => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ name, status: 'available' }));
+      });
+      await withServer(own, async (origin) => {
+        const args = [document, '-w', 'adoptPet', '--server', origin, '--verbose'];
+        const stdout = await new Promise<string>((resolve) => {
+          execFile(
+            'node',
+            [bin, 'run-workflow', ...args, '--inputs', inline(inputs)],
+            { env: { ...baseEnv, FORCE_COLOR: '1' }, cwd: emptyCwd },
+            (_error, out) => resolve(out),
+          );
+        });
+        // the URL comes right after a colour code
+        // eslint-disable-next-line no-control-regex
+        expect(stdout).to.match(/\u001b\[[\d;]+mhttps:\/\/.*@db\.example\.com/);
+        expect(stdout).to.not.match(/alice:|hunter2pass|abcdefgh/);
+      });
+    });
+  });
+
   describe('maskSecrets', function () {
     const maskOf = (credential: unknown) =>
       maskSecrets({ api: { securities: { authorized: { scheme: credential } } } });
@@ -1354,6 +1401,11 @@ describe('usearazzo run-workflow', function () {
       );
     });
 
+    it('should mask a secret between colour codes', function () {
+      const colour = '\u001b[38;5;107m';
+      expect(maskOf('key-1')(`${colour}key-1${colour}`)).to.equal(`${colour}REDACTED${colour}`);
+    });
+
     it('should mask a security scheme named as a member of a credential', function () {
       const authorized = { username: 'key-1', password: 'key-2', token: { value: 'key-3' } };
       const mask = maskSecrets({ api: { securities: { authorized } } });
@@ -1369,6 +1421,13 @@ describe('usearazzo run-workflow', function () {
       expect(JSON.parse(toMaskedJSON(result, mask))).to.deep.equal({
         outputs: { petName: 'REDACTED', status: 'a REDACTED' },
       });
+    });
+
+    it('should escape every control character', function () {
+      const result = { 'a\u009b2K': 'b\u007f\u0080\u009f\u00a0' };
+      const json = toMaskedJSON(result, (text) => text);
+      expect(json).to.equal('{\n  "a\\u009b2K": "b\\u007f\\u0080\\u009f\u00a0"\n}');
+      expect(JSON.parse(json)).to.deep.equal(result);
     });
   });
 
@@ -1648,6 +1707,35 @@ describe('usearazzo run-workflow', function () {
           '  /petId  Expected an integer\n' +
           '  /username  Expected a string\n',
       );
+    });
+
+    it('should print why each alternative of a choice fails, nested ones included', async function () {
+      await withTmpDir(async (dir) => {
+        const file = path.join(dir, 'choice.arazzo.yaml');
+        const nested = 'anyOf: [{ type: integer }, { type: boolean }]';
+        const choice = `anyOf: [{ type: array, minItems: 2, items: { ${nested} } }, { items: { type: 'null' } }]`;
+        const text = fs.readFileSync(document, 'utf-8');
+        fs.writeFileSync(
+          file,
+          text
+            .replace('./petstore', path.join(fixtures, 'petstore'))
+            .replace(/(petId:\s+)type: integer/, `$1${choice}`),
+        );
+        const { stderr, code } = await run([
+          ...[file, '-w', 'adoptPet'],
+          ...['--inputs', inline({ ...inputs, petId: ['x'] })],
+        ]);
+        expect(code).to.equal(2);
+        expect(stderr).to.equal(
+          'Error: the inputs of workflow "adoptPet" fail its "inputs" schema\n' +
+            '  /petId  Expected the value to satisfy at least one of the following options\n' +
+            '    - /petId  Expected an array with at least 2 items\n' +
+            '      /petId/0  Expected the value to satisfy at least one of the following options\n' +
+            '        - /petId/0  Expected an integer\n' +
+            '        - /petId/0  Expected a boolean\n' +
+            '    - /petId/0  Expected null\n',
+        );
+      });
     });
 
     it('should not validate the inputs with --no-validate-inputs', async function () {

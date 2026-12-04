@@ -66,16 +66,19 @@ const redactURL = (uri: string, redactor: Redactor): string =>
  * Masks what the Redactor masks in a URL, in every URL of a text: those of the servers
  * and of the source descriptions too, which an error message can quote before the
  * document has loaded. The end of a URL is the last character before a quote or a
- * space that is not punctuation.
+ * space that is not punctuation. Its start can follow any character, but is not the
+ * letter that ends a colour code.
  */
 export const maskURLs =
   (redactor: Redactor): Mask =>
   (text) =>
-    text.replace(/\b[a-z][a-z\d+.-]{0,20}:\/\/[^\s"<>\p{Cc}]*[^\s"<>\p{Cc}'`.,:;)]/giu, (url) =>
-      URL.canParse(url)
-        ? redactURL(url, redactor)
-        : // one with a typo: the userinfo and the whole query
-          url.replace(/(?<=:\/\/).*(?=@)|(?<=\?).*/g, CENSOR),
+    text.replace(
+      /(?<!\p{Cc}\[[\d;]{0,20})[a-z][a-z\d+.-]{0,20}:\/\/[^\s"<>\p{Cc}]*[^\s"<>\p{Cc}'`.,:;)]/giu,
+      (url) =>
+        URL.canParse(url)
+          ? redactURL(url, redactor)
+          : // one with a typo: the userinfo and the whole query
+            url.replace(/(?<=:\/\/).*(?=@)|(?<=\?).*/g, CENSOR),
     );
 
 /**
@@ -142,7 +145,8 @@ export const maskSecrets = (
 /**
  * The value as JSON, masked string by string rather than as a whole, so the result
  * stays valid JSON whatever the secrets are. Keys stay as they are: masking could
- * merge two members into one.
+ * merge two members into one. The control characters JSON allows as they are come out
+ * escaped: some terminals run them.
  */
 export const toMaskedJSON = (result: unknown, mask: Mask): string =>
   JSON.stringify(
@@ -158,4 +162,4 @@ export const toMaskedJSON = (result: unknown, mask: Mask): string =>
       return plain;
     },
     2,
-  );
+  ).replace(/[\x7f-\x9f]/g, (char) => `\\u00${char.charCodeAt(0).toString(16)}`);

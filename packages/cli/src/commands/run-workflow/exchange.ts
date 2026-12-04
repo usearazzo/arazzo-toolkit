@@ -20,11 +20,14 @@ export interface Exchange {
 
 /**
  * What stands for a body that is not text. Read from the raw body, as a redacted one
- * no longer tells its type.
+ * no longer tells its type. The runner reports a binary response without its body, so
+ * only the size tells that there is one.
  */
 export const bodyPlaceholder = (raw: unknown, size?: number): string | undefined => {
   const data: boolean =
-    typeof raw !== 'object' || raw === null || Array.isArray(raw) || isPlainObject(raw);
+    raw === undefined
+      ? !size
+      : typeof raw !== 'object' || raw === null || Array.isArray(raw) || isPlainObject(raw);
   if (data) return undefined;
   if (raw instanceof FormData) return '<multipart body>';
   let bytes = size;

@@ -4,6 +4,7 @@ import type {
   ArazzoRunner,
   ArazzoRunnerObserver,
   SchemaValidator,
+  SchemaViolation,
   WorkflowExecutionResult,
 } from '@usearazzo/runner';
 import type { Hyperjump, HyperjumpErrors } from '@usearazzo/runner/schema-validation/hyperjump';
@@ -106,6 +107,21 @@ const workflowIds = (runner: ArazzoRunner): string => {
   return ids.length > 0
     ? `Workflows in the document: ${ids.map(sanitizeLine).join(', ')}`
     : 'The document has no workflows';
+};
+
+// a line for the violation, and for that of a choice those of each alternative under it,
+// which a dash starts
+const violationLines = (violation: SchemaViolation): string[] => {
+  const { instanceLocation, message, alternatives = [] } = violation;
+  const location = instanceLocation === '' ? '(inputs)' : instanceLocation;
+  return [
+    `${sanitizeLine(location)}  ${sanitizeLine(message)}`,
+    ...alternatives.flatMap((alternative) =>
+      alternative
+        .flatMap(violationLines)
+        .map((line, index) => `${index === 0 ? '  - ' : '    '}${line}`),
+    ),
+  ];
 };
 
 const action = async (document: string, opts: RunWorkflowActionOptions): Promise<void> => {
@@ -270,11 +286,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
       writeError(
         `Error: the inputs of workflow "${sanitizeLine(error.workflowId)}" fail its "inputs" schema`,
       );
-      for (const violation of error.violations) {
-        const location =
-          violation.instanceLocation === '' ? '(inputs)' : violation.instanceLocation;
-        writeError(`  ${sanitizeLine(location)}  ${sanitizeLine(violation.message)}`);
-      }
+      for (const line of error.violations.flatMap(violationLines)) writeError(`  ${line}`);
     } else {
       writeError(`Error: ${errorMessage(error)}`);
       if (

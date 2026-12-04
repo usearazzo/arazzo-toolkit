@@ -8,6 +8,8 @@ import http from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { AddressInfo } from 'node:net';
 
+import { errorMessage } from '../../../src/commands/validate/action.ts';
+
 const execFileAsync = promisify(execFile);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -887,6 +889,20 @@ describe('usearazzo validate', function () {
       expect(code).to.equal(1);
       expect(stderr).to.include('Error: Failed to read Arazzo Document');
       expect(stderr).to.include('ENOENT');
+    });
+
+    it('should name the reasons of a cause that has errors but no message', function () {
+      const refused = ['::1', '127.0.0.1'].map((host) => new Error(`connect ECONNREFUSED ${host}`));
+      const messageFor = (cause: Error): string =>
+        errorMessage(new Error('fetch failed', { cause }));
+      expect(messageFor(new AggregateError(refused))).to.equal(
+        'fetch failed: connect ECONNREFUSED ::1; connect ECONNREFUSED 127.0.0.1',
+      );
+      expect(messageFor(new AggregateError(refused, 'refused'))).to.equal('fetch failed: refused');
+      expect(messageFor(new Error(''))).to.equal('fetch failed');
+      // the message has them already, as that of a document that cannot be downloaded
+      const said = refused.map(({ message }) => message).join(', ');
+      expect(errorMessage(new Error(said, { cause: new AggregateError(refused) }))).to.equal(said);
     });
 
     it('should fail cleanly for a file: URL with a host', async function () {
