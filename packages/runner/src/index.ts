@@ -109,6 +109,7 @@ export type { WorkflowExecutionStateOptions } from './state/WorkflowExecutionSta
 
 /* Schema validation */
 export { SchemaDialect } from './schema-validation/SchemaValidator.ts';
+export { default as WorkflowInputsValidator } from './schema-validation/WorkflowInputsValidator.ts';
 export type {
   SchemaValidator,
   SchemaValidationOptions,

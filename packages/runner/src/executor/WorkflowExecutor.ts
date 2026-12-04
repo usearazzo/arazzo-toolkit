@@ -32,11 +32,8 @@ import ArazzoWorkflowExtractor from '../extractor/ArazzoWorkflowExtractor.ts';
 import ArazzoWorkflowNormalizer from '../normalizer/ArazzoWorkflowNormalizer.ts';
 import OutputResolver from '../resolver/OutputResolver.ts';
 import WorkflowInputsResolver from '../resolver/WorkflowInputsResolver.ts';
-import {
-  SchemaDialect,
-  type SchemaValidator,
-  type SchemaViolation,
-} from '../schema-validation/SchemaValidator.ts';
+import type { SchemaValidator } from '../schema-validation/SchemaValidator.ts';
+import WorkflowInputsValidator from '../schema-validation/WorkflowInputsValidator.ts';
 import WorkflowParameterResolver from '../resolver/WorkflowParameterResolver.ts';
 import WorkflowExecutionState from '../state/WorkflowExecutionState.ts';
 import StepExecutor, {
@@ -58,8 +55,6 @@ import StepTransitionInterpreter, {
 } from './StepTransitionInterpreter.ts';
 import type { SelectedAction } from '../action/ActionResolver.ts';
 import ExecutionError, { type ExecutionErrorReason } from '../errors/ExecutionError.ts';
-import InvalidInputsError from '../errors/InvalidInputsError.ts';
-import InvalidSchemaError from '../errors/InvalidSchemaError.ts';
 import ResolverError from '../errors/ResolverError.ts';
 import { throwIfAborted } from './abort.ts';
 import EventChannel, { type UnstampedEvent } from '../observability/EventChannel.ts';
@@ -663,7 +658,7 @@ class WorkflowExecutor {
   readonly #outputResolver = new OutputResolver();
   readonly #parameterResolver = new WorkflowParameterResolver();
   readonly #inputsResolver = new WorkflowInputsResolver();
-  readonly #inputsValidator: SchemaValidator | undefined;
+  readonly #inputsValidator: WorkflowInputsValidator | undefined;
   // the inputs each workflow run ran with, defaults filled in, by its result:
   // what a caller records under `$workflows.{id}.inputs`. Beside the result
   // and not on it, since the events a trace is rebuilt from carry no inputs.
@@ -680,7 +675,8 @@ class WorkflowExecutor {
     this.#registry = options.registry;
     this.#workflowLocatorNormalizer = new ArazzoWorkflowLocatorNormalizer(options.registry);
     this.#normalizer = options.workflowNormalizer ?? new ArazzoWorkflowNormalizer();
-    this.#inputsValidator = options.inputsValidator;
+    this.#inputsValidator =
+      options.inputsValidator && new WorkflowInputsValidator(options.inputsValidator);
     this.#maxSteps = options.maxSteps ?? WorkflowExecutor.#DEFAULT_MAX_STEPS;
     this.#maxWorkflowDepth =
       options.maxWorkflowDepth ?? WorkflowExecutor.#DEFAULT_MAX_WORKFLOW_DEPTH;
@@ -942,7 +938,9 @@ class WorkflowExecutor {
     const resolved = this.#inputsResolver.resolve(workflow.inputs, inputs);
     // the inputs the workflow would run with, defaults included: a default
     // that fails its own schema is the document's mistake, and shows here.
-    await this.#validateInputs(workflow, resolved.inputs, workflowId, scope);
+    if (scope.validateInputs) {
+      await this.#inputsValidator?.validate(workflow.inputs, resolved.inputs, workflowId);
+    }
     const invocation: WorkflowInvocation = {
       ...entered,
       state: new WorkflowExecutionState({ inputs: resolved.inputs }),
@@ -1996,98 +1994,6 @@ class WorkflowExecutor {
       );
     }
     return this.#extractor.extract(document, workflowId);
-  }
-
-  /**
-   * Validates the inputs a workflow is entered with against its `inputs`
-   * schema, throwing {@link InvalidInputsError} with every violation when
-   * they fail it. Nothing is validated without a validator, without a schema,
-   * or when the run opted out.
-   *
-   * The validator is handed the schema as the normalizer left it,
-   * dereferenced, as a plain value, and the inputs in their JSON form (see
-   * {@link WorkflowExecutor.#jsonForm}). It rejects with {@link InvalidSchemaError} when it cannot
-   * use the schema, which is `ExecutionError.InvalidInputsSchema`; anything
-   * else it rejects with is the validator's own failure and is not caught.
-   */
-  async #validateInputs(
-    workflow: WorkflowElement,
-    inputs: Record<string, unknown>,
-    workflowId: string,
-    scope: RunScope,
-  ): Promise<void> {
-    if (this.#inputsValidator === undefined || !scope.validateInputs) return;
-    if (workflow.inputs === undefined) return;
-
-    let violations: readonly SchemaViolation[];
-    try {
-      violations = await this.#inputsValidator.validate(
-        toValue(workflow.inputs),
-        this.#jsonForm(inputs),
-        { dialect: SchemaDialect.JSONSchema202012 },
-      );
-    } catch (error: unknown) {
-      // by name too: a validator loaded from the other build of this package
-      // (CommonJS beside ES modules) throws that build's class
-      const invalidSchema =
-        error instanceof InvalidSchemaError ||
-        (error instanceof Error && error.name === InvalidSchemaError.name);
-      if (!invalidSchema) throw error;
-      throw new ExecutionError(
-        `the "inputs" schema of workflow "${workflowId}" cannot be used to validate its inputs`,
-        { workflowId, reason: ExecutionError.InvalidInputsSchema, cause: error },
-      );
-    }
-    if (violations.length === 0) return;
-
-    throw new InvalidInputsError(
-      `the inputs of workflow "${workflowId}" fail its "inputs" schema: ${violations
-        .map((violation) => violation.message)
-        .join('; ')}`,
-      { workflowId, violations },
-    );
-  }
-
-  /**
-   * The form of `value` a schema validator is shown: a JSON Schema describes
-   * JSON values, and inputs may hold more than that. The workflow itself runs
-   * with the inputs as they are.
-   *
-   * It is what `JSON.stringify` would write, without the writing:
-   *
-   * - a member that is `undefined`, a function or a symbol is left out, and
-   *   is `null` as an array item: an input that resolves to nothing is not
-   *   given;
-   * - a value with a `toJSON` method, a `Date` above all, is shown as that
-   *   method gives it;
-   * - any other object is shown as its own enumerable members.
-   *
-   * With one exception: binary data (a `Blob`, a `File`, an `ArrayBuffer` or a
-   * view of one) is shown as the string `[binary]`, without being read. A
-   * schema can say it is a string, and nothing about its content can be
-   * checked.
-   */
-  #jsonForm(value: unknown): unknown {
-    if (Array.isArray(value)) {
-      return value.map((item) => (this.#isLeftOut(item) ? null : this.#jsonForm(item)));
-    }
-    if (typeof value !== 'object' || value === null) return value;
-    if (value instanceof Blob || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
-      return '[binary]';
-    }
-    if ('toJSON' in value && typeof value.toJSON === 'function') {
-      return this.#jsonForm((value as { toJSON(): unknown }).toJSON());
-    }
-
-    return Object.fromEntries(
-      Object.entries(value)
-        .filter(([, member]) => !this.#isLeftOut(member))
-        .map(([name, member]) => [name, this.#jsonForm(member)]),
-    );
-  }
-
-  #isLeftOut(value: unknown): boolean {
-    return value === undefined || typeof value === 'function' || typeof value === 'symbol';
   }
 
   /**
