@@ -1,6 +1,7 @@
 import { Command, InvalidArgumentError, Option } from 'commander';
 
 import { examples } from '../../help.ts';
+import { parsePositiveInteger } from '../validate/index.ts';
 import action, { COULD_NOT_RUN, defaultFormat, formatChoices } from './action.ts';
 
 // --workflow-id and --inputs are given at most once: making them repeatable later
@@ -35,7 +36,20 @@ command
     collect,
   )
   .option('--no-validate-inputs', 'do not validate the inputs against the workflow inputs schema')
-  .option('--verbose', 'show the request and response of each step and the output values, masked')
+  .option(
+    '--timeout <ms>',
+    'stop the run, loading included, after this many milliseconds',
+    parsePositiveInteger,
+  )
+  .option('--max-steps <n>', 'stop the run after this many step attempts', parsePositiveInteger)
+  .option(
+    '--verbose',
+    'show the request and response of each step, the actions not taken and the output values; with json, add the requests and responses to the result',
+  )
+  .option(
+    '--no-mask-secrets',
+    'print credentials and other secrets as they are: for debugging on your own machine',
+  )
   .addOption(
     new Option('-f, --format <format>', 'output format')
       .choices(formatChoices)

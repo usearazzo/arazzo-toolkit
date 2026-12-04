@@ -1,0 +1,180 @@
+import { isPlainObject } from 'ramda-adjunct';
+import type {
+  ArazzoRunnerEvent,
+  OpenAPIOperationRequestSettledEvent,
+  OpenAPIOperationRequestStartEvent,
+  WorkflowExecutionResult,
+} from '@usearazzo/runner';
+
+import type { Redact } from './output.ts';
+
+/**
+ * A request of a step and its response, as the runner reported them: with
+ * credentials, so only a redacted copy is ever printed.
+ */
+export interface Exchange {
+  readonly sent: OpenAPIOperationRequestStartEvent;
+  received?: OpenAPIOperationRequestSettledEvent;
+}
+
+/**
+ * What stands for a body that is not text. Read from the raw body, as a redacted one
+ * no longer tells its type.
+ */
+export const bodyPlaceholder = (raw: unknown, size?: number): string | undefined => {
+  const data: boolean =
+    typeof raw !== 'object' || raw === null || Array.isArray(raw) || isPlainObject(raw);
+  if (data) return undefined;
+  if (raw instanceof FormData) return '<multipart body>';
+  let bytes = size;
+  if (raw instanceof Blob) bytes = raw.size;
+  else if (raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) bytes = raw.byteLength;
+  return bytes === undefined ? '<binary body>' : `<binary body, ${bytes} bytes>`;
+};
+
+/**
+ * The value of a redacted body: a JSON object or array, also one sent as text, as the
+ * data it holds, anything else as it is, and undefined for an empty one.
+ */
+export const bodyValue = (redacted: unknown): unknown => {
+  if (redacted === null || redacted === '') return undefined;
+  if (typeof redacted === 'string') {
+    try {
+      const value: unknown = JSON.parse(redacted);
+      if (typeof value === 'object' && value !== null) return value;
+    } catch {
+      // not JSON: the text as it is
+    }
+  }
+  return redacted;
+};
+
+// an exchange as the JSON report has it
+const exchangeRecord = ({ sent, received }: Exchange, redact: Redact) => {
+  const { method, url, headers, body } = redact(sent).request;
+  const request = {
+    method,
+    url,
+    headers,
+    body: bodyPlaceholder(sent.request.body) ?? bodyValue(body),
+  };
+  if (!received) return { request };
+  const { response } = redact(received);
+  return {
+    request,
+    response: {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+      body: bodyPlaceholder(received.response.body, response.size) ?? bodyValue(response.body),
+      size: response.size,
+    },
+    durationMs: received.timestamp - sent.timestamp,
+  };
+};
+
+// the workflow runs and steps of the result, in the order the result has them
+interface WorkflowTrace {
+  readonly dependencies: WorkflowTrace[];
+  readonly steps: StepTrace[];
+  transferredTo?: WorkflowTrace;
+}
+
+interface StepTrace {
+  readonly exchanges: Exchange[];
+  readonly subWorkflows: WorkflowTrace[];
+  // the workflows run by what the retry actions of the step reference
+  readonly referenced: WorkflowTrace[];
+  // while such a reference runs
+  inReference: boolean;
+}
+
+/**
+ * Collects the exchanges of a run for the JSON report. The result carries no ids to
+ * match events by, so the events are nested the way the runner nests the result, and
+ * each step of it then finds its exchanges at its own place.
+ */
+export class ExchangeCollector {
+  // the workflows in progress, innermost last
+  readonly #open: WorkflowTrace[] = [];
+  // the workflow that settled last: once the run is over, the one asked for
+  #settled?: WorkflowTrace;
+  // a prerequisite runs once, and is in the result of every workflow that needs it
+  readonly #dependencies = new Map<string, WorkflowTrace>();
+
+  readonly observer = (event: ArazzoRunnerEvent): void => {
+    const workflow = this.#open.at(-1);
+    const step = workflow?.steps.at(-1);
+    switch (event.type) {
+      case 'workflow:start': {
+        const started: WorkflowTrace = { dependencies: [], steps: [] };
+        if (event.via === 'goto') workflow!.transferredTo = started;
+        if (event.via === 'step' || event.via === 'retry') {
+          (step!.inReference ? step!.referenced : step!.subWorkflows).push(started);
+        }
+        this.#open.push(started);
+        break;
+      }
+      case 'workflow:settled':
+        this.#settled = this.#open.pop();
+        break;
+      case 'dependency:settled': {
+        const id = JSON.stringify([event.dependency.documentURI, event.dependency.workflowId]);
+        if (!event.memoized) this.#dependencies.set(id, this.#settled!);
+        workflow!.dependencies.push(this.#dependencies.get(id)!);
+        break;
+      }
+      case 'step:start':
+        workflow!.steps.push({
+          exchanges: [],
+          subWorkflows: [],
+          referenced: [],
+          inReference: false,
+        });
+        break;
+      case 'retry:reference:start':
+        step!.inReference = true;
+        break;
+      case 'retry:reference:settled':
+        step!.inReference = false;
+        break;
+      case 'openapi:operation:request:start':
+        if (!step!.inReference) step!.exchanges.push({ sent: event });
+        break;
+      case 'openapi:operation:request:settled':
+        if (!step!.inReference) step!.exchanges.at(-1)!.received = event;
+        break;
+      default:
+        break;
+    }
+  };
+
+  /**
+   * Adds its `exchanges` to each step of the result, at every depth.
+   */
+  addTo(
+    result: WorkflowExecutionResult,
+    redact: Redact,
+    trace: WorkflowTrace = this.#settled!,
+  ): void {
+    result.dependencies?.forEach((dependency, index) => {
+      this.addTo(dependency, redact, trace.dependencies[index]);
+    });
+    result.steps.forEach((step, index) => {
+      const { exchanges, subWorkflows, referenced } = trace.steps[index];
+      step.subWorkflows?.forEach((subWorkflow, position) => {
+        this.addTo(subWorkflow, redact, subWorkflows[position]);
+      });
+      // a reference to a step that sends a request has no workflow in the result
+      step.retryReferences
+        ?.flatMap(({ subWorkflow }) => subWorkflow ?? [])
+        .forEach((subWorkflow, position) => {
+          this.addTo(subWorkflow, redact, referenced[position]);
+        });
+      Object.assign(step, {
+        exchanges: exchanges.map((exchange) => exchangeRecord(exchange, redact)),
+      });
+    });
+    if (result.transferredTo) this.addTo(result.transferredTo, redact, trace.transferredTo);
+  }
+}

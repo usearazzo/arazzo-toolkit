@@ -1,0 +1,112 @@
+arazzo: 1.0.1
+info:
+  title: Runs that go on after a failed step
+  version: 1.0.0
+sourceDescriptions:
+  - name: petstore
+    url: ./petstore.openapi.yaml
+    type: openapi
+workflows:
+  - workflowId: prepare
+    steps:
+      - stepId: login
+        operationId: login
+        requestBody:
+          contentType: application/json
+          payload:
+            username: alice
+            password: secret
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          token: $response.body#/token
+    outputs:
+      token: $steps.login.outputs.token
+  - workflowId: main
+    steps:
+      - stepId: callPrepare
+        workflowId: prepare
+        outputs:
+          token: $outputs.token
+      - stepId: flaky
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 2
+          - name: Authorization
+            in: header
+            value: $steps.callPrepare.outputs.token
+        successCriteria:
+          - condition: $response.body#/status == 'available'
+        onFailure:
+          - name: again
+            type: retry
+            retryLimit: 1
+            retryAfter: 0.1
+            criteria:
+              - condition: $statusCode == 200
+          - name: skipToLast
+            type: goto
+            stepId: last
+      - stepId: skipped
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+        outputs:
+          petName: $response.body#/name
+      - stepId: last
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+          - name: Authorization
+            in: header
+            value: $steps.callPrepare.outputs.token
+        outputs:
+          petName: $response.body#/name
+    outputs:
+      petName: $steps.last.outputs.petName
+      missing: $steps.skipped.outputs.petName
+  # the step fails with the workflow it calls, not by a criterion of its own
+  - workflowId: failedCall
+    steps:
+      - stepId: called
+        workflowId: unauthorized
+        onFailure:
+          - name: carryOn
+            type: goto
+            workflowId: prepare
+  - workflowId: unauthorized
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $statusCode < 400
+          - condition: $statusCode == 401
+  # the retry actions are taken in turn, each up to its own limit
+  - workflowId: slow
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - name: atOnce
+            type: retry
+          - name: muchLater
+            type: retry
+            retryLimit: 2
+            retryAfter: 600

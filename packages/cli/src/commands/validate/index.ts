@@ -4,7 +4,7 @@ import { examples } from '../../help.ts';
 import action, { defaultFailSeverity, failSeverityChoices } from './action.ts';
 import { defaultFormat, formatChoices } from './formatters/index.ts';
 
-const parseMaxProblems = (value: string): number => {
+export const parsePositiveInteger = (value: string): number => {
   const parsed = Number.parseInt(value, 10);
   if (!/^\d+$/.test(value) || parsed < 1) {
     throw new InvalidArgumentError('must be a positive integer.');
@@ -33,7 +33,7 @@ command
     'do not load a JavaScript configuration file (also USEARAZZO_JS_CONFIG=false)',
   )
   .option('--json-schema-validation', 'enable JSON Schema (AJV) validation')
-  .option('--max-problems <n>', 'maximum number of problems to report', parseMaxProblems)
+  .option('--max-problems <n>', 'maximum number of problems to report', parsePositiveInteger)
   .addOption(
     new Option('--fail-severity <severity>', 'minimum diagnostic severity that fails the run')
       .choices(failSeverityChoices)

@@ -53,3 +53,25 @@ workflows:
         workflowId: prepare
         successCriteria:
           - condition: $statusCode == 200
+  # a prerequisite that another prerequisite needs too
+  - workflowId: shared
+    dependsOn:
+      - dependent
+      - prepare
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 4
+  - workflowId: dependent
+    dependsOn:
+      - prepare
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 5

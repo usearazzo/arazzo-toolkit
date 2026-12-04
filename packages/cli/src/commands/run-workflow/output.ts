@@ -1,12 +1,15 @@
 import { unescape } from 'node:querystring';
 import { omit } from 'ramda';
 import { isPlainObject } from 'ramda-adjunct';
-import type { OpenAPIOperationSecurities, Redactor } from '@usearazzo/runner';
+import type { ArazzoRunnerEvent, OpenAPIOperationSecurities, Redactor } from '@usearazzo/runner';
 
 // Redactor.CENSOR, written out as the runner is loaded lazily
 export const CENSOR = 'REDACTED';
 
 export type Mask = (text: string) => string;
+
+// the event as it may be printed: masked by the Redactor, or as it is
+export type Redact = <E extends ArazzoRunnerEvent>(event: E) => E;
 
 // text of the document or of an API can carry terminal control sequences, which
 // erase lines or print a fake result: every control character but the line feed

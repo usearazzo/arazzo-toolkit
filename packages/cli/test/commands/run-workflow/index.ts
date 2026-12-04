@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 
 import { supportsBuiltInValidator } from '../../../src/commands/run-workflow/action.ts';
+import { bodyPlaceholder } from '../../../src/commands/run-workflow/exchange.ts';
 import { maskSecrets, toMaskedJSON } from '../../../src/commands/run-workflow/output.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -24,16 +25,19 @@ const env = { ...baseEnv, NO_COLOR: '1' };
 
 const inputs = { username: 'alice', password: 'secret', petId: 1 };
 // the summary of an adoptPet run whose login fails
-const noOutputsSummary = [
-  '',
-  'Summary',
-  '  Workflow  adoptPet failed',
-  '  Steps     1 failed, 1 total',
-  '  Criteria  1 failed, 1 total',
-  '  Time      N ms',
-  '  Outputs   none',
-  '',
-].join('\n');
+const noOutputsSummary = (api: string): string =>
+  [
+    '',
+    'Summary',
+    '  Workflow  adoptPet failed',
+    `  Server    ${new URL(api).origin}`,
+    '  Steps     1 failed, 1 total',
+    '  Criteria  1 failed, 1 total',
+    '  Time      N ms',
+    '  Outputs   none',
+    '            not set: petName, token',
+    '',
+  ].join('\n');
 const inline = (value: Record<string, unknown>): string => JSON.stringify(value);
 // durations vary from run to run
 const withoutDurations = (stdout: string): string => stdout.replace(/\b\d+ ms\b/g, 'N ms');
@@ -164,17 +168,16 @@ describe('usearazzo run-workflow', function () {
         'Running workflow adoptPet',
         `from ${document}`,
         '',
-        `✔ Step login  POST ${api}/login  (N ms)`,
-        '    Success criteria',
-        '      ✔ $statusCode == 200',
+        '✔ Step login  POST /login  (N ms)',
+        '    ✔ success criterion  $statusCode == 200',
         '',
-        `✔ Step getPet  GET ${api}/pets/1  (N ms)`,
-        '    Success criteria',
-        '      ✔ $statusCode == 200',
-        "      ✔ $response.body#/status == 'available'",
+        '✔ Step getPet  GET /pets/{petId}  (N ms)',
+        '    ✔ success criterion  $statusCode == 200',
+        "    ✔ success criterion  $response.body#/status == 'available'",
         '',
         'Summary',
         '  Workflow  adoptPet completed',
+        `  Server    ${new URL(api).origin}`,
         '  Steps     2 passed, 2 total',
         '  Criteria  3 passed, 3 total',
         '  Time      N ms',
@@ -196,12 +199,15 @@ describe('usearazzo run-workflow', function () {
         inline({ ...inputs, petId: 2 }),
       ]);
       expect(code).to.equal(1);
-      expect(stdout).to.match(/\n✖ Step getPet {2}GET \S+\/pets\/2 {2}\(\d+ ms\)\n/);
+      expect(withoutDurations(stdout)).to.include('\n✖ Step getPet  GET /pets/{petId}  (N ms)\n');
       expect(stdout).to.include(
-        '      ✖ $response.body#/status == \'available\'\n          actual value: "sold"\n',
+        '\n    ✖ success criterion  $response.body#/status == \'available\'\n        actual value: "sold"\n',
       );
+      // the failed step is right above the summary
+      expect(stdout).to.not.include('\nFailed\n');
       expect(stdout).to.include(
         '\n  Workflow  adoptPet failed\n' +
+          `  Server    ${new URL(api).origin}\n` +
           '  Steps     1 passed, 1 failed, 2 total\n' +
           '  Criteria  2 passed, 1 failed, 3 total\n',
       );
@@ -219,7 +225,7 @@ describe('usearazzo run-workflow', function () {
       ]);
       expect(code).to.equal(1);
       const summary = withoutDurations(stdout.slice(stdout.indexOf('\nSummary\n')));
-      expect(summary).to.equal(noOutputsSummary);
+      expect(summary).to.equal(noOutputsSummary(api));
     });
 
     it('should show every value an unmet criterion saw', async function () {
@@ -231,8 +237,8 @@ describe('usearazzo run-workflow', function () {
         api,
       ]);
       expect(stdout).to.include(
-        "\n      ✖ $statusCode == 200 || $method == 'POST'\n" +
-          '          actual values: $statusCode = 401, $method = "GET"\n',
+        "\n    ✖ success criterion  $statusCode == 200 || $method == 'POST'\n" +
+          '        actual values: $statusCode = 401, $method = "GET"\n',
       );
     });
   });
@@ -252,6 +258,7 @@ describe('usearazzo run-workflow', function () {
         expect(count).to.equal(3);
         expect(withoutDurations(stdout)).to.include(
           '\n  Workflow  recovered ended\n' +
+            `  Server    ${origin}\n` +
             '  Steps     1 passed, 1 failed, 2 total\n' +
             '  Criteria  1 passed, 1 failed, 2 total\n',
         );
@@ -265,9 +272,86 @@ describe('usearazzo run-workflow', function () {
       await withServer(ok, async (origin) => {
         const { stdout } = await run([summary, '-w', 'unchecked', '--server', origin]);
         expect(withoutDurations(stdout)).to.include(
-          '\n  Workflow  unchecked completed\n  Steps     1 passed, 1 total\n  Time      N ms\n',
+          `\n  Workflow  unchecked completed\n  Server    ${origin}\n  Steps     1 passed, 1 total\n  Time      N ms\n`,
         );
       });
+    });
+  });
+
+  describe('failed steps the run goes on from', function () {
+    const recovery = path.join(fixtures, 'recovery.arazzo.yaml');
+
+    it('should show every attempt, and list the failure before the summary', async function () {
+      const { stdout, code } = await run([recovery, '-w', 'main', '--server', api]);
+      expect(code).to.equal(0);
+      const attempt = [
+        '✖ Step flaky  GET /pets/{petId}  (N ms)',
+        "    ✖ success criterion  $response.body#/status == 'available'",
+        '        actual value: "sold"',
+        '',
+      ];
+      expect(withoutDurations(stdout).split('\n')).to.deep.equal([
+        'Running workflow main',
+        `from ${recovery}`,
+        '',
+        'Step callPrepare runs workflow prepare',
+        '',
+        '  ✔ Step login  POST /login  (N ms)',
+        '      ✔ success criterion  $statusCode == 200',
+        '',
+        '✔ Step callPrepare  (N ms)',
+        '',
+        ...attempt,
+        '↻ Retrying step flaky after N ms (attempt 2 of 2)',
+        '    ✔ when $statusCode == 200',
+        '',
+        ...attempt,
+        '→ Failure action skipToLast: go to step last',
+        '',
+        '✔ Step last  GET /pets/{petId}  (N ms)',
+        '',
+        'Failed',
+        '  ✖ Step flaky  $response.body#/status == \'available\'  actual value: "sold"',
+        '',
+        'Summary',
+        '  Workflow  main completed',
+        `  Server    ${new URL(api).origin}`,
+        '  Steps     3 passed, 1 failed, 4 total',
+        '  Criteria  1 passed, 1 failed, 2 total',
+        '  Time      N ms',
+        '  Outputs   petName',
+        '            not set: missing',
+        '',
+      ]);
+      // an attempt's time is its own, the wait for the next one is not in it
+      const times = [...stdout.matchAll(/✖ Step flaky.*\((\d+) ms\)/g)];
+      expect(times.map(([, time]) => Number(time) < 100)).to.deep.equal([true, true]);
+    });
+
+    it('should show the request and response of every attempt with --verbose', async function () {
+      const { stdout } = await run([recovery, '-w', 'main', '--server', api, '--verbose']);
+      const [, first, second] = withoutDurations(stdout).split('✖ Step flaky  GET /pets/{petId}');
+      for (const attempt of [first, second]) {
+        expect(attempt).to.include(`\n    Request\n    │ GET ${api}/pets/2\n`);
+        expect(attempt).to.include('\n    │   "status": "sold"\n');
+        expect(attempt).to.include("\n    │ ✖ $response.body#/status == 'available'\n");
+      }
+      expect(first).to.match(
+        /\n\n↻ Retrying step flaky after N ms \(attempt 2 of 2\)\n {4}✔ when \$statusCode == 200\n\n$/,
+      );
+      expect(second).to.include('\n\n→ Failure action skipToLast: go to step last\n\n');
+      expect(stdout).to.include('\n  Outputs   petName = Rex\n            not set: missing\n');
+    });
+
+    it('should list every unmet criterion, and a step that failed without one', async function () {
+      const { stdout } = await run([recovery, '-w', 'failedCall', '--server', api]);
+      expect(stdout).to.include(
+        '\n\nFailed\n' +
+          '  ✖ Step getPet of workflow unauthorized  $statusCode == 200  actual value: 401\n' +
+          '  ✖ Step getPet of workflow unauthorized  $statusCode < 400  actual value: 401\n' +
+          '  ✖ Step called\n' +
+          '\nSummary\n',
+      );
     });
   });
 
@@ -284,32 +368,34 @@ describe('usearazzo run-workflow', function () {
       await withServer(flaky, async (origin) => {
         const { stdout, code } = await run([subWorkflows, '-w', 'main', '--server', origin]);
         expect(code).to.equal(0);
-        expect(withoutDurations(stdout).split('\n').slice(2, -6)).to.deep.equal([
+        expect(withoutDurations(stdout).split('\n').slice(2, -8)).to.deep.equal([
           '',
-          '↳ Running workflow prepare (required to run first)',
+          'Workflow main first needs workflow prepare',
           '',
-          `  ✔ Step getPet  GET ${origin}/pets/1  (N ms)`,
+          '  ✔ Step getPet  GET /pets/{petId}  (N ms)',
           '',
-          '↳ Running workflow prepare (called before a retry)',
+          '✖ Step retried  GET /pets/{petId}  (N ms)',
+          '    ✖ success criterion  $statusCode == 200',
+          '        actual value: 500',
           '',
-          `  ✔ Step getPet  GET ${origin}/pets/1  (N ms)`,
+          '↻ Retrying step retried (attempt 2 of 2)',
           '',
-          `✔ Step retried  GET ${origin}/pets/2 (2 attempts)  (N ms)`,
-          '    Success criteria',
-          '      ✔ $statusCode == 200',
+          'The retry of step retried first runs workflow prepare',
           '',
-          '↳ Running workflow prepare (called by a step)',
+          '  ✔ Step getPet  GET /pets/{petId}  (N ms)',
           '',
-          `  ✔ Step getPet  GET ${origin}/pets/1  (N ms)`,
+          '✔ Step retried  GET /pets/{petId}  (N ms)',
+          '    ✔ success criterion  $statusCode == 200',
+          '',
+          'Step called runs workflow prepare',
+          '',
+          '  ✔ Step getPet  GET /pets/{petId}  (N ms)',
           '',
           '✔ Step called  (N ms)',
-          '    Success actions',
-          '      → continue  goto workflow finish',
           '',
-          '↳ Running workflow finish (continued from a step)',
+          '→ Success action continue: go to workflow finish',
           '',
-          `  ✔ Step getPet  GET ${origin}/pets/3  (N ms)`,
-          '',
+          '  ✔ Step getPet  GET /pets/{petId}  (N ms)',
         ]);
       });
     });
@@ -330,9 +416,8 @@ describe('usearazzo run-workflow', function () {
           // a step without a request prints the same in both modes
           expect(withoutDurations(stdout)).to.include(
             '\n\n✖ Step called  (N ms)\n' +
-              '    Success criteria\n' +
-              '      ✖ $statusCode == 200\n' +
-              '          reason: Runtime expression "$statusCode" is not available: ',
+              '    ✖ success criterion  $statusCode == 200\n' +
+              '        reason: Runtime expression "$statusCode" is not available: ',
           );
         },
       );
@@ -342,27 +427,22 @@ describe('usearazzo run-workflow', function () {
   describe('actions', function () {
     const actions = path.join(fixtures, 'actions.arazzo.yaml');
 
-    it('should show the action taken, and those whose criteria were not met', async function () {
+    it('should show the actions taken, with their criteria', async function () {
       const { stdout, code } = await run([actions, '-w', 'stepActions', '--server', api]);
       expect(code).to.equal(0);
-      expect(withoutDurations(stdout).split('\n').slice(3, -5)).to.deep.equal([
-        `✔ Step first  GET ${api}/pets/1  (N ms)`,
-        '    Success criteria',
-        '      ✔ $statusCode == 401',
-        '    Success actions',
-        '      → skipAhead  goto step last',
-        '          ✔ $statusCode == 401',
+      expect(withoutDurations(stdout).split('\n').slice(3, -6)).to.deep.equal([
+        '✔ Step first  GET /pets/{petId}  (N ms)',
+        '    ✔ success criterion  $statusCode == 401',
         '',
-        `✖ Step last  GET ${api}/pets/3  (N ms)`,
-        '    Success criteria',
-        '      ✖ $statusCode == 200',
-        '          actual value: 401',
-        '    Failure actions',
-        '      → giveUp  end',
-        '          ✔ $statusCode == 401',
-        '      action 1  not taken',
-        '          ✖ $statusCode == 503',
-        '              actual value: 401',
+        '→ Success action skipAhead: go to step last',
+        '    ✔ when $statusCode == 401',
+        '',
+        '✖ Step last  GET /pets/{petId}  (N ms)',
+        '    ✖ success criterion  $statusCode == 200',
+        '        actual value: 401',
+        '',
+        '→ Failure action giveUp: end the workflow',
+        '    ✔ when $statusCode == 401',
         '',
         'Summary',
       ]);
@@ -370,26 +450,32 @@ describe('usearazzo run-workflow', function () {
       expect(stdout).to.include('\n  Criteria  1 passed, 1 failed, 2 total\n');
     });
 
-    it('should show them in a block of their own with --verbose', async function () {
+    it('should show those considered but not taken too with --verbose', async function () {
       const { stdout } = await run([actions, '-w', 'stepActions', '--server', api, '--verbose']);
       expect(stdout).to.include(
         '\n\n    Success criteria\n' +
-          '    │ ✔ $statusCode == 401\n' +
+          '    │ ✖ $statusCode == 200\n' +
+          '    │     actual value: 401\n' +
           '\n' +
-          '    Success actions\n' +
-          '    │ → skipAhead  goto step last\n' +
-          '    │     ✔ $statusCode == 401\n\n',
+          'Failure action 1: not taken\n' +
+          '    ✖ when $statusCode == 503\n' +
+          '        actual value: 401\n' +
+          '\n' +
+          '→ Failure action giveUp: end the workflow\n' +
+          '    ✔ when $statusCode == 401\n\n',
       );
     });
 
     it('should show those of the workflow and of the components', async function () {
-      const { stdout } = await run([actions, '-w', 'inheritedActions', '--server', api]);
+      const { stdout } = await run([
+        ...[actions, '-w', 'inheritedActions', '--server', api, '--verbose'],
+      ]);
       expect(stdout).to.include(
-        '\n    Success actions\n' +
-          '      → done  end\n' +
-          '      wasCreated  not taken\n' +
-          '          ✖ $statusCode == 201\n' +
-          '              actual value: 401\n',
+        '\nSuccess action wasCreated: not taken\n' +
+          '    ✖ when $statusCode == 201\n' +
+          '        actual value: 401\n' +
+          '\n' +
+          '→ Success action done: end the workflow\n',
       );
     });
   });
@@ -484,7 +570,7 @@ describe('usearazzo run-workflow', function () {
       ]);
       expect(code).to.equal(0);
       expect(exchange(stdout, 'login')).to.deep.equal([
-        `✔ Step login  POST ${api}/login  (N ms)`,
+        '✔ Step login  POST /login  (N ms)',
         '',
         '    Request',
         `    │ POST ${api}/login`,
@@ -509,7 +595,7 @@ describe('usearazzo run-workflow', function () {
         '',
       ]);
       expect(exchange(stdout, 'getPet')).to.deep.equal([
-        `✔ Step getPet  GET ${api}/pets/1  (N ms)`,
+        '✔ Step getPet  GET /pets/{petId}  (N ms)',
         '',
         '    Request',
         `    │ GET ${api}/pets/1`,
@@ -555,7 +641,7 @@ describe('usearazzo run-workflow', function () {
       );
       expect(stdout).to.include('\n    │ ✖ $statusCode == 200\n    │     actual value: 401\n');
       const summary = withoutDurations(stdout.slice(stdout.indexOf('\nSummary\n')));
-      expect(summary).to.equal(noOutputsSummary);
+      expect(summary).to.equal(noOutputsSummary(api));
     });
 
     it('should colour the step and status lines when colour is forced', async function () {
@@ -593,6 +679,32 @@ describe('usearazzo run-workflow', function () {
       expect(stdout).to.include(`${green}\u001b[2mREDACTED\u001b[22m`);
     });
 
+    it('should colour an unmet criterion red as a whole when colour is forced', async function () {
+      const colourful = (file: string, args: string[]): Promise<string> =>
+        new Promise((resolve) => {
+          execFile(
+            'node',
+            [bin, 'run-workflow', path.join(fixtures, file), '--server', api, ...args],
+            { env: { ...baseEnv, FORCE_COLOR: '3', COLORTERM: 'truecolor' }, cwd: emptyCwd },
+            (_error, out) => resolve(out),
+          );
+        });
+      const red = (text: string): string => `\u001b[31m${text}\u001b[39m`;
+      const green = (text: string): string => `\u001b[38;2;95;143;107m${text}\u001b[39m`;
+      const dim = (text: string): string => `\u001b[2m${text}\u001b[22m`;
+      const why = `${dim('actual value:')} ${green('401')}`;
+
+      const normal = await colourful('recovery.arazzo.yaml', ['-w', 'failedCall']);
+      const criterion = `${red('✖')} ${dim('success criterion  ')}${red('$statusCode == 200')}\n`;
+      expect(normal).to.include(`${criterion}          ${why}\n`);
+      expect(normal).to.include(`  ${red('$statusCode == 200')}  ${why}\n`);
+      expect(normal).to.include(`${dim('success criterion  ')}${green('$statusCode == 401')}\n`);
+
+      const verbose = await colourful('actions.arazzo.yaml', ['-w', 'stepActions', '--verbose']);
+      expect(verbose).to.include(`${red('│')} ${red('✖')} ${red('$statusCode == 200')}\n`);
+      expect(verbose).to.include(`${red('✖')} ${dim('when ')}${red('$statusCode == 503')}\n`);
+    });
+
     it('should not colour anything with NO_COLOR or --no-color, even under FORCE_COLOR', async function () {
       const colourful = (extraEnv: Record<string, string>, extraArgs: string[]): Promise<string> =>
         new Promise((resolve) => {
@@ -625,27 +737,259 @@ describe('usearazzo run-workflow', function () {
         expect(out).to.not.include(escape);
       }
     });
+  });
 
-    for (const format of [['--json'], ['--format', 'json']]) {
-      it(`should fail with exit code 2 together with ${format.join(' ')}`, async function () {
+  describe('--verbose option with --format json', function () {
+    interface ReportedExchange {
+      request: { url: string };
+      response: { headers?: Record<string, string>; body?: unknown };
+      durationMs?: number;
+    }
+    interface Report {
+      steps: {
+        exchanges?: ReportedExchange[];
+        subWorkflows?: Report[];
+        retryReferences?: { subWorkflow?: Report }[];
+      }[];
+      dependencies?: Report[];
+      transferredTo?: Report;
+    }
+
+    it('should add the exchanges of each step, one per attempt, masked', async function () {
+      const { stdout, code } = await run([
+        ...[path.join(fixtures, 'recovery.arazzo.yaml'), '-w', 'main', '--server', api],
+        ...['--verbose', '--json'],
+      ]);
+      expect(code).to.equal(0);
+      const [callPrepare, flaky] = (JSON.parse(stdout) as Report).steps;
+      expect(callPrepare.exchanges).to.deep.equal([]);
+      expect(callPrepare.subWorkflows![0].steps[0].exchanges).to.have.lengthOf(1);
+      const [login] = callPrepare.subWorkflows![0].steps[0].exchanges!;
+      expect(login.durationMs).to.be.above(0);
+      expect(login.response.headers).to.include({ 'content-type': 'application/json' });
+      delete login.durationMs;
+      delete login.response.headers;
+      expect(login).to.deep.equal({
+        request: {
+          method: 'POST',
+          url: `${api}/login`,
+          headers: { 'Content-Type': 'application/json', accept: 'application/json' },
+          body: { username: 'alice', password: 'REDACTED' },
+        },
+        response: { status: 200, statusText: 'OK', body: { token: 'REDACTED' }, size: 19 },
+      });
+      expect(flaky.exchanges).to.have.lengthOf(2);
+      for (const exchange of flaky.exchanges!) {
+        expect(exchange).to.have.nested.property('request.headers.Authorization', 'REDACTED');
+        expect(exchange).to.not.have.nested.property('request.body');
+        expect(exchange).to.have.deep.nested.property('response.body', {
+          name: 'Tom',
+          status: 'sold',
+        });
+      }
+      expect(stdout).to.not.include('tok-123');
+    });
+
+    it('should add them at their place, however a workflow was entered', async function () {
+      let count = 0;
+      // each response says which request it answers
+      const counting = http.createServer((req, res) => {
+        count += 1;
+        res.writeHead(count === 2 ? 500 : 200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify([count]));
+      });
+      await withServer(counting, async (origin) => {
+        const { stdout } = await run([
+          ...[path.join(fixtures, 'sub-workflows.arazzo.yaml'), '-w', 'main', '--server', origin],
+          ...['--verbose', '--json'],
+        ]);
+        const answered = (report?: Report): unknown[] =>
+          report!.steps.map((step) => step.exchanges!.map((exchange) => exchange.response.body));
+        const report = JSON.parse(stdout) as Report;
+        const [retried, called] = report.steps;
+        expect(answered(report.dependencies![0])).to.deep.equal([[[1]]]);
+        expect(answered(report)).to.deep.equal([[[2], [4]], []]);
+        expect(answered(retried.retryReferences![0].subWorkflow)).to.deep.equal([[[3]]]);
+        expect(answered(called.subWorkflows![0])).to.deep.equal([[[5]]]);
+        expect(answered(report.transferredTo)).to.deep.equal([[[6]]]);
+      });
+    });
+
+    it('should add those of a prerequisite wherever the result has it', async function () {
+      const { stdout } = await run([
+        ...[path.join(fixtures, 'sub-workflows.arazzo.yaml'), '-w', 'shared', '--server', api],
+        ...['--verbose', '--json'],
+      ]);
+      expect(requests.map((request) => request.url)).to.deep.equal([
+        '/api/pets/1',
+        '/api/pets/5',
+        '/api/pets/4',
+      ]);
+      const report = JSON.parse(stdout) as Report;
+      const [dependent, prepare] = report.dependencies!;
+      for (const { steps } of [prepare, dependent.dependencies![0]]) {
+        expect(steps[0].exchanges).to.have.lengthOf(1);
+      }
+      expect(prepare).to.deep.equal(dependent.dependencies![0]);
+    });
+
+    it('should leave out the request of a step that a retry references', async function () {
+      const ok = http.createServer((req, res) => {
+        res.writeHead(req.url === '/pets/999' ? 204 : 500).end();
+      });
+      await withServer(ok, async (origin) => {
+        const { stdout } = await run([
+          ...[path.join(fixtures, 'retry-reference.arazzo.yaml'), '-w', 'lookUp'],
+          ...['--server', origin, '--verbose', '--json'],
+        ]);
+        const { exchanges } = (JSON.parse(stdout) as Report).steps[0];
+        expect(exchanges!.map(({ request }) => request.url)).to.deep.equal([
+          `${origin}/pets/1`,
+          `${origin}/pets/1`,
+        ]);
+      });
+    });
+  });
+
+  describe('bodyPlaceholder', function () {
+    it('should stand for a body that is not text, in both formats', function () {
+      expect(bodyPlaceholder(new FormData())).to.equal('<multipart body>');
+      expect(bodyPlaceholder(new Blob(['abc']))).to.equal('<binary body, 3 bytes>');
+      expect(bodyPlaceholder(new Uint8Array(2))).to.equal('<binary body, 2 bytes>');
+      expect(bodyPlaceholder(new ReadableStream())).to.equal('<binary body>');
+      for (const body of ['text', 5, undefined, null, {}, []]) {
+        expect(bodyPlaceholder(body)).to.equal(undefined);
+      }
+    });
+  });
+
+  describe('--no-mask-secrets option', function () {
+    const adoptPet = (): string[] => [
+      ...[document, '-w', 'adoptPet', '--server', api, '--inputs', inline(inputs)],
+      ...['--verbose', '--no-mask-secrets'],
+    ];
+
+    it('should print every value as it is', async function () {
+      const { stdout } = await run(adoptPet());
+      expect(stdout).to.include('\n    │   "password": "secret"\n');
+      expect(stdout).to.include('\n    │ Authorization: tok-123\n');
+      expect(stdout).to.include('\n            token = tok-123\n');
+      expect(stdout).to.not.include('REDACTED');
+    });
+
+    it('should do so in the JSON result', async function () {
+      const { stdout } = await run([...adoptPet(), '--json']);
+      const { outputs, steps } = JSON.parse(stdout);
+      expect(outputs).to.deep.equal({ petName: 'Rex', token: 'tok-123' });
+      expect(steps[0].exchanges[0].request.body.password).to.equal('secret');
+      expect(steps[0].exchanges[0].response.body).to.deep.equal({ token: 'tok-123' });
+      expect(stdout).to.not.include('REDACTED');
+    });
+
+    it('should do so for the configured credentials on stderr, with control characters escaped', async function () {
+      await withTmpDir(async (dir) => {
+        fs.writeFileSync(
+          path.join(dir, '.usearazzo.json'),
+          JSON.stringify({
+            runner: {
+              execute: {
+                executeOptions: { echo: { securities: { authorized: { key: 's3cr3t' } } } },
+              },
+            },
+          }),
+        );
+        const { stderr } = await run(
+          [
+            ...[path.join(fixtures, 'credentials.arazzo.yaml'), '-w', 's3cr3t\u001b[2K'],
+            '--no-mask-secrets',
+          ],
+          dir,
+        );
+        expect(stderr).to.include('workflow "s3cr3t\\x1b[2K" not found');
+      });
+    });
+  });
+
+  describe('--timeout option', function () {
+    // long enough for the document to load on a busy machine
+    const timeout = '5000';
+    const recovery = path.join(fixtures, 'recovery.arazzo.yaml');
+
+    it('should cancel the request in flight', async function () {
+      let closed: Promise<void> | undefined;
+      const hanging = http.createServer((req) => {
+        closed = new Promise((resolve) => {
+          req.socket.on('close', () => resolve());
+        });
+      });
+      await withServer(hanging, async (origin) => {
         const { stdout, stderr, code } = await run([
-          document,
-          '--workflow-id',
-          'adoptPet',
-          '--server',
-          api,
-          '--inputs',
-          inline(inputs),
-          '--verbose',
-          ...format,
+          ...[recovery, '-w', 'prepare', '--server', origin, '--timeout', timeout],
+        ]);
+        expect(code).to.equal(2);
+        expect(stderr).to.equal('Error: the run timed out after 5000 ms\n');
+        expect(stdout).to.include('\n✖ Step login  POST /login  (');
+        await closed;
+      });
+    });
+
+    it('should end the wait for a retry', async function () {
+      const { stdout, stderr, code } = await run([
+        ...[recovery, '-w', 'slow', '--server', api, '--timeout', timeout],
+      ]);
+      expect(code).to.equal(2);
+      expect(stderr).to.equal('Error: the run timed out after 5000 ms\n');
+      expect(stdout).to.include('\n↻ Retrying step getPet (attempt 2 of 2)\n');
+      expect(stdout).to.match(/\n↻ Retrying step getPet after 600000 ms \(attempt 3 of 4\)\n$/);
+      expect(requests).to.have.lengthOf(2);
+    });
+
+    it('should end the loading of the document', async function () {
+      await withServer(http.createServer(), async (origin) => {
+        const started = Date.now();
+        const { stdout, stderr, code } = await run([
+          ...[`${origin}/adopt-pet.arazzo.yaml`, '-w', 'adoptPet', '--timeout', '2000', '--json'],
         ]);
         expect(code).to.equal(2);
         expect(stdout).to.equal('');
-        expect(stderr).to.equal('Error: --verbose applies to --format stylish\n');
-        expect(requests).to.be.empty;
+        expect(stderr).to.equal('Error: the run timed out after 2000 ms\n');
+        // the download itself would take longer to give up
+        expect(Date.now() - started).to.be.below(12000);
+      });
+    });
+
+    it('should not matter to a run that ends in time', async function () {
+      const { stderr, code } = await run([
+        ...[recovery, '-w', 'prepare', '--server', api, '--timeout', '99999999999'],
+      ]);
+      expect(code).to.equal(0);
+      expect(stderr).to.equal('');
+    });
+  });
+
+  describe('--max-steps option', function () {
+    it('should stop the run, over the value of the configuration', async function () {
+      await withTmpDir(async (dir) => {
+        fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), 'runner: { load: { maxSteps: 1 } }\n');
+        const args = [document, '-w', 'adoptPet', '--server', api, '--inputs', inline(inputs)];
+        const configured = await run(args, dir);
+        expect(configured.code).to.equal(2);
+        expect(configured.stderr).to.include('exceeded its budget of 1 step attempts');
+        const { code } = await run([...args, '--max-steps', '2'], dir);
+        expect(code).to.equal(0);
+      });
+    });
+  });
+
+  for (const option of ['--timeout', '--max-steps']) {
+    for (const value of ['0', '-1', '1.5', '10s', '']) {
+      it(`should fail with exit code 2 for ${option} "${value}"`, async function () {
+        const { stderr, code } = await run([document, '-w', 'adoptPet', option, value]);
+        expect(code).to.equal(2);
+        expect(stderr).to.include('must be a positive integer.');
       });
     }
-  });
+  }
 
   describe('values that are not strings', function () {
     const integerHeader = path.join(fixtures, 'integer-header.arazzo.yaml');
@@ -702,12 +1046,11 @@ describe('usearazzo run-workflow', function () {
         expect(code).to.equal(2);
         expect(withoutDurations(stdout).split('\n').slice(2)).to.deep.equal([
           '',
-          `✖ Step getPet  GET ${origin}/pets/1  (N ms)`,
-          '    Success criteria',
-          '      ✖ $statusCode == 200',
-          '          actual value: 500',
-          '    Failure actions',
-          '      → otherPetFirst  retry',
+          '✖ Step getPet  GET /pets/{petId}  (N ms)',
+          '    ✖ success criterion  $statusCode == 200',
+          '        actual value: 500',
+          '',
+          '↻ Retrying step getPet (attempt 2 of 2)',
           '',
         ]);
       });
@@ -1296,10 +1639,11 @@ describe('usearazzo run-workflow', function () {
       });
 
       it('should not use the server of a named one for the other', async function () {
-        const { stdout } = await run([...args, `petstore=${api}/named`, '--server', api]);
-        expect(stdout).to.include(`Step first  GET ${api}/named/pets/1`);
-        const other = await run([...args, `petstore=${api}`, '--server', `${api}/bare`]);
-        expect(other.stdout).to.include(`Step second  GET ${api}/bare/pets/2`);
+        await run([...args, `petstore=${api}/named`, '--server', api]);
+        expect(requests[0].url).to.equal('/api/named/pets/1');
+        requests.length = 0;
+        await run([...args, `petstore=${api}`, '--server', `${api}/bare`]);
+        expect(requests[1].url).to.equal('/api/bare/pets/2');
       });
     });
 

@@ -55,33 +55,48 @@ usearazzo run-workflow petstore-order.arazzo.yaml --workflow-id authenticateAndO
   --inputs inputs.yaml --server petstoreAPI=http://localhost:8080/api/v3
 ```
 
-`run-workflow <document> -w, --workflow-id <id>` loads the document (a path or a URL), checks the inputs against the workflow's `inputs` schema, runs the workflow and reports each step as it settles, then a summary:
+`run-workflow <document> -w, --workflow-id <id>` loads the document (a path or a URL), checks the inputs against the workflow's `inputs` schema, runs the workflow and reports what happens as it happens, then a summary:
 
 ```
-Running workflow adoptPet
+Running workflow main
 from adopt-pet.arazzo.yaml
 
-✔ Step login  POST http://localhost:8080/api/login  (33 ms)
-    Success criteria
-      ✔ $statusCode == 200
+Step callPrepare runs workflow prepare
 
-✖ Step getPet  GET http://localhost:8080/api/pets/2  (8 ms)
-    Success criteria
-      ✔ $statusCode == 200
-      ✖ $response.body#/status == 'available'
-          actual value: "sold"
-    Failure actions
-      → giveUp  end
+  ✔ Step login  POST /login  (30 ms)
+      ✔ success criterion  $statusCode == 200
+
+✔ Step callPrepare  (33 ms)
+
+✖ Step flaky  GET /pets/{petId}  (3 ms)
+    ✖ success criterion  $response.body#/status == 'available'
+        actual value: "sold"
+
+↻ Retrying step flaky after 100 ms (attempt 2 of 2)
+
+✖ Step flaky  GET /pets/{petId}  (2 ms)
+    ✖ success criterion  $response.body#/status == 'available'
+        actual value: "sold"
+
+→ Failure action skipToLast: go to step last
+    ✔ when $statusCode == 200
+
+✔ Step last  GET /pets/{petId}  (5 ms)
+
+Failed
+  ✖ Step flaky  $response.body#/status == 'available'  actual value: "sold"
 
 Summary
-  Workflow  adoptPet ended
-  Steps     1 passed, 1 failed, 2 total
-  Criteria  2 passed, 1 failed, 3 total
-  Time      66 ms
-  Outputs   petName, token
+  Workflow  main completed
+  Server    http://localhost:8080
+  Steps     3 passed, 1 failed, 4 total
+  Criteria  1 passed, 1 failed, 2 total
+  Time      157 ms
+  Outputs   petName
+            not set: missing
 ```
 
-Under a step stand its success criteria and its success or failure actions: the one it took (`→`), and those whose criteria were evaluated but which were not taken. `Criteria` counts the success criteria; `Outputs` names the workflow's outputs that were set (`none` when none was).
+Every attempt at a step is printed, with its own time; the summary counts a step once, by its last attempt. `Failed` is there when the run went on after a failed step, and lists the unmet criteria of each. `Criteria` counts the success criteria; `Outputs` names the workflow's outputs, those that got no value after `not set:`.
 
 On a terminal at least as wide as the UseArazzo wordmark, the stylish output of `run-workflow` and `usearazzo --help` open with it; it is never printed in piped or redirected output, nor with `--format json`. Without `--workflow-id`, or with an id the document does not have, it lists the ids the document has.
 
@@ -91,9 +106,22 @@ On a terminal at least as wide as the UseArazzo wordmark, the stylish output of 
 | `--inputs <file\|json>` | The workflow's inputs. A value starting with `{` is a JSON object, anything else the path of a JSON or YAML file (a file whose name starts with `{` is given as `./{name}`). Given once. |
 | `--server <[source=]url>` | `source=url` sets the server of the source description named `source`; a bare URL sets the server of every OpenAPI document the document names. Other OpenAPI documents, used by workflows of an Arazzo document it references, keep the servers they declare (a warning names the Arazzo source descriptions). An HTTP(S) URL. Repeatable, once per source. |
 | `--no-validate-inputs` | Skip the check of the inputs against the `inputs` schema. |
-| `--verbose` | Also show, under each step and before its criteria, the request as sent (`METHOD URL`, a header per line, an empty line, the body) and the response (the status code and its reason phrase, such as `200 OK` (HTTP/2 sends none), a header per line, an empty line, the body; the time it took and the size of its body are in the heading), each in a block with a bar down its side, and the output values in the summary, with credentials masked. The runner then captures the bodies for every observer, so a `runner.load.observer` of the configuration receives them too. Stylish format only: with `--format json` or `--json` it is a usage error (exit code 2). |
+| `--timeout <ms>` | Stop the run, loading included, after that many milliseconds, the request in flight too (exit code 2). |
+| `--max-steps <n>` | Stop the run after that many step attempts (exit code 2). Goes over `runner.load.maxSteps` of the configuration. |
+| `--verbose` | Also show the request and the response of each attempt, the actions considered but not taken, and the output values. With `--format json`, add `exchanges` to each step of the result. The runner then captures the bodies for every observer, so a `runner.load.observer` of the configuration receives them too. |
+| `--no-mask-secrets` | Print credentials and other secrets as they are, in every format and on stderr. For debugging on your own machine. |
 | `-f, --format <stylish\|json>`, `--json` | `json` prints nothing while the workflow runs and writes the runner's result as one JSON document at the end, with credentials in the output and criterion values masked as in the stylish output. |
 | `-c, --config <file>`, `--no-js-config` | As for `validate`. |
+
+With `--verbose`, the `exchanges` of a step in the JSON result are the requests sent for it, one per attempt (none for a step that runs a workflow, whose own steps have theirs). A JSON body is JSON, a body that is not text a placeholder such as `<multipart body>`:
+
+```json
+"exchanges": [{
+  "request": { "method": "POST", "url": "http://localhost:8080/login", "headers": {}, "body": { "username": "alice", "password": "REDACTED" } },
+  "response": { "status": 200, "statusText": "OK", "headers": {}, "body": { "token": "REDACTED" }, "size": 19 },
+  "durationMs": 12
+}]
+```
 
 Inline JSON goes in single quotes, so a POSIX shell passes it on as one argument:
 
@@ -124,7 +152,7 @@ A `runner.load.inputsValidator` replaces the built-in input validation, which ne
 | :-------- | :------ |
 | 0 | The workflow completed (or an `end` action ended it). |
 | 1 | The workflow ran and failed. |
-| 2 | It could not run: a usage error, the configuration, invalid `--inputs`, inputs that fail the schema (one line per violation on stderr), a document that cannot be loaded, an unknown workflow id, or any other error the runner throws. |
+| 2 | It could not run: a usage error, the configuration, invalid `--inputs`, inputs that fail the schema (one line per violation on stderr), a document that cannot be loaded, an unknown workflow id, a `--timeout` or `--max-steps` reached, or any other error the runner throws. |
 | 130 | Interrupted with Ctrl-C: the run is cancelled, the request in flight included. |
 
 ## Configuration

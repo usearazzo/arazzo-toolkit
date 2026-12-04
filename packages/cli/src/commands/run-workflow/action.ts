@@ -1,12 +1,18 @@
 import { mergeDeepRight } from 'ramda';
 import { isPlainObject } from 'ramda-adjunct';
-import type { ArazzoRunner, ArazzoRunnerObserver, SchemaValidator } from '@usearazzo/runner';
+import type {
+  ArazzoRunner,
+  ArazzoRunnerObserver,
+  SchemaValidator,
+  WorkflowExecutionResult,
+} from '@usearazzo/runner';
 import type { Hyperjump, HyperjumpErrors } from '@usearazzo/runner/schema-validation/hyperjump';
 
 import { writeBanner } from '../../banner.ts';
 import { isModuleNotFound } from '../../config/hooks.ts';
 import { loadConfig } from '../../config/index.ts';
 import { errorMessage } from '../validate/action.ts';
+import { ExchangeCollector } from './exchange.ts';
 import { readInputs } from './inputs.ts';
 import {
   maskSecrets,
@@ -15,6 +21,7 @@ import {
   secretsInURL,
   toMaskedJSON,
   type Mask,
+  type Redact,
 } from './output.ts';
 import { readServers, uncoveredSources, withServers } from './servers.ts';
 import StylishReporter from './reporter.ts';
@@ -25,7 +32,11 @@ export interface RunWorkflowActionOptions {
   server?: string[];
   // --no-validate-inputs, under the name commander derives from the flag
   validateInputs?: boolean;
+  timeout?: number;
+  maxSteps?: number;
   verbose?: boolean;
+  // --no-mask-secrets, under the name commander derives from the flag
+  maskSecrets?: boolean;
   format?: string;
   json?: boolean;
   config?: string;
@@ -42,6 +53,9 @@ export const defaultFormat = 'stylish';
 const COMPLETED = 0;
 const FAILED = 1;
 export const COULD_NOT_RUN = 2;
+// the longest delay a timer takes: a longer one would fire at once
+const MAX_TIMEOUT = 2 ** 31 - 1;
+
 // 128 + SIGINT, as a shell reports a process interrupted by Ctrl-C
 const INTERRUPTED = 130;
 
@@ -96,30 +110,42 @@ const workflowIds = (runner: ArazzoRunner): string => {
 const action = async (document: string, opts: RunWorkflowActionOptions): Promise<void> => {
   // --json prints the result only, at the end
   const format = opts.json ? 'json' : (opts.format ?? defaultFormat);
-  // an error rather than an ignored flag: the json result has no requests and
-  // responses in it. Checked here, as commander's conflicts() would also reject
-  // an explicit --format stylish.
-  if (opts.verbose && format !== 'stylish') {
-    process.stderr.write('Error: --verbose applies to --format stylish\n');
-    process.exitCode = COULD_NOT_RUN;
-    return;
-  }
   if (format === 'stylish') writeBanner();
 
   // Ctrl-C cancels the run, the request in flight included; a second one is
   // Node.js's default and ends the process at once
   const controller = new AbortController();
-  const interrupt = (): void => controller.abort(new Error('interrupted'));
+  const interrupt = (): void => controller.abort(new Error('the run was interrupted'));
   process.once('SIGINT', interrupt);
 
   // the runner is a heavy import, loaded lazily so `--help` does not pay for it
   let runnerModule: typeof import('@usearazzo/runner') | undefined;
   let runner: ArazzoRunner | undefined;
+  const masked = opts.maskSecrets !== false;
   // nothing to mask until the configuration has loaded
   let mask: Mask = (text) => text;
   const writeError = (text: string): void => {
     process.stderr.write(`${mask(sanitize(text))}\n`);
   };
+
+  // the timeout cancels the run as Ctrl-C does. Loading a document takes no signal, so
+  // what has not ended once the event loop turns is ended with the process.
+  const timedOut = new Error(`the run timed out after ${opts.timeout} ms`);
+  let ending: NodeJS.Immediate | undefined;
+  const timer =
+    opts.timeout === undefined
+      ? undefined
+      : setTimeout(
+          () => {
+            controller.abort(timedOut);
+            ending = setImmediate(() => {
+              writeError(`Error: ${timedOut.message}`);
+              // after what stdout still holds has been written
+              process.stdout.write('', () => process.exit(COULD_NOT_RUN));
+            });
+          },
+          Math.min(opts.timeout, MAX_TIMEOUT),
+        );
   try {
     // precedence: the configuration file's `runner` section < command-line options
     const config = await loadConfig({ config: opts.config, allowJsConfig: opts.jsConfig });
@@ -127,7 +153,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     // effect between the steps of loading
     controller.signal.throwIfAborted();
     const { load = {}, execute = {} } = config.runner ?? {};
-    mask = maskSecrets(execute.executeOptions ?? {});
+    if (masked) mask = maskSecrets(execute.executeOptions ?? {});
     const inputs = mergeDeepRight(
       execute.inputs ?? {},
       opts.inputs === undefined ? {} : readInputs(opts.inputs),
@@ -137,12 +163,16 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     const { ArazzoRunner, Redactor, combineObservers, settledResult } = runnerModule;
 
     const redactor = new Redactor();
-    mask = maskSecrets(execute.executeOptions ?? {}, secretsInURL(document, redactor));
+    const redact: Redact = masked ? (event) => redactor.event(event) : (event) => event;
+    if (masked) {
+      mask = maskSecrets(execute.executeOptions ?? {}, secretsInURL(document, redactor));
+    }
     const reporter =
       format === 'stylish'
-        ? new StylishReporter({ document, redactor, mask, verbose: opts.verbose === true })
+        ? new StylishReporter({ document, redact, mask, verbose: opts.verbose === true })
         : undefined;
-    const observers = [load.observer, reporter?.observer].filter(
+    const exchanges = format === 'json' && opts.verbose ? new ExchangeCollector() : undefined;
+    const observers = [load.observer, reporter?.observer, exchanges?.observer].filter(
       (observer): observer is ArazzoRunnerObserver => observer !== undefined,
     );
 
@@ -155,6 +185,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     runner = await ArazzoRunner.load(document, {
       ...load,
       inputsValidator: typeof inputsValidator === 'string' ? undefined : inputsValidator,
+      maxSteps: opts.maxSteps ?? load.maxSteps,
       // the verbose output shows the response bodies, which the events carry only
       // when asked to
       captureBodies: opts.verbose ? true : load.captureBodies,
@@ -194,7 +225,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
       // Redactor masks events, so the result travels as the outputs of a settled
       // event: one walk masks every output and criterion value, at any depth
       // (dependencies, sub-workflows, transfers), and leaves the shape as it is
-      const { outputs: masked } = redactor.event({
+      const { outputs: printed } = redact({
         type: 'workflow:settled',
         timestamp: 0,
         runId: '',
@@ -204,15 +235,18 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
         settledStatus: result.settledStatus,
         outputs: withoutUndefined(result) as Record<string, unknown>,
       });
-      process.stdout.write(`${toMaskedJSON(masked, mask)}\n`);
+      // masked on their own, as the events they come from
+      exchanges?.addTo(printed as unknown as WorkflowExecutionResult, redact);
+      process.stdout.write(`${toMaskedJSON(printed, mask)}\n`);
     }
     // the exit code is set and the process left to exit naturally, so a piped
     // stdout drains in full
     process.exitCode = result.settledStatus === 'failed' ? FAILED : COMPLETED;
   } catch (error: unknown) {
     if (controller.signal.aborted) {
-      writeError('Error: the run was interrupted');
-      process.exitCode = INTERRUPTED;
+      const { reason } = controller.signal;
+      writeError(`Error: ${errorMessage(reason)}`);
+      process.exitCode = reason === timedOut ? COULD_NOT_RUN : INTERRUPTED;
       return;
     }
     if (runnerModule && error instanceof runnerModule.InvalidInputsError) {
@@ -239,6 +273,8 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     }
     process.exitCode = COULD_NOT_RUN;
   } finally {
+    clearTimeout(timer);
+    clearImmediate(ending);
     process.removeListener('SIGINT', interrupt);
   }
 };
