@@ -1,11 +1,10 @@
-// Regenerates packages/cli/assets/{validate,cli}-demo.svg from real @usearazzo/cli output.
+// Regenerates packages/cli/assets/{validate,run-workflow}-demo.svg from real @usearazzo/cli output.
 //
 // usage: node packages/cli/assets/src/generate.mjs
 //        USEARAZZO_BIN=packages/cli/bin/usearazzo.mjs node packages/cli/assets/src/generate.mjs
 //
 // Installs the pinned CLI in a temporary directory, or uses the one USEARAZZO_BIN names (a build
-// of an unreleased CLI), and runs it from specs/, so the file names in the output are relative,
-// exactly as the usearazzo.com/validator/ demo shows them. The cli session runs a workflow against
+// of an unreleased CLI). Both sessions read hosted documents and the run-workflow one runs against
 // the public Petstore, so it needs the network.
 // Colors mirror the terminal component on usearazzo.com (assets/css/main.css).
 import { execFileSync } from 'node:child_process';
@@ -16,7 +15,6 @@ import { fileURLToPath } from 'node:url';
 
 const CLI_VERSION = '1.0.1-alpha.10';
 const HERE = dirname(fileURLToPath(import.meta.url));
-const SPECS = join(HERE, 'specs');
 const OUT = join(HERE, '..');
 
 const BROKEN = 'https://usearazzo.com/petstore-order-broken.arazzo.yaml';
@@ -25,23 +23,19 @@ const INPUTS = '{"username":"theUser","password":"12345"}';
 
 // a run is typed as `npx @usearazzo/cli <cmd> <lines>`, one shell line per entry of lines
 const SESSIONS = {
-  cli: {
-    title: 'usearazzo',
+  validate: {
+    title: 'usearazzo validate',
+    runs: [{ cmd: 'validate', args: [BROKEN] }],
+  },
+  'run-workflow': {
+    title: 'usearazzo run-workflow',
     runs: [
-      { cmd: 'validate', args: [BROKEN] },
       {
         cmd: 'run-workflow',
         args: [FIXED, '-w', 'authenticateAndOrderPet', '--inputs', INPUTS],
         lines: [`${FIXED} \\`, '-w authenticateAndOrderPet \\', `--inputs '${INPUTS}'`],
       },
     ],
-  },
-  validate: {
-    title: 'usearazzo validate',
-    runs: ['adopt-a-pet.arazzo.yaml', 'onboarding.arazzo.yaml'].map((f) => ({
-      cmd: 'validate',
-      args: [f],
-    })),
   },
 };
 
@@ -66,7 +60,7 @@ if (local) {
 
 function run(cmd, args) {
   try {
-    return execFileSync(process.execPath, [bin, ...cmd.split(' '), ...args], { cwd: SPECS, encoding: 'utf8' });
+    return execFileSync(process.execPath, [bin, ...cmd.split(' '), ...args], { encoding: 'utf8' });
   } catch (e) {
     return e.stdout; // a document with errors exits with 1
   }
