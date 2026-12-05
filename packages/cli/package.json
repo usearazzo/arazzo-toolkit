@@ -32,7 +32,7 @@
     "usearazzo": "./bin/usearazzo.mjs"
   },
   "engines": {
-    "node": ">=20.10.0"
+    "node": ">=22.15.0 <23 || >=24.0.0"
   },
   "exports": {
     "import": {
@@ -66,6 +66,9 @@
   "license": "Apache-2.0",
   "dependencies": {
     "@babel/runtime-corejs3": "^8.1.4",
+    "@hyperjump/browser": "^1.6.0",
+    "@hyperjump/json-schema": "^1.18.1",
+    "@hyperjump/json-schema-errors": "^1.0.1",
     "@usearazzo/parser": "1.0.1-alpha.42",
     "@usearazzo/runner": "1.0.1-alpha.42",
     "@usearazzo/validator": "1.0.1-alpha.42",
@@ -75,11 +78,6 @@
     "ramda-adjunct": "^6.1.0",
     "vscode-languageserver-types": "=3.18.6",
     "yaml": "^2.9.1"
-  },
-  "optionalDependencies": {
-    "@hyperjump/browser": "^1.6.0",
-    "@hyperjump/json-schema": "^1.18.1",
-    "@hyperjump/json-schema-errors": "^1.0.1"
   },
   "files": [
     "bin/",

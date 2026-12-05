@@ -15,7 +15,7 @@ Arazzo Toolkit uses the following technology choices based on the current reposi
 - **Application style:** LIBRARY — a monorepo of five npm packages: four libraries plus `@usearazzo/cli`, a thin Node-only command-line wrapper (`usearazzo` binary). No service.
 - **Primary language(s):** TypeScript (sources), emitted as JavaScript by Babel.
 - **Rendering model:** N/A (library).
-- **Deployment/runtime shape:** ISOMORPHIC — Node.js 20.10+ and evergreen browsers. Every package ships ESM, CommonJS, and a UMD browser bundle. The isomorphic contract is load-bearing: the validator canonicalizes URIs with isomorphic utilities because it is bundled for the browser, and the parser resolves relative input against the page URL there.
+- **Deployment/runtime shape:** ISOMORPHIC — Node.js 22.15+ (and 24+; 23 excluded) and evergreen browsers. Every package ships ESM, CommonJS, and a UMD browser bundle. The isomorphic contract is load-bearing: the validator canonicalizes URIs with isomorphic utilities because it is bundled for the browser, and the parser resolves relative input against the page URL there.
 - **Current maturity:** EARLY_STAGE — `1.0.1-alpha.7` in Lerna fixed mode. `@usearazzo/parser`, `@usearazzo/resolver`, and `@usearazzo/validator` are published, each released through `release.yml` trusted publishing after a manual first release. `@usearazzo/cli` and `@usearazzo/runner` are publishable and await that manual first release.
 
 ## Core Stack
@@ -23,7 +23,7 @@ Arazzo Toolkit uses the following technology choices based on the current reposi
 | Layer | Choice | Evidence / Rationale |
 |---|---|---|
 | Language | TypeScript, `strict`, `isolatedModules`, `module: nodenext`, `allowImportingTsExtensions` | root `tsconfig.json`; relative imports carry the `.ts` suffix |
-| Runtime | Node.js `>=20.10.0` for consumers, `=26.3.1` for development | `packages/*/package.json` `engines` vs `.nvmrc` and root `engines` — a deliberate split |
+| Runtime | Node.js `>=22.15.0 <23 \|\| >=24.0.0` for consumers, `=26.3.1` for development | `packages/*/package.json` `engines` vs `.nvmrc` and root `engines` — a deliberate split. The floor follows Node.js's supported release lines, never an end-of-life one; the `test-node-floor` CI job keeps it true, and `.browserslistrc` targets it |
 | Data model | SpecLynx ApiDOM (`@speclynx/apidom-*` 7.x) | every package parses into and operates on `ParseResultElement` trees; nothing converts to plain JSON |
 | Build (code) | Babel 8 (`preset-env` + `preset-typescript`, `transform-runtime` over `core-js` 3) emitting `.mjs` and `.cjs` siblings next to each `.ts` | `babel.config.cjs`; `scripts/babel-plugin-add-import-extension.cjs` rewrites relative specifiers |
 | Build (types) | `tsc --emitDeclarationOnly` + `@microsoft/api-extractor` d.ts rollup | `packages/*/tsconfig.declaration.json`, root `api-extractor.json`; `tsc` never emits JavaScript |
@@ -58,7 +58,7 @@ Arazzo Toolkit uses the following technology choices based on the current reposi
 - **Build / release:** `lerna run build` fans out to `typescript:declaration`, `build:es`, `build:cjs`, `build:umd:browser`. Releases are cut manually via the `release.yml` `workflow_dispatch` on `main`: `lerna version prerelease --preid alpha --no-private`, GitHub release, `lerna publish from-package --no-private` with npm provenance (OIDC). Channels are alpha (today) → beta (API frozen for 1.x) → GA (all packages published, official petstore workflows green, frozen surfaces, complete website reference docs); see `specs/mission.md` § Decisions for the gate.
 - **Formatting / linting:** ESLint 10 flat config (`typescript-eslint`, `eslint-plugin-import-x` under the `import/` prefix, `eslint-plugin-mocha`, Prettier via `eslint-plugin-prettier`). Prettier 3: single quotes, trailing commas, width 100, LF.
 - **Type checking:** `tsc --noEmit` per package (`typescript:check-types`); api-extractor validates the `@public` surface on `typescript:declaration`.
-- **CI/CD:** GitHub Actions. `build.yml` on push and PR to `main`: commit-message lint, ESLint, type check, tests, ES build, all on Node 26.3.1. `nightly-build.yml` runs the full build daily. `codeql.yml` scans JavaScript. Dependabot runs daily with auto-merge for non-major updates. Husky + lint-staged + commitlint guard local commits.
+- **CI/CD:** GitHub Actions. `build.yml` on push and PR to `main`: commit-message lint, ESLint, type check, tests, ES build, all on Node 26.3.1, and the tests again on the `engines` floor (22.15.0). `nightly-build.yml` runs the full build daily. `codeql.yml` scans JavaScript. Dependabot runs daily with auto-merge for non-major updates. Husky + lint-staged + commitlint guard local commits.
 
 ## Deployment and Operations
 

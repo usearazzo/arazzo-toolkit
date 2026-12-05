@@ -10,7 +10,6 @@ import type {
 import type { Hyperjump, HyperjumpErrors } from '@usearazzo/runner/schema-validation/hyperjump';
 
 import { writeBanner } from '../../banner.ts';
-import { isModuleNotFound } from '../../config/hooks.ts';
 import { CONFIG_FILENAMES } from '../../config/discovery.ts';
 import { loadConfig } from '../../config/index.ts';
 import { destination, errorMessage, toInputPath, wouldOverwriteInput } from '../../output.ts';
@@ -54,26 +53,14 @@ const INTERRUPTED = 130;
 const DRAFT_2020_12 = '@hyperjump/json-schema/draft-2020-12';
 const ERRORS = '@hyperjump/json-schema-errors';
 
-// the errors library calls Set.prototype.intersection, which Node.js has since 22
-export const supportsBuiltInValidator = (set: object = Set.prototype): boolean =>
-  'intersection' in set;
-
-// the validator, or the reason there is none. Its packages are optional dependencies:
-// on a Node.js they do not support, an installer may leave out any of them.
-const builtInInputsValidator = async (): Promise<SchemaValidator | string> => {
-  if (!supportsBuiltInValidator()) return 'the built-in validator needs Node.js 22 or newer';
+const builtInInputsValidator = async (): Promise<SchemaValidator> => {
   const { HyperjumpSchemaValidator } =
     await import('@usearazzo/runner/schema-validation/hyperjump');
-  try {
-    const [hyperjump, hyperjumpErrors] = await Promise.all([
-      import(DRAFT_2020_12) as Promise<Hyperjump>,
-      import(ERRORS) as Promise<HyperjumpErrors>,
-    ]);
-    return new HyperjumpSchemaValidator(hyperjump, hyperjumpErrors);
-  } catch (error: unknown) {
-    if (!isModuleNotFound(error)) throw error;
-    return `the packages of the built-in validator are not installed: ${errorMessage(error)}`;
-  }
+  const [hyperjump, hyperjumpErrors] = await Promise.all([
+    import(DRAFT_2020_12) as Promise<Hyperjump>,
+    import(ERRORS) as Promise<HyperjumpErrors>,
+  ]);
+  return new HyperjumpSchemaValidator(hyperjump, hyperjumpErrors);
 };
 
 // the workflows the document has, named when the one asked for is missing or
@@ -231,7 +218,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     signal.throwIfAborted();
     runner = await ArazzoRunner.load(document, {
       ...load,
-      inputsValidator: typeof inputsValidator === 'string' ? undefined : inputsValidator,
+      inputsValidator,
       maxSteps: opts.maxSteps ?? load.maxSteps,
       // the verbose output shows the response bodies, which the events carry only
       // when asked to
@@ -264,9 +251,6 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
       writeError(
         `Warning: --server without source= covers the OpenAPI documents this document names: other OpenAPI documents used by workflows of ${uncovered.map(sanitizeLine).join(', ')} keep the servers they declare`,
       );
-    }
-    if (typeof inputsValidator === 'string') {
-      writeError(`Warning: inputs are not validated: ${inputsValidator}`);
     }
     const result = await runner.execute(workflowId, {
       ...execute,
