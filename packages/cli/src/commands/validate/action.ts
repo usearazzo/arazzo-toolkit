@@ -44,7 +44,7 @@ const withSeverity = (diagnostic: Diagnostic): Diagnostic =>
     : diagnostic;
 
 // the local filesystem path of the input, or undefined for an http(s) URL
-const toInputPath = (source: string): string | undefined => {
+export const toInputPath = (source: string): string | undefined => {
   if (/^https?:/i.test(source)) {
     return undefined;
   }

@@ -57,7 +57,8 @@ npx @usearazzo/cli run-workflow https://usearazzo.com/petstore-order.arazzo.yaml
 
 - The inputs, inline JSON or a JSON or YAML file, are checked against the workflow's `inputs` schema before the first request.
 - `--server` points a source description at another server, such as a local or staging one.
-- `--verbose` adds the request and the response of each step; `--json` prints the runner's result as one JSON document.
+- `--verbose` adds the request and the response of each step; `--json` prints the runner's result as one JSON document instead, for scripts and agents.
+- `--reporter json=result.json` also writes a report to a file while the progress shows, as many as you need.
 - Credentials and other secrets are masked in every output.
 - The exit code tells a CI job what happened: `0` the workflow completed, `1` it failed, `2` it could not run.
 

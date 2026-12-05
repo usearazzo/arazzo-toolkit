@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { mergeDeepRight } from 'ramda';
 import type {
   ArazzoRunner,
@@ -10,8 +11,9 @@ import type { Hyperjump, HyperjumpErrors } from '@usearazzo/runner/schema-valida
 import { writeBanner } from '../../banner.ts';
 import { isModuleNotFound } from '../../config/hooks.ts';
 import { loadConfig } from '../../config/index.ts';
-import { errorMessage } from '../validate/action.ts';
-import { defaultFormat, formatters } from './formatters/index.ts';
+import { errorMessage, toInputPath } from '../validate/action.ts';
+import { wouldOverwriteInput } from '../validate/output.ts';
+import { destination, reporters, type ReporterSpec } from './reporters/index.ts';
 import { readInputs } from './inputs.ts';
 import {
   maskSecrets,
@@ -35,8 +37,8 @@ export interface RunWorkflowActionOptions {
   verbose?: boolean;
   // --no-mask-secrets, under the name commander derives from the flag
   maskSecrets?: boolean;
-  format?: string;
   json?: boolean;
+  reporter?: ReporterSpec[];
   config?: string;
   // --no-js-config, under the name commander derives from the flag
   jsConfig?: boolean;
@@ -104,10 +106,30 @@ const violationLines = (violation: SchemaViolation): string[] => {
   ];
 };
 
+// why the reporter files cannot be written as given, if they cannot: a file for one
+// reporter only, and never the document
+const reportersProblem = (specs: readonly ReporterSpec[], document: string): string | undefined => {
+  const files = specs.flatMap(({ file }) => (file === undefined ? [] : [path.resolve(file)]));
+  const repeated = files.find((file, index) => files.indexOf(file) !== index);
+  if (repeated !== undefined) return `${repeated} is the file of more than one reporter`;
+  const documentPath = toInputPath(document);
+  if (documentPath !== undefined && files.some((file) => wouldOverwriteInput(file, documentPath))) {
+    return 'a reporter file must differ from the document';
+  }
+  return undefined;
+};
+
 const action = async (document: string, opts: RunWorkflowActionOptions): Promise<void> => {
-  // --json prints the result only, at the end
-  const format = opts.json ? 'json' : (opts.format ?? defaultFormat);
-  if (format === 'stylish') writeBanner();
+  // stdout has stylish, or the result as JSON at the end; each --reporter adds a file
+  const files = opts.reporter ?? [];
+  const problem = reportersProblem(files, document);
+  if (problem !== undefined) {
+    process.stderr.write(`Error: ${sanitize(problem)}\n`);
+    process.exitCode = COULD_NOT_RUN;
+    return;
+  }
+  const specs: ReporterSpec[] = [{ name: opts.json ? 'json' : 'stylish' }, ...files];
+  if (!opts.json) writeBanner();
 
   // Ctrl-C cancels the run, the request in flight included; a second one is
   // Node.js's default and ends the process at once
@@ -170,14 +192,19 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
       const maskInURLs = maskURLs(redactor);
       mask = (text) => maskInURLs(maskKnown(text));
     }
-    const formatter = formatters[format]({
-      document,
-      redact,
-      mask,
-      verbose: opts.verbose === true,
-      warn: writeError,
+    const running = specs.map(({ name, file }) => {
+      const write = destination(file);
+      const reporter = reporters[name]({
+        document,
+        redact,
+        mask,
+        verbose: opts.verbose === true,
+        warn: writeError,
+        write,
+      });
+      return { reporter, write };
     });
-    const observers = [load.observer, formatter.observer].filter(
+    const observers = [load.observer, ...running.map(({ reporter }) => reporter.observer)].filter(
       (observer): observer is ArazzoRunnerObserver => observer !== undefined,
     );
 
@@ -223,7 +250,15 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
       signal,
     });
 
-    process.stdout.write(`${formatter.format({ result, settled: settledResult(result) })}\n`);
+    const report = { result, settled: settledResult(result) };
+    for (const { reporter, write } of running) {
+      // a report file that cannot be written leaves the others and the exit code as they are
+      try {
+        write(`${reporter.format(report)}\n`);
+      } catch (error: unknown) {
+        writeError(`Warning: ${errorMessage(error)}`);
+      }
+    }
     // the exit code is set and the process left to exit naturally, so a piped
     // stdout drains in full
     process.exitCode = result.settledStatus === 'failed' ? FAILED : COMPLETED;

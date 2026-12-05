@@ -589,7 +589,7 @@ describe('usearazzo run-workflow', function () {
       expect(stdout).to.not.include('REDACTED');
     });
 
-    it('should write the failed result with --format json and exit 1', async function () {
+    it('should write the failed result and exit 1', async function () {
       const { stdout, code } = await run([
         document,
         '--workflow-id',
@@ -598,11 +598,118 @@ describe('usearazzo run-workflow', function () {
         api,
         '--inputs',
         inline({ ...inputs, petId: 2 }),
-        '--format',
-        'json',
+        '--json',
       ]);
       expect(code).to.equal(1);
       expect(JSON.parse(stdout)).to.include({ status: 'failed', settledStatus: 'failed' });
+    });
+  });
+
+  describe('--reporter option', function () {
+    const adoptPetWith = (...args: string[]): string[] => [
+      ...[document, '-w', 'adoptPet', '--server', api, '--inputs', inline(inputs), ...args],
+    ];
+
+    it('should write the result to a file while stdout shows the progress', async function () {
+      await withTmpDir(async (dir) => {
+        const file = path.join(dir, 'result.json');
+        const { stdout, code } = await run(adoptPetWith('--reporter', `json=${file}`));
+        expect(code).to.equal(0);
+        expect(stdout).to.include('Running workflow adoptPet');
+        const result = JSON.parse(fs.readFileSync(file, 'utf-8'));
+        expect(result).to.include({ workflowId: 'adoptPet', status: 'completed' });
+        // masked as --json masks it
+        expect(result.outputs).to.deep.equal({ petName: 'Rex', token: 'REDACTED' });
+      });
+    });
+
+    it('should write each report to its own file, next to --json', async function () {
+      await withTmpDir(async (dir) => {
+        const [json, log] = [path.join(dir, 'result.json'), path.join(dir, 'run.log')];
+        const { stdout, code } = await run(
+          adoptPetWith('--json', '--reporter', `json=${json}`, '-r', `stylish=${log}`),
+        );
+        expect(code).to.equal(0);
+        expect(JSON.parse(stdout)).to.include({ workflowId: 'adoptPet' });
+        expect(JSON.parse(fs.readFileSync(json, 'utf-8'))).to.include({ workflowId: 'adoptPet' });
+        const progress = fs.readFileSync(log, 'utf-8');
+        expect(progress).to.include('Running workflow adoptPet');
+        expect(progress).to.include('\nSummary\n');
+      });
+    });
+
+    it('should write a file without colour, while stdout has it', async function () {
+      await withTmpDir(async (dir) => {
+        const log = path.join(dir, 'run.log');
+        const stdout = await new Promise<string>((resolve) => {
+          execFile(
+            'node',
+            [bin, 'run-workflow', ...adoptPetWith('--reporter', `stylish=${log}`)],
+            { env: { ...baseEnv, FORCE_COLOR: '3' }, cwd: emptyCwd },
+            (_error, out) => resolve(out),
+          );
+        });
+        // eslint-disable-next-line no-control-regex
+        const ansi = /\u001b\[/;
+        expect(stdout).to.match(ansi);
+        expect(fs.readFileSync(log, 'utf-8')).to.not.match(ansi);
+      });
+    });
+
+    for (const [value, message] of [
+      ['json', 'A reporter writes to a file: give it as json=<file>.'],
+      ['json=', 'A reporter writes to a file: give it as json=<file>.'],
+      ['xml=report.xml', 'Allowed reporters are stylish, json.'],
+    ]) {
+      it(`should fail with exit code 2 for --reporter ${value}`, async function () {
+        const { stderr, code } = await run(adoptPetWith('--reporter', value));
+        expect(code).to.equal(2);
+        expect(stderr).to.include(message);
+        expect(requests).to.be.empty;
+      });
+    }
+
+    it('should fail with exit code 2 for a file given twice', async function () {
+      const { stderr, code } = await run(
+        adoptPetWith('-r', 'json=report', '-r', 'stylish=./report'),
+      );
+      expect(code).to.equal(2);
+      expect(stderr).to.equal(
+        `Error: ${path.join(emptyCwd, 'report')} is the file of more than one reporter\n`,
+      );
+      expect(requests).to.be.empty;
+    });
+
+    it('should fail with exit code 2 for the document as a file', async function () {
+      const { stderr, code } = await run(adoptPetWith('-r', `json=${document}`));
+      expect(code).to.equal(2);
+      expect(stderr).to.equal('Error: a reporter file must differ from the document\n');
+      expect(requests).to.be.empty;
+    });
+
+    it('should warn about a file it cannot write and keep the exit code', async function () {
+      await withTmpDir(async (dir) => {
+        const file = path.join(dir, 'missing', 'result.json');
+        const { stdout, stderr, code } = await run(adoptPetWith('-r', `json=${file}`));
+        expect(code).to.equal(0);
+        expect(stdout).to.include('\nSummary\n');
+        expect(stderr).to.match(new RegExp(`^Warning: failed to write ${file}: ENOENT`));
+      });
+    });
+
+    it('should write no JSON file for a run that does not finish', async function () {
+      const hanging = http.createServer(() => {});
+      await withTmpDir(async (dir) => {
+        const file = path.join(dir, 'result.json');
+        await withServer(hanging, async (origin) => {
+          const { code } = await run([
+            ...[document, '-w', 'adoptPet', '--server', origin, '--inputs', inline(inputs)],
+            ...['--timeout', '1000', '-r', `json=${file}`],
+          ]);
+          expect(code).to.equal(2);
+          expect(fs.existsSync(file)).to.equal(false);
+        });
+      });
     });
   });
 
@@ -803,7 +910,7 @@ describe('usearazzo run-workflow', function () {
     });
   });
 
-  describe('--verbose option with --format json', function () {
+  describe('--verbose option with --json', function () {
     interface ReportedExchange {
       request: { url: string };
       response: { headers?: Record<string, string>; body?: unknown };

@@ -12,7 +12,7 @@ import type {
 import { brand } from '../../../banner.ts';
 import { bodyPlaceholder, bodyValue, type Exchange } from '../exchange.ts';
 import { CENSOR, sanitize, sanitizeLine, type Redact } from '../output.ts';
-import type { RunFormatter, RunFormatterFactory, RunFormatterOptions, RunReport } from './types.ts';
+import type { RunReport, RunReporter, RunReporterFactory, RunReporterOptions } from './types.ts';
 
 // an action of a step whose criteria were evaluated, or that was selected
 interface ConsideredAction {
@@ -242,8 +242,8 @@ const actionAt = (attempt: StepAttempt, pointer: string, name: unknown): Conside
 // printed by the observer as it happens, then a summary that format gives at the end.
 // Built on the runner's events only, so it shows what ran, not what the document says.
 // Colors come from chalk, which turns them off when stdout is not a terminal.
-class StylishFormatter implements RunFormatter {
-  readonly #options: RunFormatterOptions;
+class StylishReporter implements RunReporter {
+  readonly #options: RunReporterOptions;
   // the steps in progress, innermost last: a sub-workflow step stays open while
   // the steps of its workflow run, and a request belongs to the innermost step
   readonly #frames: StepFrame[] = [];
@@ -258,10 +258,10 @@ class StylishFormatter implements RunFormatter {
   #dependent = '';
   // whether more was printed since a step failed
   #wentOn = false;
-  // where format collects its lines; the observer's go to stdout
+  // where format collects its lines; the observer's are written as they come
   #collected?: string[];
 
-  constructor(options: RunFormatterOptions) {
+  constructor(options: RunReporterOptions) {
     this.#options = options;
   }
 
@@ -607,10 +607,10 @@ class StylishFormatter implements RunFormatter {
     this.#wentOn ||= this.#settled.some(({ failures }) => failures.length > 0);
     const masked = this.#options.mask(line).replaceAll(CENSOR, chalk.dim(CENSOR));
     if (this.#collected) this.#collected.push(masked);
-    else process.stdout.write(`${masked}\n`);
+    else this.#options.write(`${masked}\n`);
   }
 }
 
-const stylish: RunFormatterFactory = (options) => new StylishFormatter(options);
+const stylish: RunReporterFactory = (options) => new StylishReporter(options);
 
 export default stylish;

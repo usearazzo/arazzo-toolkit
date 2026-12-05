@@ -1,9 +1,9 @@
-import { Command, InvalidArgumentError, Option } from 'commander';
+import { Command, InvalidArgumentError } from 'commander';
 
 import { examples } from '../../help.ts';
 import { parsePositiveInteger } from '../validate/index.ts';
 import action, { COULD_NOT_RUN } from './action.ts';
-import { defaultFormat, formatChoices } from './formatters/index.ts';
+import { parseReporter, reporterNames } from './reporters/index.ts';
 
 // --workflow-id and --inputs are given at most once: making them repeatable later
 // (several workflows, merged inputs) then breaks nobody, while "the last one wins"
@@ -45,18 +45,18 @@ command
   .option('--max-steps <n>', 'stop the run after this many step attempts', parsePositiveInteger)
   .option(
     '--verbose',
-    'show the request and response of each step, the actions not taken and the output values; with json, add the requests and responses to the result',
+    'show the request and response of each step, the actions not taken and the output values; in the json report, add the requests and responses to the result',
   )
   .option(
     '--no-mask-secrets',
     'print credentials and other secrets as they are: for debugging on your own machine',
   )
-  .addOption(
-    new Option('-f, --format <format>', 'output format')
-      .choices(formatChoices)
-      .default(defaultFormat),
+  .option('--json', "print the runner's result as JSON at the end, instead of the progress")
+  .option(
+    '-r, --reporter <name=file>',
+    `also write a report of the run to a file: ${reporterNames.join(' or ')} (repeatable)`,
+    parseReporter,
   )
-  .option('--json', 'shorthand for --format json')
   .option(
     '-c, --config <file>',
     'configuration file (default: first of usearazzo.config.{js,mjs,cjs}, .usearazzo.{yaml,yml,json} or usearazzo.{yaml,yml,json} in the cwd)',
@@ -73,6 +73,7 @@ command
       'usearazzo run-workflow adopt-pet.arazzo.yaml --workflow-id adoptPet',
       'usearazzo run-workflow adopt-pet.arazzo.yaml -w adoptPet --inputs inputs.yaml',
       'usearazzo run-workflow adopt-pet.arazzo.yaml -w adoptPet --inputs \'{"petId": 7}\' --server http://localhost:8080/api',
+      'usearazzo run-workflow adopt-pet.arazzo.yaml -w adoptPet --reporter json=result.json',
     ]),
   )
   .exitOverride((error) => {
