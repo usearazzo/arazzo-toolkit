@@ -1,12 +1,7 @@
 import nodeModule from 'node:module';
 import { pathToFileURL } from 'node:url';
 
-import {
-  isModuleNotFound,
-  isRedirected,
-  isRedirectedImporter,
-  type RedirectData,
-} from './hooks.ts';
+import { isModuleNotFound, isRedirected, isRedirectedImporter } from './hooks.ts';
 
 /**
  * Packages whose imports in a JavaScript configuration resolve to the copies the
@@ -28,37 +23,26 @@ export const loadError = (absPath: string, error: unknown): Error => {
 // while a JavaScript configuration loads, its imports of the toolkit's packages
 // resolve as if imported from this file: they work when the project has not
 // installed them (npx), and give the module instances the CLI runs with.
-// Returns a function that removes the redirect where Node.js allows it.
+// Synchronous, in-thread hooks: the returned function removes them, so a project
+// file importing a toolkit package afterwards gets the project's own copy.
 export const redirectToolkitImports = (): (() => void) => {
-  const data: RedirectData = { baseURL: import.meta.url, packages: REDIRECTED_PACKAGES };
-
-  // Node.js >= 22.15: synchronous, in-thread hooks that can be deregistered
-  if (typeof nodeModule.registerHooks === 'function') {
-    const hooks = nodeModule.registerHooks({
-      resolve: (specifier, context, nextResolve) => {
-        // nextResolve copies the context it is given onto this one, so the
-        // redirect overwrites context.parentURL: keep the importer's own
-        const { parentURL } = context;
-        if (isRedirected(specifier, data.packages) && isRedirectedImporter(parentURL)) {
-          try {
-            return nextResolve(specifier, { ...context, parentURL: data.baseURL });
-          } catch (error: unknown) {
-            // the CLI does not have the package: resolve it as the importer asked
-            if (!isModuleNotFound(error)) throw error;
-          }
+  const hooks = nodeModule.registerHooks({
+    resolve: (specifier, context, nextResolve) => {
+      // nextResolve copies the context it is given onto this one, so the
+      // redirect overwrites context.parentURL: keep the importer's own
+      const { parentURL } = context;
+      if (isRedirected(specifier, REDIRECTED_PACKAGES) && isRedirectedImporter(parentURL)) {
+        try {
+          return nextResolve(specifier, { ...context, parentURL: import.meta.url });
+        } catch (error: unknown) {
+          // the CLI does not have the package: resolve it as the importer asked
+          if (!isModuleNotFound(error)) throw error;
         }
-        return nextResolve(specifier, { ...context, parentURL });
-      },
-    });
-    return () => hooks.deregister();
-  }
-
-  // older Node.js: hooks on the loader thread, which stay registered. After the
-  // configuration has loaded, a project file importing a toolkit package still
-  // gets the CLI's copy here, even when the project has installed its own;
-  // on Node.js >= 22.15 the hooks are gone by then and it gets the project's.
-  nodeModule.register(new URL('./hooks.mjs', import.meta.url), import.meta.url, { data });
-  return () => {};
+      }
+      return nextResolve(specifier, { ...context, parentURL });
+    },
+  });
+  return () => hooks.deregister();
 };
 
 export const importConfig = async (absPath: string): Promise<unknown> => {

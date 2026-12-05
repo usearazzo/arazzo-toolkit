@@ -30,7 +30,7 @@ Or install it globally and run it as `usearazzo`:
 npm install --global @usearazzo/cli
 ```
 
-Requires Node.js 20.10 or newer.
+Requires Node.js 22.15 or newer, or 24 and newer.
 
 ## Validate a document
 

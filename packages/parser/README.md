@@ -45,7 +45,7 @@ A relative file system path resolves against the current working directory, so `
 npm install @usearazzo/parser
 ```
 
-Ships ESM and CommonJS builds with TypeScript declarations. Requires Node.js 20.10 or newer.
+Ships ESM and CommonJS builds with TypeScript declarations. Requires Node.js 22.15 or newer, or 24 and newer.
 
 ## Usage
 

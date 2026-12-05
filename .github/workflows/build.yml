@@ -90,6 +90,39 @@ jobs:
       - name: Execute tests in monorepo
         run: npm run test
 
+  # the packages' engines floor: built with the development Node.js, then every
+  # package's tests run on the lowest version they declare, child processes included
+  test-node-floor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v7
+      - name: Use Node.js for building
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.3.1
+          cache: 'npm'
+          cache-dependency-path: 'package-lock.json'
+      - name: Install dependencies
+        run: npm ci
+      - name: Build monorepo and its tests
+        run: |
+          npm run build:es
+          for pkg in parser resolver validator runner cli; do
+            (cd "packages/$pkg" && npx cross-env BABEL_ENV=es babel test --out-dir test --extensions '.ts' --out-file-extension '.mjs' --root-mode upward)
+          done
+      - name: Use the lowest Node.js the packages declare
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22.15.0
+      - name: Execute tests on the lowest Node.js
+        run: |
+          node --version
+          for pkg in parser resolver validator runner cli; do
+            (cd "packages/$pkg" && NODE_ENV=test node ../../node_modules/mocha/bin/mocha.js)
+          done
+
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 10

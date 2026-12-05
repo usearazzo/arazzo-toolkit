@@ -9,7 +9,6 @@ import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import type { ArazzoRunnerEvent, WorkflowExecutionResult } from '@usearazzo/runner';
 
-import { supportsBuiltInValidator } from '../../../src/commands/run-workflow/action.ts';
 import { bodyPlaceholder, ExchangeCollector } from '../../../src/commands/run-workflow/exchange.ts';
 import Masking from '../../../src/commands/run-workflow/masking.ts';
 import { toJSON } from '../../../src/commands/run-workflow/reporters/json.ts';
@@ -1853,11 +1852,6 @@ describe('usearazzo run-workflow', function () {
   });
 
   describe('input validation', function () {
-    it('should use the built-in validator only where Set has intersection', function () {
-      expect(supportsBuiltInValidator({})).to.equal(false);
-      expect(supportsBuiltInValidator({ intersection: () => {} })).to.equal(true);
-    });
-
     describe('when a package of the built-in validator cannot be imported', function () {
       // a configuration that makes the import fail, with inputs that fail the schema
       const runWith = async (code: string, load: string, args: string[]): Promise<RunResult> => {
@@ -1881,20 +1875,16 @@ describe('usearazzo run-workflow', function () {
         return result!;
       };
 
-      it('should run with one warning when it is not installed', async function () {
-        const { stderr, code } = await runWith('ERR_MODULE_NOT_FOUND', '{}', []);
-        expect(code).to.equal(0);
-        expect(stderr).to.equal(
-          'Warning: inputs are not validated: the packages of the built-in validator are not installed: no browser\n',
-        );
-      });
-
-      it('should fail with exit code 2 for any other error', async function () {
-        const { stderr, code } = await runWith('ERR_OTHER', '{}', []);
-        expect(code).to.equal(2);
-        expect(stderr).to.equal('Error: no browser\n');
-        expect(requests).to.be.empty;
-      });
+      // its packages are dependencies of the CLI: one that cannot be imported is a broken
+      // install, not a reason to run unchecked
+      for (const code of ['ERR_MODULE_NOT_FOUND', 'ERR_OTHER']) {
+        it(`should fail with exit code 2 for ${code}`, async function () {
+          const { stderr, code: exitCode } = await runWith(code, '{}', []);
+          expect(exitCode).to.equal(2);
+          expect(stderr).to.equal('Error: no browser\n');
+          expect(requests).to.be.empty;
+        });
+      }
 
       it('should not matter when the built-in validator is not used', async function () {
         const own = '{ inputsValidator: { validate: async () => [] } }';
