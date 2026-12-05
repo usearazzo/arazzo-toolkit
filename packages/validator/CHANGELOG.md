@@ -3,6 +3,16 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.43](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.42...v1.0.1-alpha.43) (2026-12-05)
+
+### Features
+
+- require Node.js 22.15 or newer ([#420](https://github.com/usearazzo/arazzo-toolkit/issues/420)) ([56b822d](https://github.com/usearazzo/arazzo-toolkit/commit/56b822d85be338c7b9a2db1633094b56cb8ba10c))
+
+### BREAKING CHANGES
+
+- Node.js 20, 21, 22.0-22.14 and 23 are no longer
+
 ## [1.0.1-alpha.42](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.41...v1.0.1-alpha.42) (2026-12-05)
 
 ### Features
