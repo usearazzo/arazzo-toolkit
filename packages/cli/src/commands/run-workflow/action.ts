@@ -100,14 +100,24 @@ const violationLines = (violation: SchemaViolation): string[] => {
 };
 
 // why the reporter files cannot be written as given, if they cannot: a file for one
-// reporter only, and never the document
-const reportersProblem = (specs: readonly ReporterSpec[], document: string): string | undefined => {
+// reporter only, and never a file the run reads (the document, the inputs file, the
+// configuration file named with --config)
+const reportersProblem = (
+  specs: readonly ReporterSpec[],
+  { document, inputs, config }: RunWorkflowActionOptions & { document: string },
+): string | undefined => {
   const files = specs.flatMap(({ file }) => (file === undefined ? [] : [path.resolve(file)]));
   const repeated = files.find((file, index) => files.indexOf(file) !== index);
   if (repeated !== undefined) return `${repeated} is the file of more than one reporter`;
-  const documentPath = toInputPath(document);
-  if (documentPath !== undefined && files.some((file) => wouldOverwriteInput(file, documentPath))) {
-    return 'a reporter file must differ from the document';
+  const read = {
+    document: toInputPath(document),
+    'inputs file': inputs?.trimStart().startsWith('{') === false ? path.resolve(inputs) : undefined,
+    'configuration file': config === undefined ? undefined : path.resolve(config),
+  };
+  for (const [what, readPath] of Object.entries(read)) {
+    if (readPath !== undefined && files.some((file) => wouldOverwriteInput(file, readPath))) {
+      return `a reporter file must differ from the ${what}`;
+    }
   }
   return undefined;
 };
@@ -115,7 +125,7 @@ const reportersProblem = (specs: readonly ReporterSpec[], document: string): str
 const action = async (document: string, opts: RunWorkflowActionOptions): Promise<void> => {
   // stdout has stylish, or the result as JSON at the end; each --reporter adds a file
   const files = opts.reporter ?? [];
-  const problem = reportersProblem(files, document);
+  const problem = reportersProblem(files, { ...opts, document });
   if (problem !== undefined) {
     process.stderr.write(`Error: ${sanitize(problem)}\n`);
     process.exitCode = COULD_NOT_RUN;
@@ -187,7 +197,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
         masking,
         verbose: opts.verbose === true,
         warn: writeError,
-        write: destination(file),
+        write: destination(file, writeError),
       }),
     );
     const observers = [load.observer, ...running.map(({ observer }) => observer)].filter(
@@ -238,7 +248,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
 
     const report = { result, settled: settledResult(result) };
     for (const reporter of running) {
-      // a report file that cannot be written leaves the others and the exit code as they are
+      // a report that fails leaves the others and the exit code as they are
       try {
         reporter.end(report);
       } catch (error: unknown) {

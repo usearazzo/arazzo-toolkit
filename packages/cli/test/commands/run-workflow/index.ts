@@ -688,6 +688,31 @@ describe('usearazzo run-workflow', function () {
       expect(requests).to.be.empty;
     });
 
+    it('should fail with exit code 2 for the inputs or the configuration file as a file', async function () {
+      await withTmpDir(async (dir) => {
+        const [inputsFile, configFile] = [path.join(dir, 'inputs.json'), path.join(dir, 'c.yaml')];
+        fs.writeFileSync(inputsFile, inline(inputs));
+        fs.writeFileSync(configFile, '{}');
+        for (const [args, what] of [
+          [['--inputs', inputsFile, '-r', `json=${inputsFile}`], 'inputs file'],
+          [['-c', configFile, '-r', `stylish=${configFile}`], 'configuration file'],
+        ] as const) {
+          const { stderr, code } = await run([
+            document,
+            '-w',
+            'adoptPet',
+            '--server',
+            api,
+            ...args,
+          ]);
+          expect(code).to.equal(2);
+          expect(stderr).to.equal(`Error: a reporter file must differ from the ${what}\n`);
+        }
+        expect(fs.readFileSync(inputsFile, 'utf-8')).to.equal(inline(inputs));
+        expect(requests).to.be.empty;
+      });
+    });
+
     it('should warn about a file it cannot write and keep the exit code', async function () {
       await withTmpDir(async (dir) => {
         const file = path.join(dir, 'missing', 'result.json');
@@ -695,6 +720,16 @@ describe('usearazzo run-workflow', function () {
         expect(code).to.equal(0);
         expect(stdout).to.include('\nSummary\n');
         expect(stderr).to.match(new RegExp(`^Warning: failed to write ${file}: ENOENT`));
+      });
+    });
+
+    it('should warn once about a stylish file it cannot write, and report on', async function () {
+      await withTmpDir(async (dir) => {
+        const file = path.join(dir, 'missing', 'run.log');
+        const { stdout, stderr, code } = await run(adoptPetWith('-r', `stylish=${file}`));
+        expect(code).to.equal(0);
+        expect(stdout).to.include('\nSummary\n');
+        expect(stderr).to.match(new RegExp(`^Warning: failed to write ${file}: ENOENT[^\n]*\n$`));
       });
     });
 

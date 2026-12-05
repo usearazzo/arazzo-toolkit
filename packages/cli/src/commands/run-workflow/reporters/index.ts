@@ -43,11 +43,15 @@ export const parseReporter = (
 // writes to stdout, or to a file without colour. The file is opened on the first write,
 // so a reporter that writes at the end only leaves none behind for a run that did not
 // finish; written synchronously, so nothing waits to be flushed when the process ends.
-export const destination = (file?: string): ((text: string) => void) => {
+// A file that cannot be written is warned about once and written no more: never an
+// error, which would stop the reporter in the middle of what it was writing.
+export const destination = (
+  file: string | undefined,
+  warn: (text: string) => void,
+): ((text: string) => void) => {
   if (file === undefined) return (text) => process.stdout.write(text);
   const absPath = path.resolve(file);
   let fd: number | undefined;
-  // after a failure, once said, the rest of the report is not written
   let failed = false;
   return (text) => {
     if (failed) return;
@@ -57,7 +61,7 @@ export const destination = (file?: string): ((text: string) => void) => {
     } catch (error: unknown) {
       failed = true;
       const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`failed to write ${absPath}: ${message}`, { cause: error });
+      warn(`Warning: failed to write ${absPath}: ${message}`);
     }
   };
 };
