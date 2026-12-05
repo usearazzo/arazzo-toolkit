@@ -86,63 +86,37 @@ Input validation with the bundled validator needs two more packages, which you i
 npm install @hyperjump/json-schema @hyperjump/json-schema-errors
 ```
 
-## Usage
+## From the command line
 
-The sample workflow logs a user in, finds a pet, orders it, and checks the order. The public Petstore rejects orders, so the session starts a local one for it to call:
+To run a workflow without writing any code, use [@usearazzo/cli](https://github.com/usearazzo/arazzo-toolkit/tree/main/packages/cli#readme), which wraps this package:
 
-<a href="https://usearazzo.com/runner/"><img alt="A terminal session: start a Petstore with Docker, open a Node.js REPL, paste code that builds a runner from @usearazzo/runner, and run the authenticateAndOrderPet workflow against the Petstore; all five steps pass and the status is completed" src="https://raw.githubusercontent.com/usearazzo/arazzo-toolkit/main/packages/runner/assets/run-demo.svg"></a>
-
-<details>
-<summary>Text version</summary>
-
-```console
-$ docker run --rm -d -p 8080:8080 swaggerapi/petstore3:1.0.28
-e7d2c5a17eb5b5b8c316000c8987d5d4a6c2f93ba161c5bd6fb1cec26cfc9d9a
-$ node
-Welcome to Node.js v24.10.0.
-Type ".help" for more information.
-> .editor
-// Entering editor mode (Ctrl+D to finish, Ctrl+C to cancel)
-const { ArazzoRunner } = await import('@usearazzo/runner');
-
-const runner = await ArazzoRunner.load(
-  'https://usearazzo.com/assets/reference/runner/petstore-order.arazzo.yaml',
-);
-const result = await runner.execute('authenticateAndOrderPet', {
-  inputs: { username: 'theUser', password: '12345', preferredPetStatus: 'available', orderQuantity: 1 },
-  executeOptions: { petstoreAPI: { server: 'http://localhost:8080/api/v3' } },
-});
-result.steps.map((s) => `${s.successful ? '✓' : '✗'} ${s.stepId}`);
-
-[
-  '✓ loginUser',
-  '✓ findAvailablePets',
-  '✓ placeOrder',
-  '✓ retrieveOrderedPetDetails',
-  '✓ verifyOrderConfirmation'
-]
-> result.status
-'completed'
+```sh
+npx @usearazzo/cli run-workflow https://usearazzo.com/petstore-order.arazzo.yaml \
+  -w authenticateAndOrderPet --inputs '{"username":"theUser","password":"12345"}'
 ```
 
-</details>
+<a href="https://usearazzo.com/cli/"><img alt="usearazzo run-workflow runs authenticateAndOrderPet from the Petstore order document against the public Petstore: all five steps pass their success criteria and the workflow completes" src="https://raw.githubusercontent.com/usearazzo/arazzo-toolkit/main/packages/cli/assets/run-workflow-demo.svg"></a>
 
-In a script, the same run is a `load` and an `execute`. `ArazzoRunner` wires the four building blocks with their defaults:
+It prints each step as it settles and a summary, exits with `1` when the workflow fails, so it works as a CI step too, and `--json` prints the result for a script. The [CLI Reference](https://usearazzo.com/docs/cli/) covers every option, the exit codes, and the configuration file.
+
+## Usage
+
+The sample workflow logs a user in, finds a pet, orders it, and checks the order, against the public Petstore. `ArazzoRunner` wires the four building blocks with their defaults, so a run is a `load` and an `execute`:
 
 ```js
 import { ArazzoRunner } from '@usearazzo/runner';
 
-const runner = await ArazzoRunner.load(
-  'https://usearazzo.com/assets/reference/runner/petstore-order.arazzo.yaml',
-);
-
+const runner = await ArazzoRunner.load('https://usearazzo.com/petstore-order.arazzo.yaml');
 const result = await runner.execute('authenticateAndOrderPet', {
-  inputs: { username: 'theUser', password: '12345', preferredPetStatus: 'available', orderQuantity: 1 },
-  executeOptions: { petstoreAPI: { server: 'http://localhost:8080/api/v3' } },
+  inputs: { username: 'theUser', password: '12345' },
 });
+
+result.status; // 'completed'
+result.steps.map((s) => `${s.successful ? '✓' : '✗'} ${s.stepId}`);
+// [ '✓ loginUser', '✓ findAvailablePets', '✓ placeOrder', '✓ retrieveOrderedPetDetails', '✓ verifyOrderConfirmation' ]
 ```
 
-`executeOptions` is keyed by source description name, so each API gets its own options. Beyond this example:
+`execute` also takes `executeOptions`, keyed by source description name, so each API gets its own options: `{ petstoreAPI: { server: 'http://localhost:8080/api/v3' } }` runs the same workflow against a local Petstore. Beyond this example:
 
 | To | Use | Reference |
 |---|---|---|
