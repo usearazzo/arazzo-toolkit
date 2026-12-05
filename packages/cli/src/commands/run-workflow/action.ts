@@ -1,11 +1,9 @@
 import { mergeDeepRight } from 'ramda';
-import { isPlainObject } from 'ramda-adjunct';
 import type {
   ArazzoRunner,
   ArazzoRunnerObserver,
   SchemaValidator,
   SchemaViolation,
-  WorkflowExecutionResult,
 } from '@usearazzo/runner';
 import type { Hyperjump, HyperjumpErrors } from '@usearazzo/runner/schema-validation/hyperjump';
 
@@ -13,7 +11,7 @@ import { writeBanner } from '../../banner.ts';
 import { isModuleNotFound } from '../../config/hooks.ts';
 import { loadConfig } from '../../config/index.ts';
 import { errorMessage } from '../validate/action.ts';
-import { ExchangeCollector } from './exchange.ts';
+import { defaultFormat, formatters } from './formatters/index.ts';
 import { readInputs } from './inputs.ts';
 import {
   maskSecrets,
@@ -21,12 +19,10 @@ import {
   sanitize,
   sanitizeLine,
   secretsInURL,
-  toMaskedJSON,
   type Mask,
   type Redact,
 } from './output.ts';
 import { readServers, uncoveredSources, withServers } from './servers.ts';
-import StylishReporter from './reporter.ts';
 
 export interface RunWorkflowActionOptions {
   workflowId?: string;
@@ -45,10 +41,6 @@ export interface RunWorkflowActionOptions {
   // --no-js-config, under the name commander derives from the flag
   jsConfig?: boolean;
 }
-
-export const formatChoices = ['stylish', 'json'];
-
-export const defaultFormat = 'stylish';
 
 // exit codes: the workflow completed, it ran and failed, or it could not run
 // (usage, configuration, inputs, the document, any error the runner throws)
@@ -86,18 +78,6 @@ const builtInInputsValidator = async (): Promise<SchemaValidator | string> => {
     if (!isModuleNotFound(error)) throw error;
     return `the packages of the built-in validator are not installed: ${errorMessage(error)}`;
   }
-};
-
-// the result without its undefined members: an output that was never set would
-// otherwise be masked by its name and come out as a value
-const withoutUndefined = (value: unknown): unknown => {
-  if (Array.isArray(value)) return value.map(withoutUndefined);
-  if (!isPlainObject(value)) return value;
-  return Object.fromEntries(
-    Object.entries(value as object)
-      .filter(([, item]) => item !== undefined)
-      .map(([name, item]) => [name, withoutUndefined(item)]),
-  );
 };
 
 // the workflows the document has, named when the one asked for is missing or
@@ -190,12 +170,14 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
       const maskInURLs = maskURLs(redactor);
       mask = (text) => maskInURLs(maskKnown(text));
     }
-    const reporter =
-      format === 'stylish'
-        ? new StylishReporter({ document, redact, mask, verbose: opts.verbose === true })
-        : undefined;
-    const exchanges = format === 'json' && opts.verbose ? new ExchangeCollector() : undefined;
-    const observers = [load.observer, reporter?.observer, exchanges?.observer].filter(
+    const formatter = formatters[format]({
+      document,
+      redact,
+      mask,
+      verbose: opts.verbose === true,
+      warn: writeError,
+    });
+    const observers = [load.observer, formatter.observer].filter(
       (observer): observer is ArazzoRunnerObserver => observer !== undefined,
     );
 
@@ -241,31 +223,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
       signal,
     });
 
-    if (reporter) {
-      reporter.summary(result, settledResult(result));
-    } else {
-      // masked as the stylish output masks the output and criterion values. The
-      // Redactor masks events, so the result travels as the outputs of a settled
-      // event: one walk masks every output and criterion value, at any depth
-      // (dependencies, sub-workflows, transfers), and leaves the shape as it is
-      const { outputs: printed } = redact({
-        type: 'workflow:settled',
-        timestamp: 0,
-        runId: '',
-        workflowId: result.workflowId,
-        path: [],
-        status: result.status,
-        settledStatus: result.settledStatus,
-        outputs: withoutUndefined(result) as Record<string, unknown>,
-      });
-      try {
-        // masked on their own, as the events they come from
-        exchanges?.addTo(printed as unknown as WorkflowExecutionResult, redact);
-      } catch (error: unknown) {
-        writeError(`Warning: the result has no exchanges: ${errorMessage(error)}`);
-      }
-      process.stdout.write(`${toMaskedJSON(printed, mask)}\n`);
-    }
+    process.stdout.write(`${formatter.format({ result, settled: settledResult(result) })}\n`);
     // the exit code is set and the process left to exit naturally, so a piped
     // stdout drains in full
     process.exitCode = result.settledStatus === 'failed' ? FAILED : COMPLETED;

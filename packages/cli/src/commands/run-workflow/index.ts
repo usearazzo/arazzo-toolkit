@@ -2,7 +2,8 @@ import { Command, InvalidArgumentError, Option } from 'commander';
 
 import { examples } from '../../help.ts';
 import { parsePositiveInteger } from '../validate/index.ts';
-import action, { COULD_NOT_RUN, defaultFormat, formatChoices } from './action.ts';
+import action, { COULD_NOT_RUN } from './action.ts';
+import { defaultFormat, formatChoices } from './formatters/index.ts';
 
 // --workflow-id and --inputs are given at most once: making them repeatable later
 // (several workflows, merged inputs) then breaks nobody, while "the last one wins"

@@ -9,20 +9,10 @@ import type {
   WorkflowStartEvent,
 } from '@usearazzo/runner';
 
-import { brand } from '../../banner.ts';
-import { bodyPlaceholder, bodyValue, type Exchange } from './exchange.ts';
-import { CENSOR, sanitize, sanitizeLine, type Mask, type Redact } from './output.ts';
-
-export interface StylishReporterOptions {
-  // the document as the user gave it, echoed in the header
-  document: string;
-  // masks credentials in everything printed from an event
-  redact: Redact;
-  // masks the configured credentials, whatever field they are in, in every line
-  mask: Mask;
-  // adds each step's request and response, the actions not taken and the output values
-  verbose: boolean;
-}
+import { brand } from '../../../banner.ts';
+import { bodyPlaceholder, bodyValue, type Exchange } from '../exchange.ts';
+import { CENSOR, sanitize, sanitizeLine, type Redact } from '../output.ts';
+import type { RunFormatter, RunFormatterFactory, RunFormatterOptions, RunReport } from './types.ts';
 
 // an action of a step whose criteria were evaluated, or that was selected
 interface ConsideredAction {
@@ -249,11 +239,11 @@ const actionAt = (attempt: StepAttempt, pointer: string, name: unknown): Conside
 };
 
 // the progress of a workflow run: a line per step, and under it whatever happened to it,
-// as it happens, with a summary at the end. Built on the runner's events only, so it
-// shows what ran, not what the document says.
+// printed by the observer as it happens, then a summary that format gives at the end.
+// Built on the runner's events only, so it shows what ran, not what the document says.
 // Colors come from chalk, which turns them off when stdout is not a terminal.
-class StylishReporter {
-  readonly #options: StylishReporterOptions;
+class StylishFormatter implements RunFormatter {
+  readonly #options: RunFormatterOptions;
   // the steps in progress, innermost last: a sub-workflow step stays open while
   // the steps of its workflow run, and a request belongs to the innermost step
   readonly #frames: StepFrame[] = [];
@@ -268,8 +258,10 @@ class StylishReporter {
   #dependent = '';
   // whether more was printed since a step failed
   #wentOn = false;
+  // where format collects its lines; the observer's go to stdout
+  #collected?: string[];
 
-  constructor(options: StylishReporterOptions) {
+  constructor(options: RunFormatterOptions) {
     this.#options = options;
   }
 
@@ -279,8 +271,7 @@ class StylishReporter {
     try {
       this.#report(event);
     } catch (error: unknown) {
-      const warning = `Warning: part of the output is missing: ${String(error)}`;
-      process.stderr.write(`${this.#options.mask(sanitize(warning))}\n`);
+      this.#options.warn(`Warning: part of the output is missing: ${String(error)}`);
     }
   };
 
@@ -397,7 +388,15 @@ class StylishReporter {
     }
   }
 
-  summary(result: WorkflowExecutionResult, settled: WorkflowExecutionResult): void {
+  format({ result, settled }: RunReport): string {
+    this.#collected = [];
+    this.#writeSummary(result, settled);
+    const lines = this.#collected;
+    this.#collected = undefined;
+    return lines.join('\n');
+  }
+
+  #writeSummary(result: WorkflowExecutionResult, settled: WorkflowExecutionResult): void {
     // nobody has to scroll back to a failure the run went on from
     if (this.#wentOn) {
       this.#write('');
@@ -607,8 +606,11 @@ class StylishReporter {
   #write(line: string): void {
     this.#wentOn ||= this.#settled.some(({ failures }) => failures.length > 0);
     const masked = this.#options.mask(line).replaceAll(CENSOR, chalk.dim(CENSOR));
-    process.stdout.write(`${masked}\n`);
+    if (this.#collected) this.#collected.push(masked);
+    else process.stdout.write(`${masked}\n`);
   }
 }
 
-export default StylishReporter;
+const stylish: RunFormatterFactory = (options) => new StylishFormatter(options);
+
+export default stylish;
