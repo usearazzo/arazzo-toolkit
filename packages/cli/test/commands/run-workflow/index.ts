@@ -714,6 +714,30 @@ describe('usearazzo run-workflow', function () {
       });
     });
 
+    it('should fail with exit code 2 for a configuration file found in the working directory', async function () {
+      await withTmpDir(async (dir) => {
+        const configFile = path.join(dir, 'usearazzo.json');
+        fs.writeFileSync(configFile, '{}');
+        const { stderr, code } = await run(adoptPetWith('-r', 'stylish=usearazzo.json'), dir);
+        expect(code).to.equal(2);
+        expect(stderr).to.equal('Error: a reporter file must differ from the configuration file\n');
+        expect(fs.readFileSync(configFile, 'utf-8')).to.equal('{}');
+      });
+    });
+
+    it('should leave a file: URL it cannot map to a path to the loading of the document', async function () {
+      const { stderr, code } = await run([
+        'file://example.com/x.yaml',
+        '-w',
+        'a',
+        '-r',
+        'json=r.json',
+      ]);
+      expect(code).to.equal(2);
+      expect(stderr).to.match(/^Error: Failed to load the document/);
+      expect(stderr).to.not.include('    at ');
+    });
+
     it('should warn about a file it cannot write and keep the exit code', async function () {
       await withTmpDir(async (dir) => {
         const file = path.join(dir, 'missing', 'result.json');

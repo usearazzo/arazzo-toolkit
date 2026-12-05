@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { mergeDeepRight } from 'ramda';
 import type {
@@ -10,6 +11,7 @@ import type { Hyperjump, HyperjumpErrors } from '@usearazzo/runner/schema-valida
 
 import { writeBanner } from '../../banner.ts';
 import { isModuleNotFound } from '../../config/hooks.ts';
+import { CONFIG_FILENAMES } from '../../config/discovery.ts';
 import { loadConfig } from '../../config/index.ts';
 import { destination, errorMessage, toInputPath, wouldOverwriteInput } from '../../output.ts';
 import { reporters, type ReporterSpec } from './reporters/index.ts';
@@ -98,9 +100,20 @@ const violationLines = (violation: SchemaViolation): string[] => {
   ];
 };
 
+// the local path of the document, if it has one: a file: URL the platform cannot map
+// to a path is left to the loading of the document to report
+const documentPath = (document: string): string | undefined => {
+  try {
+    return toInputPath(document);
+  } catch {
+    return undefined;
+  }
+};
+
 // why the reporter files cannot be written as given, if they cannot: a file for one
-// reporter only, and never a file the run reads (the document, the inputs file, the
-// configuration file named with --config)
+// reporter only, and never a file the run reads: the document, the inputs file, the
+// configuration file named with --config, or one in the working directory, which is
+// found there whether it is the one used or one ignored
 const reportersProblem = (
   specs: readonly ReporterSpec[],
   { document, inputs, config }: RunWorkflowActionOptions & { document: string },
@@ -108,12 +121,19 @@ const reportersProblem = (
   const files = specs.flatMap(({ file }) => (file === undefined ? [] : [path.resolve(file)]));
   const repeated = files.find((file, index) => files.indexOf(file) !== index);
   if (repeated !== undefined) return `${repeated} is the file of more than one reporter`;
-  const read = {
-    document: toInputPath(document),
-    'inputs file': inputs?.trimStart().startsWith('{') === false ? path.resolve(inputs) : undefined,
-    'configuration file': config === undefined ? undefined : path.resolve(config),
-  };
-  for (const [what, readPath] of Object.entries(read)) {
+  const read: [string, string | undefined][] = [
+    ['document', documentPath(document)],
+    [
+      'inputs file',
+      inputs?.trimStart().startsWith('{') === false ? path.resolve(inputs) : undefined,
+    ],
+    ['configuration file', config === undefined ? undefined : path.resolve(config)],
+    ...CONFIG_FILENAMES.map((name): [string, string] => [
+      'configuration file',
+      path.resolve(name),
+    ]).filter(([, configPath]) => fs.existsSync(configPath)),
+  ];
+  for (const [what, readPath] of read) {
     if (readPath !== undefined && files.some((file) => wouldOverwriteInput(file, readPath))) {
       return `a reporter file must differ from the ${what}`;
     }
