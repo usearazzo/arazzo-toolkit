@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import chalk from 'chalk';
 import { Command } from 'commander';
 
-import { bannerText } from './banner.ts';
+import { bannerText, turnBannerOff } from './banner.ts';
 import { links } from './help.ts';
 import validate from './commands/validate/index.ts';
 import runWorkflow from './commands/run-workflow/index.ts';
@@ -36,9 +36,7 @@ program
     chalk.level = 0;
   })
   .option('--no-banner', 'do not show the banner (also USEARAZZO_BANNER=false)')
-  .on('option:no-banner', () => {
-    process.env.USEARAZZO_BANNER = 'false';
-  })
+  .on('option:no-banner', turnBannerOff)
   // over the help of the program and of every command; help written to stderr, for
   // a usage error, goes without it
   .addHelpText('beforeAll', ({ error }) => (error ? '' : bannerText()))

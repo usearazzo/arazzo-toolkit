@@ -25,13 +25,21 @@ export interface BannerTerminal {
   readonly columns?: number;
 }
 
+// --no-banner turns it off for the rest of the process, as --no-color does colour
+let turnedOff = false;
+
+export const turnBannerOff = (): void => {
+  turnedOff = true;
+};
+
 // the banner is for a person at a terminal wide enough to hold it: never in piped
 // or redirected output, which a program or a file reads, and never wrapped. It is
-// on by default; USEARAZZO_BANNER=false, which --no-banner sets, turns it off
+// on by default; --no-banner or USEARAZZO_BANNER=false turn it off
 export const shouldShowBanner = (
   { isTTY, columns }: BannerTerminal,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean =>
+  !turnedOff &&
   env.USEARAZZO_BANNER !== 'false' &&
   isTTY === true &&
   columns !== undefined &&
