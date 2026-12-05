@@ -5,7 +5,7 @@ import type { PartialOptions } from '@usearazzo/parser';
 import type { LanguageServiceContext } from '@usearazzo/validator';
 import type { ArazzoRunnerLoadOptions, WorkflowExecuteOptions } from '@usearazzo/runner';
 
-import { parseYAML } from '../yaml.ts';
+import { parseYAML } from '../parse.ts';
 import { discover, isJavaScript } from './discovery.ts';
 import { importConfig, loadError } from './javascript.ts';
 import { checkShape, configShape } from './shape.ts';
