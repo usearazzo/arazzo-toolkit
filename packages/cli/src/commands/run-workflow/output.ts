@@ -1,7 +1,12 @@
 import { unescape } from 'node:querystring';
 import { omit } from 'ramda';
 import { isPlainObject } from 'ramda-adjunct';
-import type { ArazzoRunnerEvent, OpenAPIOperationSecurities, Redactor } from '@usearazzo/runner';
+import type {
+  ArazzoRunnerEvent,
+  OpenAPIOperationSecurities,
+  Redactor,
+  WorkflowExecutionResult,
+} from '@usearazzo/runner';
 
 // Redactor.CENSOR, written out as the runner is loaded lazily
 export const CENSOR = 'REDACTED';
@@ -142,24 +147,63 @@ export const maskSecrets = (
   return (text) => text.replace(pattern, CENSOR);
 };
 
+// the result without its undefined members: an output that was never set would
+// otherwise be masked by its name and come out as a value
+const withoutUndefined = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(withoutUndefined);
+  if (!isPlainObject(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value as object)
+      .filter(([, item]) => item !== undefined)
+      .map(([name, item]) => [name, withoutUndefined(item)]),
+  );
+};
+
 /**
- * The value as JSON, masked string by string rather than as a whole, so the result
- * stays valid JSON whatever the secrets are. Keys stay as they are: masking could
- * merge two members into one. The control characters JSON allows as they are come out
- * escaped: some terminals run them.
+ * The result as a report prints it, with what the stylish output masks masked: the
+ * output and criterion values. The Redactor masks events, so the result travels as
+ * the outputs of a settled event: one walk masks every output and criterion value, at
+ * any depth (dependencies, sub-workflows, transfers), and leaves the shape as it is.
  */
-export const toMaskedJSON = (result: unknown, mask: Mask): string =>
-  JSON.stringify(
-    result,
-    (key, value) => {
-      // the result is plain data except each step's selected `action`, the
-      // document's own ApiDOM element, which would be dumped with its internals:
-      // it is written as the plain value it holds
-      const plain =
-        key === 'action' && typeof value?.toValue === 'function' ? value.toValue() : value;
-      if (typeof plain === 'string') return mask(plain);
-      if (typeof plain === 'number') return mask(String(plain)) === CENSOR ? CENSOR : plain;
-      return plain;
-    },
-    2,
-  ).replace(/[\x7f-\x9f]/g, (char) => `\\u00${char.charCodeAt(0).toString(16)}`);
+export const redactResult = (
+  result: WorkflowExecutionResult,
+  redact: Redact,
+): Record<string, unknown> =>
+  redact({
+    type: 'workflow:settled',
+    timestamp: 0,
+    runId: '',
+    workflowId: result.workflowId,
+    path: [],
+    status: result.status,
+    settledStatus: result.settledStatus,
+    outputs: withoutUndefined(result) as Record<string, unknown>,
+  }).outputs;
+
+/**
+ * A plain copy of the value to serialize, in any format, with the configured secrets
+ * masked string by string rather than in the serialized text, so it stays valid
+ * whatever the secrets are. Keys stay as they are: masking could merge two members
+ * into one. Walked as JSON.stringify walks it: toJSON first, own enumerable members.
+ */
+export const maskValue = (value: unknown, mask: Mask, key = ''): unknown => {
+  let plain = value;
+  if (typeof (plain as { toJSON?: unknown })?.toJSON === 'function') {
+    plain = (plain as { toJSON: (key: string) => unknown }).toJSON(key);
+  }
+  // the result is plain data except each step's selected `action`, the document's
+  // own ApiDOM element, which would be dumped with its internals: it is written as
+  // the plain value it holds
+  if (key === 'action' && typeof (plain as { toValue?: unknown })?.toValue === 'function') {
+    plain = (plain as { toValue: () => unknown }).toValue();
+  }
+  if (typeof plain === 'string') return mask(plain);
+  if (typeof plain === 'number') return mask(String(plain)) === CENSOR ? CENSOR : plain;
+  if (Array.isArray(plain)) return plain.map((item, index) => maskValue(item, mask, String(index)));
+  if (typeof plain === 'object' && plain !== null) {
+    return Object.fromEntries(
+      Object.entries(plain).map(([name, item]) => [name, maskValue(item, mask, name)]),
+    );
+  }
+  return plain;
+};

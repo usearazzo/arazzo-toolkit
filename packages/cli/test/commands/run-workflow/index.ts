@@ -11,7 +11,8 @@ import type { ArazzoRunnerEvent, WorkflowExecutionResult } from '@usearazzo/runn
 
 import { supportsBuiltInValidator } from '../../../src/commands/run-workflow/action.ts';
 import { bodyPlaceholder, ExchangeCollector } from '../../../src/commands/run-workflow/exchange.ts';
-import { maskSecrets, toMaskedJSON } from '../../../src/commands/run-workflow/output.ts';
+import { maskSecrets, maskValue } from '../../../src/commands/run-workflow/output.ts';
+import { toJSON } from '../../../src/commands/run-workflow/reporters/json.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const bin = path.resolve(__dirname, '..', '..', '..', 'bin', 'usearazzo.mjs');
@@ -1520,19 +1521,21 @@ describe('usearazzo run-workflow', function () {
     });
   });
 
-  describe('toMaskedJSON', function () {
+  describe('maskValue', function () {
     it('should mask values and leave keys as they are', function () {
       const authorized = { one: 'petName', two: 'status' };
       const mask = maskSecrets({ api: { securities: { authorized } } });
       const result = { outputs: { petName: 'petName', status: 'a status' } };
-      expect(JSON.parse(toMaskedJSON(result, mask))).to.deep.equal({
+      expect(maskValue(result, mask)).to.deep.equal({
         outputs: { petName: 'REDACTED', status: 'a REDACTED' },
       });
     });
+  });
 
+  describe('toJSON', function () {
     it('should escape every control character', function () {
       const result = { 'a\u009b2K': 'b\u007f\u0080\u009f\u00a0' };
-      const json = toMaskedJSON(result, (text) => text);
+      const json = toJSON(result);
       expect(json).to.equal('{\n  "a\\u009b2K": "b\\u007f\\u0080\\u009f\u00a0"\n}');
       expect(JSON.parse(json)).to.deep.equal(result);
     });
