@@ -39,8 +39,9 @@ program
   .on('option:no-banner', () => {
     process.env.USEARAZZO_BANNER = 'false';
   })
-  // help written to stderr, for a usage error, goes without it
-  .addHelpText('before', ({ error }) => (error ? '' : bannerText()))
+  // over the help of the program and of every command; help written to stderr, for
+  // a usage error, goes without it
+  .addHelpText('beforeAll', ({ error }) => (error ? '' : bannerText()))
   .addHelpText('after', `\n${links}`);
 
 program.addCommand(validate);

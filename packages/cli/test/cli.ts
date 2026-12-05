@@ -62,8 +62,10 @@ describe('usearazzo', function () {
       if (process.platform !== 'linux') this.skip();
     });
 
-    it('should print the banner by default', async function () {
-      expect(await onTerminal('--help')).to.include(bannerLine);
+    it('should print the banner by default, over the help of every command', async function () {
+      for (const command of ['--help', 'validate --help', 'run-workflow --help']) {
+        expect(await onTerminal(command)).to.include(bannerLine);
+      }
     });
 
     it('should not print the banner with --no-banner, before or after the command name', async function () {
