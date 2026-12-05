@@ -25,15 +25,15 @@ This monorepo contains the following packages:
 
 ## [CLI](./packages/cli)
 
-`@usearazzo/cli` puts the toolkit behind a single `usearazzo` binary for your terminal or CI/CD pipeline. Its `validate` command wraps `@usearazzo/validator` and exits non-zero when the document has errors; `run-workflow` runs a workflow through `@usearazzo/runner` and reports each step as it settles.
+`@usearazzo/cli` puts the toolkit behind a single `usearazzo` binary for your terminal or CI/CD pipeline. `validate` checks a document and exits non-zero when it has errors; `run-workflow` runs one of its workflows against the live API and reports each step as it settles. Here both take on the same broken document: the validator flags an invalid runtime expression, and the run fails at the step that uses it.
 
 ```sh
-npx @usearazzo/cli validate ./adopt-a-pet.arazzo.yaml
-npx @usearazzo/cli run-workflow https://usearazzo.com/assets/reference/runner/petstore-order.arazzo.yaml \
-  --workflow-id authenticateAndOrderPet --inputs ./inputs.yaml --server petstoreAPI=http://localhost:8080/api/v3
+npx @usearazzo/cli validate https://usearazzo.com/petstore-order-broken.arazzo.yaml
+npx @usearazzo/cli run-workflow https://usearazzo.com/petstore-order-broken.arazzo.yaml \
+  -w authenticateAndOrderPet --inputs '{"username":"theUser","password":"12345"}'
 ```
 
-<a href="https://usearazzo.com/cli/"><img alt="usearazzo validate reporting two duplicate stepId errors in one Arazzo document and a missing step description warning in another, each with its line range and rule code" src="https://raw.githubusercontent.com/usearazzo/arazzo-toolkit/main/packages/cli/assets/validate-demo.svg"></a>
+<a href="https://usearazzo.com/cli/"><img alt="usearazzo validate reports one error, an invalid runtime expression in a parameter value, and one warning for a stepId with a space; usearazzo run-workflow then runs the same workflow against the Petstore: four steps pass and the step verify order fails with status 400, so the workflow fails" src="https://raw.githubusercontent.com/usearazzo/arazzo-toolkit/main/packages/cli/assets/cli-demo.svg"></a>
 
 Settings for the validator and the runner can live in a JavaScript, YAML or JSON configuration file (`usearazzo.config.{js,mjs,cjs}`, `.usearazzo.yaml`, `.usearazzo.json`, and a few variants) in the working directory. See the [product page](https://usearazzo.com/cli/) for what it does and the [CLI reference](https://usearazzo.com/docs/cli/) for every option, output format, exit code, and the configuration file.
 
@@ -41,7 +41,7 @@ Settings for the validator and the runner can live in a JavaScript, YAML or JSON
 
 ## [Validator](./packages/validator)
 
-`@usearazzo/validator` checks an Arazzo document and reports every problem it finds as a [Language Server Protocol](https://microsoft.github.io/language-server-protocol/) diagnostic, with its location, severity, and rule code.
+`@usearazzo/validator` checks an Arazzo document and reports every problem it finds as a [Language Server Protocol](https://microsoft.github.io/language-server-protocol/) diagnostic, with its location, severity, and rule code. The [CLI](#cli)'s `validate` command is built on it.
 
 ```sh
 npm install @usearazzo/validator
@@ -50,14 +50,11 @@ npm install @usearazzo/validator
 ```js
 import { validateURI, DiagnosticSeverity } from '@usearazzo/validator';
 
-const diagnostics = await validateURI('./adopt-a-pet.arazzo.yaml');
+const diagnostics = await validateURI('https://usearazzo.com/petstore-order-broken.arazzo.yaml');
 const errors = diagnostics.filter((d) => d.severity === DiagnosticSeverity.Error);
-```
 
-To validate from the terminal or CI without writing code, use the [CLI](#cli):
-
-```sh
-npx @usearazzo/cli validate ./adopt-a-pet.arazzo.yaml
+errors.map((d) => `${d.range.start.line + 1}:${d.range.start.character + 1} ${d.code} ${d.message}`);
+// [ '132:20 9060301 Parameter value starting with "$" must be a valid Arazzo Runtime Expression.' ]
 ```
 
 See the [product page](https://usearazzo.com/validator/) for what it checks and the [API reference](https://usearazzo.com/docs/validator/) for every option, diagnostic code, and rule.
@@ -66,50 +63,29 @@ See the [product page](https://usearazzo.com/validator/) for what it checks and 
 
 ## [Runner](./packages/runner)
 
-`@usearazzo/runner` runs an Arazzo workflow. For each step it sends a real HTTP request to the API its OpenAPI source description points at, checks the step's success criteria against the response, and follows the control flow the document declares: `goto`, `retry`, `end`, sub-workflows, and `dependsOn`. A run hands back the workflow's outputs and a trace of every step.
+`@usearazzo/runner` runs an Arazzo workflow. For each step it sends a real HTTP request to the API its OpenAPI source description points at, checks the step's success criteria against the response, and follows the control flow the document declares: `goto`, `retry`, `end`, sub-workflows, and `dependsOn`. A run hands back the workflow's outputs and a trace of every step. The [CLI](#cli)'s `run-workflow` command is built on it.
 
 ```sh
 npm install @usearazzo/runner
 ```
 
-Here it runs a workflow that logs in, finds a pet, orders it, and checks the order, against a local Petstore (the public one rejects orders):
+Here it runs the fixed document, which logs in, finds a pet, orders it, and checks the order:
 
-<a href="https://usearazzo.com/runner/"><img alt="A terminal session: start a Petstore with Docker, open a Node.js REPL, paste code that builds a runner from @usearazzo/runner, and run the authenticateAndOrderPet workflow against the Petstore; all five steps pass and the status is completed" src="https://raw.githubusercontent.com/usearazzo/arazzo-toolkit/main/packages/runner/assets/run-demo.svg"></a>
-
-<details>
-<summary>Text version</summary>
-
-```console
-$ docker run --rm -d -p 8080:8080 swaggerapi/petstore3:1.0.28
-e7d2c5a17eb5b5b8c316000c8987d5d4a6c2f93ba161c5bd6fb1cec26cfc9d9a
-$ node
-Welcome to Node.js v24.10.0.
-Type ".help" for more information.
-> .editor
-// Entering editor mode (Ctrl+D to finish, Ctrl+C to cancel)
-const { ArazzoRunner } = await import('@usearazzo/runner');
+```js
+import { ArazzoRunner } from '@usearazzo/runner';
 
 const runner = await ArazzoRunner.load(
   'https://usearazzo.com/assets/reference/runner/petstore-order.arazzo.yaml',
 );
 const result = await runner.execute('authenticateAndOrderPet', {
-  inputs: { username: 'theUser', password: '12345', preferredPetStatus: 'available', orderQuantity: 1 },
-  executeOptions: { petstoreAPI: { server: 'http://localhost:8080/api/v3' } },
+  inputs: { username: 'theUser', password: '12345' },
 });
+
+result.status; // 'completed'
 result.steps.map((s) => `${s.successful ? '✓' : '✗'} ${s.stepId}`);
-
-[
-  '✓ loginUser',
-  '✓ findAvailablePets',
-  '✓ placeOrder',
-  '✓ retrieveOrderedPetDetails',
-  '✓ verifyOrderConfirmation'
-]
-> result.status
-'completed'
+// [ '✓ loginUser', '✓ findAvailablePets', '✓ placeOrder', '✓ retrieveOrderedPetDetails', '✓ verifyOrderConfirmation' ]
+result.outputs; // { petName: 'Lion 1', petCategory: 'Lions', petId: 7, orderStatus: 'placed', … }
 ```
-
-</details>
 
 `ArazzoRunner.load` and `execute` run a workflow in two calls, and its four building blocks stay public for composing your own. See the [product page](https://usearazzo.com/runner/) for what it handles and the [API reference](https://usearazzo.com/docs/runner/) for every option, result field, and error.
 
