@@ -1431,6 +1431,24 @@ describe('usearazzo run-workflow', function () {
     });
   });
 
+  describe('response without a reason phrase', function () {
+    it('should show the standard one in the status line, and none in the JSON', async function () {
+      const raw = net.createServer((socket) => {
+        socket.on('error', () => {});
+        socket.once('data', () => {
+          socket.end('HTTP/1.1 404 \r\ncontent-length: 0\r\n\r\n');
+        });
+      });
+      await withServer(raw, async (origin) => {
+        const args = [path.join(fixtures, 'summary.arazzo.yaml'), '-w', 'unchecked'];
+        const stylish = await run([...args, '--server', origin, '--verbose']);
+        expect(stylish.stdout).to.include('  │   404 Not Found\n');
+        const json = await run([...args, '--server', origin, '--verbose', '--json']);
+        expect(json.stdout).to.include('"statusText": ""');
+      });
+    });
+  });
+
   describe('control characters', function () {
     it('should be printed escaped, whether from the document or the API', async function () {
       const escape = String.fromCharCode(27);

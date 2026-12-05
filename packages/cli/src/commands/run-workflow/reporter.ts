@@ -1,3 +1,4 @@
+import { STATUS_CODES } from 'node:http';
 import chalk, { type ChalkInstance } from 'chalk';
 import { mapObjIndexed, omit } from 'ramda';
 import type {
@@ -200,7 +201,9 @@ const responseItems = ({ sent, received }: Exchange, redact: Redact): Item[] => 
   const { response } = redact(received);
   const { status, statusText, size } = response;
   const error = style.httpError(status);
-  const startLine = (error ?? style.data).bold(sanitizeLine(`${status} ${statusText}`.trimEnd()));
+  // HTTP/2 has no reason phrase: show the standard one, as the JSON result keeps what was sent
+  const reason = statusText || STATUS_CODES[status] || '';
+  const startLine = (error ?? style.data).bold(sanitizeLine(`${status} ${reason}`.trimEnd()));
   const body = bodyLines(received.response.body, response.body, size);
   const note = `${Math.round(received.timestamp - sent.timestamp)} ms, ${pluralize('byte', size)}`;
   return [section('Response', messageLines(startLine, response.headers, body), note)];
