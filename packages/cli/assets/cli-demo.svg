@@ -1,23 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="980" height="776" viewBox="0 0 980 776" role="img" aria-label="usearazzo: npx @usearazzo/cli validate https://usearazzo.com/petstore-order-broken.arazzo.yaml, npx @usearazzo/cli run-workflow https://usearazzo.com/petstore-order-broken.arazzo.yaml \ -w authenticateAndOrderPet \ --inputs '{&quot;username&quot;:&quot;theUser&quot;,&quot;password&quot;:&quot;12345&quot;}'">
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="776" viewBox="0 0 980 776" role="img" aria-label="usearazzo: npx @usearazzo/cli validate https://usearazzo.com/petstore-order-broken.arazzo.yaml, npx @usearazzo/cli run-workflow https://usearazzo.com/petstore-order.arazzo.yaml \ -w authenticateAndOrderPet \ --inputs '{&quot;username&quot;:&quot;theUser&quot;,&quot;password&quot;:&quot;12345&quot;}'">
   <style>
-    @keyframes f0{0%,34.954%{opacity:1}34.959%,100%{opacity:0}}
-    @keyframes o0{0%,17.603%{opacity:0}17.607%,100%{opacity:1}}
-    .f0{animation:f0 21.90s linear infinite}.o0{animation:o0 21.90s linear infinite}
-    @keyframes t0_0{0%,2.740%{transform:translateX(0);animation-timing-function:steps(83,end)}16.005%,100%{transform:translateX(699.7px)}}
-    @keyframes c0_0{0%,0.000%{opacity:0}0.005%,17.603%{opacity:1}17.607%,100%{opacity:0}}
-    .t0_0{animation:t0_0 21.90s linear infinite}.c0_0{animation:c0_0 21.90s linear infinite}
-    @keyframes f1{0%,34.954%{opacity:0}34.959%,100.000%{opacity:1}100.005%,100%{opacity:0}}
-    @keyframes o1{0%,69.498%{opacity:0}69.502%,100%{opacity:1}}
-    .f1{animation:f1 21.90s linear infinite}.o1{animation:o1 21.90s linear infinite}
-    @keyframes t1_0{0%,37.694%{transform:translateX(0);animation-timing-function:steps(89,end)}51.918%,100%{transform:translateX(750.3px)}}
-    @keyframes c1_0{0%,34.954%{opacity:0}34.959%,51.918%{opacity:1}51.922%,100%{opacity:0}}
-    .t1_0{animation:t1_0 21.90s linear infinite}.c1_0{animation:c1_0 21.90s linear infinite}
-    @keyframes t1_1{0%,53.516%{transform:translateX(0);animation-timing-function:steps(28,end)}57.991%,100%{transform:translateX(236.0px)}}
-    @keyframes c1_1{0%,51.918%{opacity:0}51.922%,57.991%{opacity:1}57.995%,100%{opacity:0}}
-    .t1_1{animation:t1_1 21.90s linear infinite}.c1_1{animation:c1_1 21.90s linear infinite}
-    @keyframes t1_2{0%,59.589%{transform:translateX(0);animation-timing-function:steps(52,end)}67.900%,100%{transform:translateX(438.4px)}}
-    @keyframes c1_2{0%,57.991%{opacity:0}57.995%,69.498%{opacity:1}69.502%,100%{opacity:0}}
-    .t1_2{animation:t1_2 21.90s linear infinite}.c1_2{animation:c1_2 21.90s linear infinite}
+    @keyframes f0{0%,35.350%{opacity:1}35.354%,100%{opacity:0}}
+    @keyframes o0{0%,17.802%{opacity:0}17.807%,100%{opacity:1}}
+    .f0{animation:f0 21.66s linear infinite}.o0{animation:o0 21.66s linear infinite}
+    @keyframes t0_0{0%,2.771%{transform:translateX(0);animation-timing-function:steps(83,end)}16.186%,100%{transform:translateX(699.7px)}}
+    @keyframes c0_0{0%,0.000%{opacity:0}0.005%,17.802%{opacity:1}17.807%,100%{opacity:0}}
+    .t0_0{animation:t0_0 21.66s linear infinite}.c0_0{animation:c0_0 21.66s linear infinite}
+    @keyframes f1{0%,35.350%{opacity:0}35.354%,100.000%{opacity:1}100.005%,100%{opacity:0}}
+    @keyframes o1{0%,69.153%{opacity:0}69.157%,100%{opacity:1}}
+    .f1{animation:f1 21.66s linear infinite}.o1{animation:o1 21.66s linear infinite}
+    @keyframes t1_0{0%,38.121%{transform:translateX(0);animation-timing-function:steps(82,end)}51.374%,100%{transform:translateX(691.3px)}}
+    @keyframes c1_0{0%,35.350%{opacity:0}35.354%,51.374%{opacity:1}51.378%,100%{opacity:0}}
+    .t1_0{animation:t1_0 21.66s linear infinite}.c1_0{animation:c1_0 21.66s linear infinite}
+    @keyframes t1_1{0%,52.990%{transform:translateX(0);animation-timing-function:steps(28,end)}57.516%,100%{transform:translateX(236.0px)}}
+    @keyframes c1_1{0%,51.374%{opacity:0}51.378%,57.516%{opacity:1}57.520%,100%{opacity:0}}
+    .t1_1{animation:t1_1 21.66s linear infinite}.c1_1{animation:c1_1 21.66s linear infinite}
+    @keyframes t1_2{0%,59.132%{transform:translateX(0);animation-timing-function:steps(52,end)}67.536%,100%{transform:translateX(438.4px)}}
+    @keyframes c1_2{0%,57.516%{opacity:0}57.520%,69.153%{opacity:1}69.157%,100%{opacity:0}}
+    .t1_2{animation:t1_2 21.66s linear infinite}.c1_2{animation:c1_2 21.66s linear infinite}
     .blink{animation:blink 1s steps(2,start) infinite}
     @keyframes blink{to{visibility:hidden}}
     @media (prefers-reduced-motion: reduce){*{animation:none!important}}
@@ -46,10 +46,10 @@
     </g>
   </g>
   <g class="f1" opacity="0">
-    <text x="22.0" y="70" fill="#AEB6C2">$ </text><text x="38.9" y="70" fill="#A3D977">npx @usearazzo/cli run-workflow </text><text x="308.6" y="70" fill="#E5E7EB">https://usearazzo.com/petstore-order-broken.arazzo.yaml \</text>
+    <text x="22.0" y="70" fill="#AEB6C2">$ </text><text x="38.9" y="70" fill="#A3D977">npx @usearazzo/cli run-workflow </text><text x="308.6" y="70" fill="#E5E7EB">https://usearazzo.com/petstore-order.arazzo.yaml \</text>
     <text x="38.9" y="92" fill="#E5E7EB">-w authenticateAndOrderPet \</text>
     <text x="38.9" y="114" fill="#E5E7EB">--inputs '{&quot;username&quot;:&quot;theUser&quot;,&quot;password&quot;:&quot;12345&quot;}'</text>
-    <g class="t1_0" transform="translate(750.3 0)">
+    <g class="t1_0" transform="translate(691.3 0)">
       <rect x="38.86" y="55" width="980" height="22" fill="#1F2937"/>
       <g class="blink"><rect class="c1_0" x="38.86" y="56" width="8.4" height="18" fill="#E5E7EB" opacity="0"/></g>
     </g>
@@ -63,34 +63,34 @@
     </g>
     <g class="o1">
     <text x="22.0" y="136" fill="#FFFFFF" font-weight="700">Running workflow authenticateAndOrderPet</text>
-    <text x="22.0" y="158" fill="#AEB6C2">from https://usearazzo.com/petstore-order-broken.arazzo.yaml</text>
+    <text x="22.0" y="158" fill="#AEB6C2">from https://usearazzo.com/petstore-order.arazzo.yaml</text>
     
-    <text x="22.0" y="202" fill="#A3D977" font-weight="700">✔ </text><text x="38.9" y="202" fill="#E5E7EB">Step </text><text x="81.0" y="202" fill="#FFFFFF" font-weight="700">loginUser</text><text x="173.7" y="202" fill="#3DD6EE">GET /user/login</text><text x="317.1" y="202" fill="#AEB6C2">(1189 ms)</text>
+    <text x="22.0" y="202" fill="#A3D977" font-weight="700">✔ </text><text x="38.9" y="202" fill="#E5E7EB">Step </text><text x="81.0" y="202" fill="#FFFFFF" font-weight="700">loginUser</text><text x="173.7" y="202" fill="#3DD6EE">GET /user/login</text><text x="317.1" y="202" fill="#AEB6C2">(1188 ms)</text>
     <text x="38.9" y="224" fill="#AEB6C2">│ success criteria  </text><text x="207.5" y="224" fill="#A3D977" font-weight="700">✔ </text><text x="224.3" y="224" fill="#E5E7EB">$statusCode == 200</text>
     
-    <text x="22.0" y="268" fill="#A3D977" font-weight="700">✔ </text><text x="38.9" y="268" fill="#E5E7EB">Step </text><text x="81.0" y="268" fill="#FFFFFF" font-weight="700">findAvailablePets</text><text x="241.2" y="268" fill="#3DD6EE">GET /pet/findByStatus</text><text x="435.1" y="268" fill="#AEB6C2">(118 ms)</text>
+    <text x="22.0" y="268" fill="#A3D977" font-weight="700">✔ </text><text x="38.9" y="268" fill="#E5E7EB">Step </text><text x="81.0" y="268" fill="#FFFFFF" font-weight="700">findAvailablePets</text><text x="241.2" y="268" fill="#3DD6EE">GET /pet/findByStatus</text><text x="435.1" y="268" fill="#AEB6C2">(117 ms)</text>
     <text x="38.9" y="290" fill="#AEB6C2">│ success criteria  </text><text x="207.5" y="290" fill="#A3D977" font-weight="700">✔ </text><text x="224.3" y="290" fill="#E5E7EB">$statusCode == 200</text>
     <text x="38.9" y="312" fill="#AEB6C2">│                   </text><text x="207.5" y="312" fill="#A3D977" font-weight="700">✔ </text><text x="224.3" y="312" fill="#E5E7EB">$response.body#/0/id != null</text>
     
-    <text x="22.0" y="356" fill="#A3D977" font-weight="700">✔ </text><text x="38.9" y="356" fill="#E5E7EB">Step </text><text x="81.0" y="356" fill="#FFFFFF" font-weight="700">placeOrder</text><text x="182.2" y="356" fill="#3DD6EE">POST /store/order</text><text x="342.3" y="356" fill="#AEB6C2">(115 ms)</text>
+    <text x="22.0" y="356" fill="#A3D977" font-weight="700">✔ </text><text x="38.9" y="356" fill="#E5E7EB">Step </text><text x="81.0" y="356" fill="#FFFFFF" font-weight="700">placeOrder</text><text x="182.2" y="356" fill="#3DD6EE">POST /store/order</text><text x="342.3" y="356" fill="#AEB6C2">(134 ms)</text>
     <text x="38.9" y="378" fill="#AEB6C2">│ success criteria  </text><text x="207.5" y="378" fill="#A3D977" font-weight="700">✔ </text><text x="224.3" y="378" fill="#E5E7EB">$statusCode == 200</text>
     <text x="38.9" y="400" fill="#AEB6C2">│                   </text><text x="207.5" y="400" fill="#A3D977" font-weight="700">✔ </text><text x="224.3" y="400" fill="#E5E7EB">$response.body#/id != null</text>
     
-    <text x="22.0" y="444" fill="#A3D977" font-weight="700">✔ </text><text x="38.9" y="444" fill="#E5E7EB">Step </text><text x="81.0" y="444" fill="#FFFFFF" font-weight="700">retrieveOrderedPetDetails</text><text x="308.6" y="444" fill="#3DD6EE">GET /pet/{petId}</text><text x="460.4" y="444" fill="#AEB6C2">(140 ms)</text>
+    <text x="22.0" y="444" fill="#A3D977" font-weight="700">✔ </text><text x="38.9" y="444" fill="#E5E7EB">Step </text><text x="81.0" y="444" fill="#FFFFFF" font-weight="700">retrieveOrderedPetDetails</text><text x="308.6" y="444" fill="#3DD6EE">GET /pet/{petId}</text><text x="460.4" y="444" fill="#AEB6C2">(113 ms)</text>
     <text x="38.9" y="466" fill="#AEB6C2">│ success criteria  </text><text x="207.5" y="466" fill="#A3D977" font-weight="700">✔ </text><text x="224.3" y="466" fill="#E5E7EB">$statusCode == 200</text>
     
-    <text x="22.0" y="510" fill="#F87171" font-weight="700">✖ </text><text x="38.9" y="510" fill="#E5E7EB">Step </text><text x="81.0" y="510" fill="#FFFFFF" font-weight="700">verify order</text><text x="199.0" y="510" fill="#3DD6EE">GET /store/order/{orderId}</text><text x="435.1" y="510" fill="#AEB6C2">(113 ms)</text>
-    <text x="38.9" y="532" fill="#AEB6C2">│ success criteria  </text><text x="207.5" y="532" fill="#F87171" font-weight="700">✖ </text><text x="224.3" y="532" fill="#E5E7EB">$statusCode == 200</text><text x="392.9" y="532" fill="#F87171">got 400</text>
-    <text x="38.9" y="554" fill="#AEB6C2">│                   </text><text x="207.5" y="554" fill="#F87171" font-weight="700">✖ </text><text x="224.3" y="554" fill="#E5E7EB">$response.body#/status == 'placed'</text><text x="527.8" y="554" fill="#F87171">got not set</text>
+    <text x="22.0" y="510" fill="#A3D977" font-weight="700">✔ </text><text x="38.9" y="510" fill="#E5E7EB">Step </text><text x="81.0" y="510" fill="#FFFFFF" font-weight="700">verifyOrderConfirmation</text><text x="291.8" y="510" fill="#3DD6EE">GET /store/order/{orderId}</text><text x="527.8" y="510" fill="#AEB6C2">(115 ms)</text>
+    <text x="38.9" y="532" fill="#AEB6C2">│ success criteria  </text><text x="207.5" y="532" fill="#A3D977" font-weight="700">✔ </text><text x="224.3" y="532" fill="#E5E7EB">$statusCode == 200</text>
+    <text x="38.9" y="554" fill="#AEB6C2">│                   </text><text x="207.5" y="554" fill="#A3D977" font-weight="700">✔ </text><text x="224.3" y="554" fill="#E5E7EB">$response.body#/status == 'placed'</text>
     
     <text x="22.0" y="598" fill="#FFFFFF" font-weight="700">Summary</text>
-    <text x="38.9" y="620" fill="#AEB6C2">Workflow  </text><text x="123.2" y="620" fill="#E5E7EB">authenticateAndOrderPet </text><text x="325.5" y="620" fill="#F87171" font-weight="700">failed</text>
+    <text x="38.9" y="620" fill="#AEB6C2">Workflow  </text><text x="123.2" y="620" fill="#E5E7EB">authenticateAndOrderPet </text><text x="325.5" y="620" fill="#A3D977" font-weight="700">completed</text>
     <text x="38.9" y="642" fill="#AEB6C2">Server    </text><text x="123.2" y="642" fill="#E5E7EB">https://petstore3.swagger.io</text>
-    <text x="38.9" y="664" fill="#AEB6C2">Steps     </text><text x="123.2" y="664" fill="#E5E7EB">4 passed, 1 failed, 5 total</text>
-    <text x="38.9" y="686" fill="#AEB6C2">Criteria  </text><text x="123.2" y="686" fill="#E5E7EB">6 passed, 2 failed, 8 total</text>
-    <text x="38.9" y="708" fill="#AEB6C2">Time      </text><text x="123.2" y="708" fill="#E5E7EB">1700 ms</text>
-    <text x="38.9" y="730" fill="#AEB6C2">Outputs   </text><text x="123.2" y="730" fill="#E5E7EB">petName, petCategory, petId, orderId, orderQuantity</text>
-    <text x="123.2" y="752" fill="#E5E7EB">not set: orderStatus, orderShipDate</text>
+    <text x="38.9" y="664" fill="#AEB6C2">Steps     </text><text x="123.2" y="664" fill="#E5E7EB">5 passed, 5 total</text>
+    <text x="38.9" y="686" fill="#AEB6C2">Criteria  </text><text x="123.2" y="686" fill="#E5E7EB">8 passed, 8 total</text>
+    <text x="38.9" y="708" fill="#AEB6C2">Time      </text><text x="123.2" y="708" fill="#E5E7EB">1696 ms</text>
+    <text x="38.9" y="730" fill="#AEB6C2">Outputs   </text><text x="123.2" y="730" fill="#E5E7EB">petName, petCategory, petId, orderId, orderStatus, orderQuantity</text>
+    <text x="123.2" y="752" fill="#E5E7EB">not set: orderShipDate</text>
     </g>
   </g>
   </g>

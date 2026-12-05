@@ -20,6 +20,7 @@ const SPECS = join(HERE, 'specs');
 const OUT = join(HERE, '..');
 
 const BROKEN = 'https://usearazzo.com/petstore-order-broken.arazzo.yaml';
+const FIXED = 'https://usearazzo.com/petstore-order.arazzo.yaml';
 const INPUTS = '{"username":"theUser","password":"12345"}';
 
 // a run is typed as `npx @usearazzo/cli <cmd> <lines>`, one shell line per entry of lines
@@ -30,8 +31,8 @@ const SESSIONS = {
       { cmd: 'validate', args: [BROKEN] },
       {
         cmd: 'run-workflow',
-        args: [BROKEN, '-w', 'authenticateAndOrderPet', '--inputs', INPUTS],
-        lines: [`${BROKEN} \\`, '-w authenticateAndOrderPet \\', `--inputs '${INPUTS}'`],
+        args: [FIXED, '-w', 'authenticateAndOrderPet', '--inputs', INPUTS],
+        lines: [`${FIXED} \\`, '-w authenticateAndOrderPet \\', `--inputs '${INPUTS}'`],
       },
     ],
   },
