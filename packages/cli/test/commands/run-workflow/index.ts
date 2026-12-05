@@ -2075,6 +2075,22 @@ describe('usearazzo run-workflow', function () {
       expect(named.stderr).to.equal('');
     });
 
+    it('should fail with exit code 2 for the name of an Arazzo source description', async function () {
+      const twoDocuments = path.join(fixtures, 'two-documents.arazzo.yaml');
+      const { stderr, code } = await run([
+        twoDocuments,
+        '-w',
+        'lookUp',
+        '--server',
+        `adoption=${api}`,
+      ]);
+      expect(code).to.equal(2);
+      expect(stderr).to.equal(
+        'Error: --server for source description "adoption": it is an Arazzo document, whose own source descriptions have the servers\n',
+      );
+      expect(requests).to.be.empty;
+    });
+
     it('should fail with exit code 2 for a name that is no source description', async function () {
       const { stderr, code } = await run([
         document,

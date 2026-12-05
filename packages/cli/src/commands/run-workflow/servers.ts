@@ -42,6 +42,15 @@ export const readServers = (
         `--server "${value}" is neither an HTTP(S) URL nor source=url with a source description of the document (${names || 'it has none'})`,
       );
     }
+    // the runner takes servers for OpenAPI documents it can load only
+    if (isNamed && isArazzoSource(document, name)) {
+      throw new Error(
+        `--server for source description "${name}": it is an Arazzo document, whose own source descriptions have the servers`,
+      );
+    }
+    if (isNamed && document.resolveSourceDescriptionURI(name) === undefined) {
+      throw new Error(`--server for source description "${name}": it has no URL to load it from`);
+    }
     // an error rather than "the last one wins", as for --inputs
     if (servers.some((other) => other.source === server.source)) {
       throw new Error(
