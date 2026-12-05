@@ -38,6 +38,7 @@ describe('OpenAPIOperationExecutor events', function () {
   const httpClient: HTTPClient = async () =>
     new Response(JSON.stringify({ id: 7, token: 'RESPONSE-TOKEN' }), {
       status: 200,
+      statusText: 'OK',
       headers: { 'content-type': 'application/json', 'set-cookie': 'session=abc' },
     });
 
@@ -82,6 +83,7 @@ describe('OpenAPIOperationExecutor events', function () {
     assert.deepEqual(start.step, { stepId: 'getPet' });
     assert.strictEqual(start.runId, 'run-1');
     assert.strictEqual(settled.response.status, 200);
+    assert.strictEqual(settled.response.statusText, 'OK');
     assert.strictEqual(settled.response.headers['content-type'], 'application/json');
     assert.strictEqual(
       settled.response.size,

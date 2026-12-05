@@ -2,7 +2,7 @@
 
 <p align="center">
   Command-line interface for <a href="https://spec.openapis.org/arazzo/latest.html">Arazzo</a> documents:
-  validate and lint from your terminal or CI/CD pipeline.
+  validate, lint and run workflows from your terminal or CI/CD pipeline.
 </p>
 
 <p align="center">
@@ -18,50 +18,81 @@
 
 ## Get started
 
-Validate an Arazzo document. Nothing to install:
+Nothing to install: `npx` runs the CLI.
 
 ```sh
-npx @usearazzo/cli validate adopt-a-pet.arazzo.yaml
+npx @usearazzo/cli --help
 ```
 
-<a href="https://usearazzo.com/cli/"><img alt="usearazzo validate reporting two duplicate stepId errors in one Arazzo document and a missing step description warning in another, each with its line range and rule code" src="https://raw.githubusercontent.com/usearazzo/arazzo-toolkit/main/packages/cli/assets/validate-demo.svg"></a>
-
-The argument is a path, a `file:` URI, or an HTTP(S) URL. Every problem comes with the line range that caused it and the code of the rule it broke.
-
-Prefer a global install?
+Or install it globally and run it as `usearazzo`:
 
 ```sh
 npm install --global @usearazzo/cli
-usearazzo --help
 ```
 
 Requires Node.js 20.10 or newer.
 
-## Commands
+## Validate a document
 
-| Command | What it does |
-| :------ | :----------- |
-| [`validate`](https://usearazzo.com/docs/cli/#validate) | Validate and lint an Arazzo 1.0.x or 1.1.0 document, from a file or a URL. Wraps [@usearazzo/validator](https://github.com/usearazzo/arazzo-toolkit/tree/main/packages/validator#readme). |
+`validate` checks an Arazzo 1.0.x or 1.1.0 document, from a path or a URL, and reports every problem with the line range that caused it and the code of the rule it broke. It wraps [@usearazzo/validator](https://github.com/usearazzo/arazzo-toolkit/tree/main/packages/validator#readme).
 
-Built for CI: the exit code gates on a severity you choose (`--fail-severity`), and problems are available as JSON (`--format json`).
+```sh
+npx @usearazzo/cli validate https://usearazzo.com/petstore-order-broken.arazzo.yaml
+```
+
+<a href="https://usearazzo.com/cli/"><img alt="usearazzo validate on the broken Petstore order document reports one error, an invalid runtime expression in a parameter value, and one warning for a stepId with a space, each with its line range and rule code" src="https://raw.githubusercontent.com/usearazzo/arazzo-toolkit/main/packages/cli/assets/validate-demo.svg"></a>
+
+It exits with `1` when it finds an error, or a problem of the severity you choose with `--fail-severity`, so it works as a CI step. `--format json` writes the problems for a script to read. See [validate](https://usearazzo.com/docs/cli/#validate) for every option.
+
+## Run a workflow
+
+`run-workflow` runs one workflow of a document against its APIs and reports each step as it settles, then a summary. It wraps [@usearazzo/runner](https://github.com/usearazzo/arazzo-toolkit/tree/main/packages/runner#readme).
+
+```sh
+npx @usearazzo/cli run-workflow https://usearazzo.com/petstore-order.arazzo.yaml \
+  -w authenticateAndOrderPet --inputs '{"username":"theUser","password":"12345"}'
+```
+
+<a href="https://usearazzo.com/cli/"><img alt="usearazzo run-workflow runs authenticateAndOrderPet from the Petstore order document against the public Petstore: all five steps pass their success criteria and the workflow completes" src="https://raw.githubusercontent.com/usearazzo/arazzo-toolkit/main/packages/cli/assets/run-workflow-demo.svg"></a>
+
+- The inputs, inline JSON or a JSON or YAML file, are checked against the workflow's `inputs` schema before the first request.
+- `--server` points a source description at another server, such as a local or staging one.
+- `--verbose` adds the request and the response of each step; `--json` prints the runner's result as one JSON document instead, for scripts and agents.
+- `--reporter json=result.json` also writes a report to a file while the progress shows, as many as you need.
+- Secrets are masked in every output: by value, the configured credentials, the secrets in the document's URL and the inputs the workflow marks `writeOnly` or `format: password`; by name, fields that look secret, such as `password` or `Authorization`.
+- The exit code tells a CI job what happened: `0` the workflow completed, `1` it failed, `2` it could not run.
+
+See [run-workflow](https://usearazzo.com/docs/cli/#run-workflow) for every option, both output formats and the exit codes.
 
 ## Configuration
 
-Settings can live in a configuration file in the working directory. The first of these names is used, and every other one present is reported on stderr as ignored: `usearazzo.config.js`, `usearazzo.config.mjs`, `usearazzo.config.cjs`, `.usearazzo.yaml`, `.usearazzo.yml`, `.usearazzo.json`, `usearazzo.yaml`, `usearazzo.yml`, `usearazzo.json`. `-c, --config <file>` names any other file. An unknown key is an error.
-
-A JavaScript configuration exports the configuration object as its default export (a promise of one works too), so it can hold regular expressions, class instances and functions. A type comment gives editor checks:
+Settings for both commands can live in a configuration file in the working directory: `usearazzo.config.{js,mjs,cjs}`, `.usearazzo.{yaml,yml,json}` or `usearazzo.{yaml,yml,json}`, or any file named with `-c, --config`. `languageService` configures the validator, and `runner` the options of a run, where a JavaScript configuration can read secrets from the environment instead of the command line:
 
 ```js
 // usearazzo.config.mjs
 /** @type {import('@usearazzo/cli').Config} */
 export default {
   languageService: { validationContext: { jsonSchemaValidation: true } },
+  runner: {
+    execute: {
+      inputs: { username: 'theUser', password: process.env.PETSTORE_PASSWORD },
+    },
+  },
 };
 ```
 
-Load the toolkit's own packages (`@usearazzo/*`) with `import`, static in an ES module or `await import()` in CommonJS: imports made by the configuration and the project's own modules resolve to the copies the CLI runs with, whether or not the project has installed its own. `require()` is not redirected.
+A JavaScript configuration is code that runs with the CLI. In an untrusted checkout, such as CI on a pull request from a fork, turn it off with `USEARAZZO_JS_CONFIG=false` or `--no-js-config`. See [Configuration file](https://usearazzo.com/docs/cli/#config) for where it is found and everything it holds.
 
-The code in a JavaScript configuration runs when the CLI runs. In an untrusted checkout, such as CI on a pull request from a fork, turn JavaScript configuration off with `USEARAZZO_JS_CONFIG=false` (or `--no-js-config`): a discovered JavaScript configuration file is then skipped with a note on stderr and a YAML/JSON one is still used, while naming a JavaScript file with `-c/--config` is an error. The variable accepts exactly `true` and `false`; any other value, an empty one included, is an error, so a mistake cannot leave JavaScript configuration on.
+## In CI
+
+A failing document or workflow fails the step through its exit code, so the command is all a CI job needs:
+
+```yaml
+- name: Validate Arazzo workflows
+  run: npx @usearazzo/cli validate workflows/petstore-order.arazzo.yaml
+```
+
+See [Running in CI](https://usearazzo.com/docs/cli/#ci) for a complete GitHub Actions workflow and keeping the report as an artifact.
 
 ## Documentation
 

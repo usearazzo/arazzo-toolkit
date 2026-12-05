@@ -1,0 +1,32 @@
+arazzo: 1.0.1
+info:
+  title: A retry that runs another step first
+  version: 1.0.0
+sourceDescriptions:
+  - name: petstore
+    url: ./petstore.openapi.yaml
+    type: openapi
+workflows:
+  - workflowId: lookUp
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - name: otherPetFirst
+            type: retry
+            stepId: getOtherPet
+            retryLimit: 1
+      - stepId: getOtherPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 999
+        successCriteria:
+          - condition: $statusCode == 204

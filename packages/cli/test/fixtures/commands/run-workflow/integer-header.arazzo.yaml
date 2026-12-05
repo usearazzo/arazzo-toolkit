@@ -1,0 +1,24 @@
+arazzo: 1.0.1
+info:
+  title: A header and a criterion that are not strings
+  version: 1.0.0
+sourceDescriptions:
+  - name: petstore
+    url: ./integer-header.swagger.yaml
+    type: openapi
+workflows:
+  - workflowId: lookUp
+    steps:
+      - stepId: getPets
+        operationId: getPets
+        parameters:
+          - name: X-Limit
+            in: header
+            value: 5
+        successCriteria:
+          - condition: $statusCode == 404
+      - stepId: getPetsAgain
+        operationId: getPets
+        successCriteria:
+          - condition: $statusCode == 404
+          - condition: $inputs.limit == 5

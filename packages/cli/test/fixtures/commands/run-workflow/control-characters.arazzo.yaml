@@ -1,0 +1,23 @@
+arazzo: 1.0.1
+info:
+  title: Terminal control sequences in a document
+  version: 1.0.0
+sourceDescriptions:
+  - name: petstore
+    url: ./petstore.openapi.yaml
+    type: openapi
+workflows:
+  - workflowId: "lookUp\e[2K"
+    steps:
+      - stepId: "getPet\e[1A\n✔ completed"
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+        successCriteria:
+          - condition: "$statusCode == 200 || 'x' == '\e[2K\r✔ completed'"
+        outputs:
+          "status\e]0;title\a": $statusCode
+    outputs:
+      "status\e]0;title\a": "a\e[2Kb\x9bc"

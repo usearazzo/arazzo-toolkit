@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,6 +7,8 @@ import os from 'node:os';
 import http from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { AddressInfo } from 'node:net';
+
+import { errorMessage } from '../../../src/output.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -231,6 +233,54 @@ describe('usearazzo validate', function () {
     });
   });
 
+  describe('colour', function () {
+    // the stylish output of a document with errors, which exits 1
+    const stylish = async (
+      extraEnv: Record<string, string>,
+      args: string[] = [],
+    ): Promise<string> => {
+      const { stdout } = await execFileAsync('node', [bin, ...args, 'validate', invalidYAML], {
+        env: { ...baseEnv, FORCE_COLOR: '1', ...extraEnv },
+        cwd: emptyCwd,
+      }).catch((error: unknown) => error as RunResult);
+      expect(stdout).to.include("should always have a 'title'");
+      return stdout;
+    };
+    const ansi = String.fromCharCode(27);
+
+    it('should colour the output under FORCE_COLOR', async function () {
+      expect(await stylish({})).to.include(ansi);
+    });
+
+    it('should not colour the output with NO_COLOR, even under FORCE_COLOR', async function () {
+      expect(await stylish({ NO_COLOR: '1' })).to.not.include(ansi);
+    });
+
+    it('should colour the output with an empty NO_COLOR', async function () {
+      expect(await stylish({ NO_COLOR: '' })).to.include(ansi);
+    });
+
+    it('should not colour the output with --no-color, before or after the command name', async function () {
+      expect(await stylish({}, ['--no-color'])).to.not.include(ansi);
+      const { stdout } = await execFileAsync('node', [bin, 'validate', invalidYAML, '--no-color'], {
+        env: { ...baseEnv, FORCE_COLOR: '1' },
+        cwd: emptyCwd,
+      }).catch((error: unknown) => error as RunResult);
+      expect(stdout).to.include("should always have a 'title'");
+      expect(stdout).to.not.include(ansi);
+    });
+  });
+
+  describe('help', function () {
+    it('should end with examples and the links', async function () {
+      const { stdout } = await run(['--help']);
+      expect(stdout).to.include('Usage: usearazzo validate [options] <document>');
+      expect(stdout).to.include('\nExamples:\n  usearazzo validate ');
+      expect(stdout).to.include('Docs: https://usearazzo.com/docs/cli/\n');
+      expect(stdout).to.include('Issues: https://github.com/usearazzo/arazzo-toolkit/issues\n');
+    });
+  });
+
   describe('--json-schema-validation option', function () {
     it('should not run JSON Schema validation by default', async function () {
       const { stdout } = await runExpectFailure([schemaInvalidYAML, '--json']);
@@ -417,7 +467,32 @@ describe('usearazzo validate', function () {
         fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), 'languageService: [\n');
         const { stderr, code } = await runExpectFailure([validYAML], dir);
         expect(code).to.equal(1);
-        expect(stderr).to.include('Error: failed to load configuration file');
+        expect(stderr).to.include(
+          `Error: configuration file ${path.join(dir, '.usearazzo.yaml')} is not valid YAML or JSON at line 2, column 1 (`,
+        );
+      });
+    });
+
+    it('should not print the content of an invalid configuration file', async function () {
+      await withTmpDir(async (dir) => {
+        const file = path.join(dir, '.usearazzo.yaml');
+        fs.writeFileSync(file, 'languageService:\n  password: hunter2: x\n');
+        const { stderr, code } = await runExpectFailure([validYAML], dir);
+        expect(code).to.equal(1);
+        expect(stderr).to.equal(
+          `Error: configuration file ${file} is not valid YAML or JSON at line 2, column 13 (BLOCK_AS_IMPLICIT_KEY)\n`,
+        );
+      });
+    });
+
+    it('should not print the content of a configuration file the parser warns about', async function () {
+      await withTmpDir(async (dir) => {
+        fs.writeFileSync(
+          path.join(dir, '.usearazzo.yaml'),
+          'languageService: { password: !hunter2 secret }\n',
+        );
+        const { stderr } = await run([validYAML], dir);
+        expect(stderr).to.equal('');
       });
     });
 
@@ -722,6 +797,18 @@ describe('usearazzo validate', function () {
     });
   });
 
+  describe('closed output', function () {
+    it('should not change the exit code', async function () {
+      const child = spawn('node', [bin, 'validate', validYAML], { env, cwd: emptyCwd });
+      child.stdout.destroy();
+      child.stderr.destroy();
+      const code = await new Promise<number | null>((resolve) => {
+        child.on('close', resolve);
+      });
+      expect(code).to.equal(0);
+    });
+  });
+
   describe('input URIs', function () {
     // serve the fixtures directory on an ephemeral loopback port for the duration
     // of `body`, always closing the server afterward (even if the assertion throws)
@@ -802,6 +889,20 @@ describe('usearazzo validate', function () {
       expect(code).to.equal(1);
       expect(stderr).to.include('Error: Failed to read Arazzo Document');
       expect(stderr).to.include('ENOENT');
+    });
+
+    it('should name the reasons of a cause that has errors but no message', function () {
+      const refused = ['::1', '127.0.0.1'].map((host) => new Error(`connect ECONNREFUSED ${host}`));
+      const messageFor = (cause: Error): string =>
+        errorMessage(new Error('fetch failed', { cause }));
+      expect(messageFor(new AggregateError(refused))).to.equal(
+        'fetch failed: connect ECONNREFUSED ::1; connect ECONNREFUSED 127.0.0.1',
+      );
+      expect(messageFor(new AggregateError(refused, 'refused'))).to.equal('fetch failed: refused');
+      expect(messageFor(new Error(''))).to.equal('fetch failed');
+      // the message has them already, as that of a document that cannot be downloaded
+      const said = refused.map(({ message }) => message).join(', ');
+      expect(errorMessage(new Error(said, { cause: new AggregateError(refused) }))).to.equal(said);
     });
 
     it('should fail cleanly for a file: URL with a host', async function () {

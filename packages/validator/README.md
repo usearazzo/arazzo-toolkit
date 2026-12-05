@@ -52,10 +52,10 @@ Ships ESM and CommonJS builds with TypeScript declarations. Requires Node.js 20.
 To check a document without writing any code, use [@usearazzo/cli](https://github.com/usearazzo/arazzo-toolkit/tree/main/packages/cli#readme), which wraps this package:
 
 ```sh
-npx @usearazzo/cli validate adopt-a-pet.arazzo.yaml
+npx @usearazzo/cli validate https://usearazzo.com/petstore-order-broken.arazzo.yaml
 ```
 
-<a href="https://usearazzo.com/cli/"><img alt="usearazzo validate reporting two duplicate stepId errors in one Arazzo document and a missing step description warning in another, each with its line range and rule code" src="https://raw.githubusercontent.com/usearazzo/arazzo-toolkit/main/packages/cli/assets/validate-demo.svg"></a>
+<a href="https://usearazzo.com/cli/"><img alt="usearazzo validate on the broken Petstore order document reports one error, an invalid runtime expression in a parameter value, and one warning for a stepId with a space, each with its line range and rule code" src="https://raw.githubusercontent.com/usearazzo/arazzo-toolkit/main/packages/cli/assets/validate-demo.svg"></a>
 
 It prints every problem with its location and exits with `1` when it finds an error, so it works as a CI step too. Add `--format json` for output a script can read. The [CLI Reference](https://usearazzo.com/docs/cli/) covers every option, the exit codes, and the configuration file.
 

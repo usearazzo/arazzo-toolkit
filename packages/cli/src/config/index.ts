@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { parse } from 'yaml';
 import { isPlainObject } from 'ramda-adjunct';
 import type { PartialOptions } from '@usearazzo/parser';
 import type { LanguageServiceContext } from '@usearazzo/validator';
+import type { ArazzoRunnerLoadOptions, WorkflowExecuteOptions } from '@usearazzo/runner';
 
+import { parseYAML } from '../parse.ts';
 import { discover, isJavaScript } from './discovery.ts';
 import { importConfig, loadError } from './javascript.ts';
 import { checkShape, configShape } from './shape.ts';
@@ -22,6 +23,20 @@ export interface Config {
    * Deep-merged over `@usearazzo/validator`'s `defaultLanguageServiceContext`.
    */
   languageService?: PartialOptions<LanguageServiceContext>;
+  /**
+   * The options `run-workflow` hands to `@usearazzo/runner`; the command-line
+   * options are laid over them.
+   */
+  runner?: {
+    /**
+     * Options of `ArazzoRunner.load`.
+     */
+    load?: ArazzoRunnerLoadOptions;
+    /**
+     * Options of `ArazzoRunner.execute`.
+     */
+    execute?: WorkflowExecuteOptions;
+  };
 }
 
 /**
@@ -50,11 +65,13 @@ const isJsConfigOnByEnv = (): boolean => {
 };
 
 const readConfig = (absPath: string): unknown => {
+  let text: string;
   try {
-    return parse(fs.readFileSync(absPath, 'utf-8'));
+    text = fs.readFileSync(absPath, 'utf-8');
   } catch (error: unknown) {
     throw loadError(absPath, error);
   }
+  return parseYAML(text, `configuration file ${absPath}`);
 };
 
 /**
@@ -101,6 +118,14 @@ export const loadConfig = async ({
   }
 
   checkShape(config as Record<string, unknown>, configShape, absPath);
+  // the one option of the runner the CLI merges with its own: merging would spread
+  // a string or an array into inputs
+  const inputs = (config as Config).runner?.execute?.inputs;
+  if (inputs !== undefined && !isPlainObject(inputs)) {
+    throw new Error(
+      `invalid configuration file ${absPath}: 'runner.execute.inputs' must be a mapping`,
+    );
+  }
 
   return config as Config;
 };

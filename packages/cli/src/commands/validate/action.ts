@@ -1,10 +1,8 @@
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { DiagnosticSeverity, type Diagnostic } from 'vscode-languageserver-types';
 
 import { loadConfig } from '../../config/index.ts';
 import { formatters, defaultFormat } from './formatters/index.ts';
-import writeReport, { wouldOverwriteInput } from './output.ts';
+import { destination, errorMessage, toInputPath, wouldOverwriteInput } from '../../output.ts';
 
 export interface ValidateActionOptions {
   format?: string;
@@ -42,29 +40,6 @@ const withSeverity = (diagnostic: Diagnostic): Diagnostic =>
   diagnostic.severity === undefined
     ? { ...diagnostic, severity: DiagnosticSeverity.Error }
     : diagnostic;
-
-// the local filesystem path of the input, or undefined for an http(s) URL
-const toInputPath = (source: string): string | undefined => {
-  if (/^https?:/i.test(source)) {
-    return undefined;
-  }
-  return /^file:/i.test(source) ? fileURLToPath(source) : path.resolve(source);
-};
-
-// the root reason of a read failure (ENOENT, HTTP 404, ...) sits several `cause`
-// levels below ValidateError, so the whole chain is walked; a message already
-// contained in the text so far is skipped
-const errorMessage = (error: unknown): string => {
-  let message = error instanceof Error ? error.message : String(error);
-  let cause = error instanceof Error ? error.cause : undefined;
-  while (cause instanceof Error) {
-    if (!message.includes(cause.message)) {
-      message = `${message}: ${cause.message}`;
-    }
-    cause = cause.cause;
-  }
-  return message;
-};
 
 const action = async (source: string, opts: ValidateActionOptions): Promise<void> => {
   try {
@@ -119,7 +94,10 @@ const action = async (source: string, opts: ValidateActionOptions): Promise<void
     const format = opts.json ? 'json' : (opts.format ?? defaultFormat);
     const formatter = formatters[format] ?? formatters[defaultFormat];
     const rendered = `${formatter(reported, { path: source, total: diagnostics.length })}\n`;
-    writeReport(rendered, format, opts.output);
+    // the report is what validate gives: a file it cannot write fails the command
+    destination(opts.output, (message) => {
+      throw new Error(message);
+    })(rendered);
 
     // set the exit code and let the process exit naturally. Calling process.exit()
     // here would terminate before an async (piped) stdout write drains, truncating

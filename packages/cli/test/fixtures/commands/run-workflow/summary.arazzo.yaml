@@ -1,0 +1,113 @@
+arazzo: 1.0.1
+info:
+  title: Runs whose summary counts differ from the plain case
+  version: 1.0.0
+sourceDescriptions:
+  - name: petstore
+    url: ./petstore.openapi.yaml
+    type: openapi
+workflows:
+  - workflowId: recovered
+    steps:
+      - stepId: retried
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - name: again
+            type: retry
+            retryLimit: 1
+      - stepId: failed
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+        successCriteria:
+          - condition: $statusCode == 204
+        onFailure:
+          - name: enough
+            type: end
+  - workflowId: unchecked
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+  - workflowId: severalValues
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+        successCriteria:
+          - condition: $statusCode == 200 || $method == 'POST'
+  - workflowId: notSet
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+        successCriteria:
+          - condition: $response.body#/token == 'tok-123'
+  # a retried call within a retried call
+  - workflowId: retriedCalls
+    steps:
+      - stepId: outer
+        workflowId: flakyCall
+        onFailure:
+          - name: again
+            type: retry
+            retryLimit: 1
+  - workflowId: flakyCall
+    dependsOn:
+      - unchecked
+    steps:
+      - stepId: inner
+        workflowId: flaky
+        onFailure:
+          - name: again
+            type: retry
+            retryLimit: 1
+  - workflowId: flaky
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 2
+        successCriteria:
+          - condition: $statusCode == 200
+  # two steps without criteria, and one that fails although its criterion is met
+  - workflowId: metButFailed
+    steps:
+      - stepId: first
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+      - stepId: second
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+      - stepId: called
+        workflowId: flaky
+        successCriteria:
+          - condition: 1 == 1
+        onFailure:
+          - name: again
+            type: retry

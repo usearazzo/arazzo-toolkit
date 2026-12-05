@@ -1,28 +1,41 @@
-// Regenerates packages/cli/assets/validate-demo.svg from real @usearazzo/cli output.
+// Regenerates packages/cli/assets/{validate,run-workflow}-demo.svg from real @usearazzo/cli output.
 //
 // usage: node packages/cli/assets/src/generate.mjs
+//        USEARAZZO_BIN=packages/cli/bin/usearazzo.mjs node packages/cli/assets/src/generate.mjs
 //
-// Installs the pinned CLI in a temporary directory and runs it from specs/, so the file names in
-// the output are relative, exactly as the usearazzo.com/validator/ demo shows them.
+// Installs the pinned CLI in a temporary directory, or uses the one USEARAZZO_BIN names (a build
+// of an unreleased CLI). Both sessions read hosted documents and the run-workflow one runs against
+// the public Petstore, so it needs the network.
 // Colors mirror the terminal component on usearazzo.com (assets/css/main.css).
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CLI_VERSION = '1.0.1-alpha.10';
 const HERE = dirname(fileURLToPath(import.meta.url));
-const SPECS = join(HERE, 'specs');
 const OUT = join(HERE, '..');
 
+const BROKEN = 'https://usearazzo.com/petstore-order-broken.arazzo.yaml';
+const FIXED = 'https://usearazzo.com/petstore-order.arazzo.yaml';
+const INPUTS = '{"username":"theUser","password":"12345"}';
+
+// a run is typed as `npx @usearazzo/cli <cmd> <lines>`, one shell line per entry of lines
 const SESSIONS = {
   validate: {
     title: 'usearazzo validate',
-    runs: ['adopt-a-pet.arazzo.yaml', 'onboarding.arazzo.yaml'].map((f) => ({
-      cmd: 'validate',
-      args: [f],
-    })),
+    runs: [{ cmd: 'validate', args: [BROKEN] }],
+  },
+  'run-workflow': {
+    title: 'usearazzo run-workflow',
+    runs: [
+      {
+        cmd: 'run-workflow',
+        args: [FIXED, '-w', 'authenticateAndOrderPet', '--inputs', INPUTS],
+        lines: [`${FIXED} \\`, '-w authenticateAndOrderPet \\', `--inputs '${INPUTS}'`],
+      },
+    ],
   },
 };
 
@@ -34,14 +47,20 @@ const C = {
 const MONO = "'Fira Code',Monaco,Consolas,ui-monospace,SFMono-Regular,Menlo,'Liberation Mono',monospace";
 const FONT = 14, CW = 8.43, LH = 22, PAD = 22, BAR = 36;
 
-// install the pinned CLI outside the repo
-const prefix = mkdtempSync(join(tmpdir(), 'usearazzo-cli-'));
-execFileSync('npm', ['install', '--silent', '--prefix', prefix, `@usearazzo/cli@${CLI_VERSION}`], { stdio: 'inherit' });
-const bin = join(prefix, 'node_modules', '.bin', 'usearazzo');
+// install the pinned CLI outside the repo, unless a local build is given
+const local = process.env.USEARAZZO_BIN;
+let bin;
+if (local) {
+  bin = resolve(local);
+} else {
+  const prefix = mkdtempSync(join(tmpdir(), 'usearazzo-cli-'));
+  execFileSync('npm', ['install', '--silent', '--prefix', prefix, `@usearazzo/cli@${CLI_VERSION}`], { stdio: 'inherit' });
+  bin = join(prefix, 'node_modules', '.bin', 'usearazzo');
+}
 
 function run(cmd, args) {
   try {
-    return execFileSync(bin, [...cmd.split(' '), ...args], { cwd: SPECS, encoding: 'utf8' });
+    return execFileSync(process.execPath, [bin, ...cmd.split(' '), ...args], { encoding: 'utf8' });
   } catch (e) {
     return e.stdout; // a document with errors exits with 1
   }
@@ -64,7 +83,41 @@ function classify(line) {
   return [{ text: line, color: C.file, bold: true }];
 }
 
-const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// the stylish run-workflow output, in the same token classes
+const mark = (m) => ({ '✔': C.ok, '✖': C.error, '↻': C.warn, '○': C.loc })[m];
+function classifyRun(line) {
+  const step = line.match(/^([✔✖↻○]) (Step )(\S.*?)(  \S.*?)?(  \(\d+ ms\))?$/);
+  if (step) {
+    const [, m, word, name, op = '', time = ''] = step;
+    return [
+      { text: `${m} `, color: mark(m), bold: true }, { text: word, color: C.msg },
+      { text: name, color: C.file, bold: true }, { text: op, color: C.code }, { text: time, color: C.loc },
+    ];
+  }
+  const check = line.match(/^(  │ .*?)([✔✖]) (.*?)(  got .*)?$/);
+  if (check) {
+    const [, lead, m, condition, got = ''] = check;
+    return [
+      { text: lead, color: C.loc }, { text: `${m} `, color: mark(m), bold: true },
+      { text: condition, color: C.msg }, { text: got, color: C.error },
+    ];
+  }
+  const outcome = line.match(/^(  Workflow  )(\S+ )(completed|failed)$/);
+  if (outcome) {
+    const [, label, id, status] = outcome;
+    return [
+      { text: label, color: C.loc }, { text: id, color: C.msg },
+      { text: status, color: status === 'failed' ? C.error : C.ok, bold: true },
+    ];
+  }
+  const field = line.match(/^(  \S+\s+|\s+)(.*)$/);
+  if (field) return [{ text: field[1], color: C.loc }, { text: field[2], color: C.msg }];
+  if (line.startsWith('from ')) return [{ text: line, color: C.loc }];
+  return [{ text: line, color: C.file, bold: true }];
+}
+const classifiers = { validate: classify, 'run-workflow': classifyRun };
+
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const width = (segs) => segs.reduce((n, s) => n + [...s.text].length, 0);
 
 // typing animation timing, in seconds
@@ -72,20 +125,18 @@ const T = { idle: 0.6, char: 0.035, enter: 0.35, hold: 3.2, perLine: 0.12 };
 
 // each run becomes one animation frame: a typed command, then its output
 const rendered = Object.entries(SESSIONS).map(([name, session]) => {
-  const frames = session.runs.map(({ cmd, args }) => {
-    const command = `npx @usearazzo/cli ${cmd} ${args.join(' ')}`;
-    const prompt = [
-      { text: '$ ', color: C.dollar },
-      { text: `npx @usearazzo/cli ${cmd} `, color: C.prompt },
-      { text: args.join(' '), color: C.arg },
-    ];
-    const output = run(cmd, args).replace(/\n+$/, '').split('\n').map((l) => (l ? classify(l) : []));
-    return { command, prompt, output };
+  const frames = session.runs.map(({ cmd, args, lines = [args.join(' ')] }) => {
+    // the typed text of each shell line, after the prompt or the continuation indent
+    const typed = lines.map((l, k) => (k === 0 ? `npx @usearazzo/cli ${cmd} ${l}` : l));
+    const command = typed.join(' ');
+    const prompt = lines.map((l, k) => (k === 0
+      ? [{ text: '$ ', color: C.dollar }, { text: `npx @usearazzo/cli ${cmd} `, color: C.prompt }, { text: l, color: C.arg }]
+      : [{ text: `  ${l}`, color: C.arg }]));
+    const output = run(cmd, args).replace(/\n+$/, '').split('\n').map((l) => (l ? classifiers[cmd](l) : []));
+    return { command, typed, prompt, output };
   });
   return { name, session, frames };
 });
-
-const W = Math.ceil(Math.max(...rendered.flatMap((r) => r.frames.flatMap((f) => [f.prompt, ...f.output].map(width)))) * CW + PAD * 2);
 
 const textLine = (segs, i) => {
   const y = BAR + PAD + i * LH + FONT - 2;
@@ -103,17 +154,23 @@ const textLine = (segs, i) => {
 const pct = (t, total) => `${((t / total) * 100).toFixed(3)}%`;
 
 for (const { name, session, frames } of rendered) {
-  const H = BAR + PAD + Math.max(...frames.map((f) => 1 + f.output.length)) * LH + PAD - 8;
+  const W = Math.ceil(Math.max(...frames.flatMap((f) => [...f.prompt, ...f.output].map(width))) * CW + PAD * 2);
+  const H = BAR + PAD + Math.max(...frames.map((f) => f.prompt.length + f.output.length)) * LH + PAD - 8;
 
-  // timeline: idle cursor, type the command, press enter, show output, hold
+  // timeline: idle cursor, type the command line by line, press enter, show output, hold
   let t = 0;
   const timed = frames.map((f) => {
-    const n = [...f.command].length;
     const start = t;
-    const typed = start + T.idle + n * T.char;
-    const shown = typed + T.enter;
+    let at = start + T.idle;
+    const lines = f.typed.map((text, k) => {
+      const n = [...text].length;
+      const typing = k === 0 ? at : at + T.enter;
+      at = typing + n * T.char;
+      return { n, typing, typed: at };
+    });
+    const shown = at + T.enter;
     t = shown + T.hold + f.output.length * T.perLine;
-    return { ...f, n, start, typing: start + T.idle, typed, shown, end: t };
+    return { ...f, lines, start, shown, end: t };
   });
   const D = t;
 
@@ -124,28 +181,36 @@ for (const { name, session, frames } of rendered) {
     css.push(i === 0
       ? `@keyframes f${i}{0%,${e}{opacity:1}${pct(f.end + 0.001, D)},100%{opacity:0}}`
       : `@keyframes f${i}{0%,${s}{opacity:0}${pct(f.start + 0.001, D)},${e}{opacity:1}${pct(f.end + 0.001, D)},100%{opacity:0}}`);
-    // a background-colored cover slides off the command in steps, one character at a time
-    css.push(`@keyframes t${i}{0%,${pct(f.typing, D)}{transform:translateX(0);animation-timing-function:steps(${f.n},end)}`
-      + `${pct(f.typed, D)},100%{transform:translateX(${(f.n * CW).toFixed(1)}px)}}`);
     css.push(`@keyframes o${i}{0%,${pct(f.shown, D)}{opacity:0}${pct(f.shown + 0.001, D)},100%{opacity:1}}`);
-    css.push(`@keyframes c${i}{0%,${pct(f.shown, D)}{opacity:1}${pct(f.shown + 0.001, D)},100%{opacity:0}}`);
     css.push(`.f${i}{animation:f${i} ${D.toFixed(2)}s linear infinite}`
-      + `.t${i}{animation:t${i} ${D.toFixed(2)}s linear infinite}`
-      + `.o${i}{animation:o${i} ${D.toFixed(2)}s linear infinite}`
-      + `.c${i}{animation:c${i} ${D.toFixed(2)}s linear infinite}`);
+      + `.o${i}{animation:o${i} ${D.toFixed(2)}s linear infinite}`);
+    const covers = f.lines.map(({ n, typing, typed }, k) => {
+      const id = `${i}_${k}`;
+      // a background-colored cover slides off the line in steps, one character at a time
+      css.push(`@keyframes t${id}{0%,${pct(typing, D)}{transform:translateX(0);animation-timing-function:steps(${n},end)}`
+        + `${pct(typed, D)},100%{transform:translateX(${(n * CW).toFixed(1)}px)}}`);
+      // the cursor stays on a line until the next one starts, and on the last until enter
+      const from = k === 0 ? f.start : f.lines[k - 1].typed;
+      const until = k === f.lines.length - 1 ? f.shown : typed;
+      css.push(`@keyframes c${id}{0%,${pct(from, D)}{opacity:0}${pct(from + 0.001, D)},${pct(until, D)}{opacity:1}`
+        + `${pct(until + 0.001, D)},100%{opacity:0}}`);
+      css.push(`.t${id}{animation:t${id} ${D.toFixed(2)}s linear infinite}`
+        + `.c${id}{animation:c${id} ${D.toFixed(2)}s linear infinite}`);
+      const x0 = PAD + 2 * CW;
+      const y0 = BAR + PAD - 3 + k * LH;
+      return `<g class="t${id}" transform="translate(${(n * CW).toFixed(1)} 0)">
+      <rect x="${x0}" y="${y0}" width="${W}" height="${LH}" fill="${C.bg}"/>
+      <g class="blink"><rect class="c${id}" x="${x0}" y="${y0 + 1}" width="${CW.toFixed(1)}" height="${LH - 4}" fill="${C.msg}" opacity="0"/></g>
+    </g>`;
+    });
 
-    const x0 = PAD + 2 * CW;
-    const y0 = BAR + PAD - 3;
     // without animation (reduced motion), the first frame shows complete
     const still = i === 0 ? '' : ' opacity="0"';
     return `<g class="f${i}"${still}>
-    ${textLine(f.prompt, 0)}
-    <g class="t${i}" transform="translate(${(f.n * CW).toFixed(1)} 0)">
-      <rect x="${x0}" y="${y0}" width="${W}" height="${LH}" fill="${C.bg}"/>
-      <g class="blink"><rect class="c${i}" x="${x0}" y="${y0 + 1}" width="${CW.toFixed(1)}" height="${LH - 4}" fill="${C.msg}" opacity="0"/></g>
-    </g>
+    ${f.prompt.map((segs, k) => textLine(segs, k)).join('\n    ')}
+    ${covers.join('\n    ')}
     <g class="o${i}">
-    ${f.output.map((segs, j) => textLine(segs, j + 1)).join('\n    ')}
+    ${f.output.map((segs, j) => textLine(segs, j + f.prompt.length)).join('\n    ')}
     </g>
   </g>`;
   }).join('\n  ');
