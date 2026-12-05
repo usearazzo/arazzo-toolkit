@@ -15,18 +15,18 @@ export const toJSON = (value: unknown): string =>
 // the runner's result as one JSON document, at the end: nothing while the workflow
 // runs, as a JSON document cannot be printed in parts. With --verbose, the observer
 // collects the requests and responses for the result's exchanges.
-const json: RunReporterFactory = ({ masking, verbose, warn }) => {
+const json: RunReporterFactory = ({ masking, verbose, warn, write }) => {
   const exchanges = verbose ? new ExchangeCollector() : undefined;
   return {
     observer: exchanges?.observer,
-    format: ({ result }) => {
+    end: ({ result }) => {
       const printed = masking.result(result);
       try {
         exchanges?.addTo(printed as unknown as WorkflowExecutionResult, masking);
       } catch (error: unknown) {
         warn(`Warning: the result has no exchanges: ${errorMessage(error)}`);
       }
-      return toJSON(printed);
+      write(`${toJSON(printed)}\n`);
     },
   };
 };

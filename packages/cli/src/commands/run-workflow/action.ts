@@ -17,7 +17,7 @@ import { destination, reporters, type ReporterSpec } from './reporters/index.ts'
 import { readInputs } from './inputs.ts';
 import Masking from './masking.ts';
 import { readServers, uncoveredSources, withServers } from './servers.ts';
-import { sanitize, sanitizeLine } from './terminal.ts';
+import { sanitize, sanitizeLine } from '../../terminal.ts';
 
 export interface RunWorkflowActionOptions {
   workflowId?: string;
@@ -181,18 +181,16 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     const { ArazzoRunner, Redactor, combineObservers, settledResult } = runnerModule;
 
     if (masked) masking = new Masking({ executeOptions, document, redactor: new Redactor() });
-    const running = specs.map(({ name, file }) => {
-      const write = destination(file);
-      const reporter = reporters[name]({
+    const running = specs.map(({ name, file }) =>
+      reporters[name]({
         document,
         masking,
         verbose: opts.verbose === true,
         warn: writeError,
-        write,
-      });
-      return { reporter, write };
-    });
-    const observers = [load.observer, ...running.map(({ reporter }) => reporter.observer)].filter(
+        write: destination(file),
+      }),
+    );
+    const observers = [load.observer, ...running.map(({ observer }) => observer)].filter(
       (observer): observer is ArazzoRunnerObserver => observer !== undefined,
     );
 
@@ -239,10 +237,10 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     });
 
     const report = { result, settled: settledResult(result) };
-    for (const { reporter, write } of running) {
+    for (const reporter of running) {
       // a report file that cannot be written leaves the others and the exit code as they are
       try {
-        write(`${reporter.format(report)}\n`);
+        reporter.end(report);
       } catch (error: unknown) {
         writeError(`Warning: ${errorMessage(error)}`);
       }

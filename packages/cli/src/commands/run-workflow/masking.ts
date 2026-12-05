@@ -237,24 +237,31 @@ class Masking {
   }
 
   /**
-   * The result as a report serializes it: the output and criterion values masked as
-   * the stylish output masks them, then every string as text is. The Redactor masks
-   * events, so the result travels as the outputs of a settled event: one walk masks
-   * every output and criterion value, at any depth (dependencies, sub-workflows,
-   * transfers), and leaves the shape as it is.
+   * Values as the outputs of the workflow run, with what the Redactor masks by name
+   * masked, at any depth. The Redactor masks events, so they travel as the outputs of
+   * the run's settled event.
    */
-  result(result: WorkflowExecutionResult): Record<string, unknown> {
-    const { outputs } = this.event({
+  outputs(run: WorkflowExecutionResult, values: Record<string, unknown>): Record<string, unknown> {
+    return this.event({
       type: 'workflow:settled',
       timestamp: 0,
       runId: '',
-      workflowId: result.workflowId,
+      workflowId: run.workflowId,
       path: [],
-      status: result.status,
-      settledStatus: result.settledStatus,
-      outputs: withoutUndefined(result) as Record<string, unknown>,
-    });
-    return this.value(outputs) as Record<string, unknown>;
+      status: run.status,
+      settledStatus: run.settledStatus,
+      outputs: values,
+    }).outputs;
+  }
+
+  /**
+   * The result as a report serializes it: masked by name as outputs are, which masks
+   * every output and criterion value at any depth (dependencies, sub-workflows,
+   * transfers) and leaves the shape as it is, then every string as text is.
+   */
+  result(result: WorkflowExecutionResult): Record<string, unknown> {
+    const values = withoutUndefined(result) as Record<string, unknown>;
+    return this.value(this.outputs(result, values)) as Record<string, unknown>;
   }
 }
 

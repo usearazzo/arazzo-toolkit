@@ -12,7 +12,7 @@ import type {
 import { brand } from '../../../banner.ts';
 import { bodyPlaceholder, bodyValue, type Exchange } from '../exchange.ts';
 import Masking from '../masking.ts';
-import { sanitize, sanitizeLine } from '../terminal.ts';
+import { sanitize, sanitizeLine } from '../../../terminal.ts';
 import type { RunReport, RunReporter, RunReporterFactory, RunReporterOptions } from './types.ts';
 
 // an action of a step whose criteria were evaluated, or that was selected
@@ -259,9 +259,6 @@ class StylishReporter implements RunReporter {
   #dependent = '';
   // whether more was printed since a step failed
   #wentOn = false;
-  // where format collects its lines; the observer's are written as they come
-  #collected?: string[];
-
   constructor(options: RunReporterOptions) {
     this.#options = options;
   }
@@ -389,15 +386,7 @@ class StylishReporter implements RunReporter {
     }
   }
 
-  format({ result, settled }: RunReport): string {
-    this.#collected = [];
-    this.#writeSummary(result, settled);
-    const lines = this.#collected;
-    this.#collected = undefined;
-    return lines.join('\n');
-  }
-
-  #writeSummary(result: WorkflowExecutionResult, settled: WorkflowExecutionResult): void {
+  end({ result, settled }: RunReport): void {
     // nobody has to scroll back to a failure the run went on from
     if (this.#wentOn) {
       this.#write('');
@@ -438,19 +427,7 @@ class StylishReporter implements RunReporter {
       Object.keys(unset).length > 0 ? [`${style.note('not set:')} ${names(unset)}`] : [];
     if (Object.keys(set).length === 0) return ['none', ...unsetLines];
     if (!this.#options.verbose) return [names(set), ...unsetLines];
-    // events are what is redacted, so the outputs travel as the settled event of the
-    // workflow they belong to
-    const { outputs } = this.#options.masking.event({
-      type: 'workflow:settled',
-      timestamp: 0,
-      runId: '',
-      workflowId: settled.workflowId,
-      path: [],
-      status: settled.status,
-      settledStatus: settled.settledStatus,
-      outputs: set,
-    });
-    return Object.entries(outputs)
+    return Object.entries(this.#options.masking.outputs(settled, set))
       .flatMap(([name, value]) =>
         `${style.data(sanitizeLine(name))} = ${style.data(formatValue(value))}`.split('\n'),
       )
@@ -608,8 +585,7 @@ class StylishReporter implements RunReporter {
     this.#wentOn ||= this.#settled.some(({ failures }) => failures.length > 0);
     const { CENSOR } = Masking;
     const masked = this.#options.masking.text(line).replaceAll(CENSOR, chalk.dim(CENSOR));
-    if (this.#collected) this.#collected.push(masked);
-    else this.#options.write(`${masked}\n`);
+    this.#options.write(`${masked}\n`);
   }
 }
 

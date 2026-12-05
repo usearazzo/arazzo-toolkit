@@ -15,7 +15,7 @@ export interface RunReporterOptions {
   write: (text: string) => void;
 }
 
-// what a run produced, as the runner returned it: a formatter masks what it prints
+// what a run produced, as the runner returned it: a reporter masks what it writes
 export interface RunReport {
   result: WorkflowExecutionResult;
   // the result with the outcome of each step as it settled (settledResult)
@@ -23,14 +23,14 @@ export interface RunReport {
 }
 
 // a reporter of a run, in two phases: what the observer writes as the run goes on,
-// then what format gives once it has finished. A run that does not finish (Ctrl-C,
+// then what end writes once it has finished. A run that does not finish (Ctrl-C,
 // --timeout, an error) gets the first phase only.
 export interface RunReporter {
   // follows the run through the runner's events; a reporter that writes at the end
   // only needs none, or one that only collects
   readonly observer?: ArazzoRunnerObserver;
-  // the end of the report, without the final line break
-  format(report: RunReport): string;
+  // writes the end of the report
+  end(report: RunReport): void;
 }
 
 // one reporter per run: the observer keeps what it has seen

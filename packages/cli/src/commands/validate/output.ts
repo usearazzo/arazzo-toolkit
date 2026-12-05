@@ -1,7 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 
-import stripAnsi from './strip-ansi.ts';
+import { stripAnsi } from '../../terminal.ts';
 
 // true when writing to outputPath would clobber the file at inputPath. Resolved
 // path strings are compared first; when the output already exists, filesystem

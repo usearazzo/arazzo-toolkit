@@ -2,12 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { InvalidArgumentError } from 'commander';
 
-import stripAnsi from '../../validate/strip-ansi.ts';
+import { stripAnsi } from '../../../terminal.ts';
 import stylish from './stylish.ts';
 import json from './json.ts';
 import type { RunReporterFactory } from './types.ts';
-
-export type { RunReport, RunReporter, RunReporterFactory, RunReporterOptions } from './types.ts';
 
 // the reporters of a run, by name. stdout has stylish, or json with --json; each
 // --reporter adds one that writes to a file.
