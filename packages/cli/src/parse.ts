@@ -1,7 +1,7 @@
 import { InvalidArgumentError } from 'commander';
 import { parse, YAMLParseError } from 'yaml';
 
-// Parsers for text that can hold secrets, such as a configuration or inputs. A
+// parsers for text that can hold secrets, such as a configuration or inputs. A
 // parser's messages quote the text around an error: the errors thrown here say
 // where it is, and carry neither the message nor the parser's error as their
 // `cause`, which is printed too.
