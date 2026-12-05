@@ -2,14 +2,15 @@ import type { WorkflowExecutionResult } from '@usearazzo/runner';
 
 import { errorMessage } from '../../validate/action.ts';
 import { ExchangeCollector } from '../exchange.ts';
+import { DECEPTIVE, unicodeEscape } from '../../../terminal.ts';
 import type { RunReporterFactory } from './types.ts';
 
-// pretty-printed, with the control characters JSON allows as they are escaped: some
-// terminals run them
+// pretty-printed, with the characters JSON allows as they are escaped: the control
+// characters some terminals run, and those that make text read as other than it is
 export const toJSON = (value: unknown): string =>
   JSON.stringify(value, null, 2).replace(
-    /[\x7f-\x9f]/g,
-    (char) => `\\u00${char.charCodeAt(0).toString(16)}`,
+    new RegExp(`[\\x7f-\\x9f]|${DECEPTIVE.source}`, 'g'),
+    unicodeEscape,
   );
 
 // the runner's result as one JSON document, at the end: nothing while the workflow

@@ -13,6 +13,7 @@ import { supportsBuiltInValidator } from '../../../src/commands/run-workflow/act
 import { bodyPlaceholder, ExchangeCollector } from '../../../src/commands/run-workflow/exchange.ts';
 import Masking from '../../../src/commands/run-workflow/masking.ts';
 import { toJSON } from '../../../src/commands/run-workflow/reporters/json.ts';
+import { sanitizeLine } from '../../../src/terminal.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const bin = path.resolve(__dirname, '..', '..', '..', 'bin', 'usearazzo.mjs');
@@ -1570,7 +1571,21 @@ describe('usearazzo run-workflow', function () {
     });
   });
 
+  describe('sanitizeLine', function () {
+    it('should escape control characters, line feeds and characters that reorder text', function () {
+      expect(sanitizeLine('a\u001b[2K\nb\u202ec\u2066d\u2028e')).to.equal(
+        'a\\x1b[2K\\nb\\u202ec\\u2066d\\u2028e',
+      );
+    });
+  });
+
   describe('toJSON', function () {
+    it('should escape the characters that reorder text', function () {
+      const json = toJSON({ name: 'fdp.exe\u202e' });
+      expect(json).to.equal('{\n  "name": "fdp.exe\\u202e"\n}');
+      expect(JSON.parse(json)).to.deep.equal({ name: 'fdp.exe\u202e' });
+    });
+
     it('should escape every control character', function () {
       const result = { 'a\u009b2K': 'b\u007f\u0080\u009f\u00a0' };
       const json = toJSON(result);
