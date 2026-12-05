@@ -1,16 +1,9 @@
-import { Command, Option, InvalidArgumentError } from 'commander';
+import { Command, Option } from 'commander';
 
 import { examples } from '../../help.ts';
+import { parsePositiveInteger } from '../../parse.ts';
 import action, { defaultFailSeverity, failSeverityChoices } from './action.ts';
 import { defaultFormat, formatChoices } from './formatters/index.ts';
-
-export const parsePositiveInteger = (value: string): number => {
-  const parsed = Number.parseInt(value, 10);
-  if (!/^\d+$/.test(value) || parsed < 1) {
-    throw new InvalidArgumentError('must be a positive integer.');
-  }
-  return parsed;
-};
 
 const command = new Command('validate');
 

@@ -1,7 +1,7 @@
 import { Command, InvalidArgumentError } from 'commander';
 
 import { examples } from '../../help.ts';
-import { parsePositiveInteger } from '../validate/index.ts';
+import { parsePositiveInteger } from '../../parse.ts';
 import action, { COULD_NOT_RUN } from './action.ts';
 import { parseReporter, reporterNames } from './reporters/index.ts';
 
@@ -65,8 +65,6 @@ command
     '--no-js-config',
     'do not load a JavaScript configuration file (also USEARAZZO_JS_CONFIG=false)',
   )
-  // a usage error means the workflow could not run: exit code 2, not commander's
-  // 1, while --help keeps its 0. Set on this command only, so validate is untouched.
   .addHelpText(
     'after',
     examples([
@@ -76,6 +74,8 @@ command
       'usearazzo run-workflow adopt-pet.arazzo.yaml -w adoptPet --reporter json=result.json',
     ]),
   )
+  // a usage error means the workflow could not run: exit code 2, not commander's
+  // 1, while --help keeps its 0. Set on this command only, so validate is untouched.
   .exitOverride((error) => {
     process.exit(error.exitCode === 0 ? 0 : COULD_NOT_RUN);
   })

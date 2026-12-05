@@ -1,8 +1,5 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { InvalidArgumentError } from 'commander';
 
-import { stripAnsi } from '../../../terminal.ts';
 import stylish from './stylish.ts';
 import json from './json.ts';
 import type { RunReporterFactory } from './types.ts';
@@ -38,30 +35,4 @@ export const parseReporter = (
     throw new InvalidArgumentError(`A reporter writes to a file: give it as ${name}=<file>.`);
   }
   return [...previous, { name, file }];
-};
-
-// writes to stdout, or to a file without colour. The file is opened on the first write,
-// so a reporter that writes at the end only leaves none behind for a run that did not
-// finish; written synchronously, so nothing waits to be flushed when the process ends.
-// A file that cannot be written is warned about once and written no more: never an
-// error, which would stop the reporter in the middle of what it was writing.
-export const destination = (
-  file: string | undefined,
-  warn: (text: string) => void,
-): ((text: string) => void) => {
-  if (file === undefined) return (text) => process.stdout.write(text);
-  const absPath = path.resolve(file);
-  let fd: number | undefined;
-  let failed = false;
-  return (text) => {
-    if (failed) return;
-    try {
-      fd ??= fs.openSync(absPath, 'w');
-      fs.writeSync(fd, stripAnsi(text));
-    } catch (error: unknown) {
-      failed = true;
-      const message = error instanceof Error ? error.message : String(error);
-      warn(`Warning: failed to write ${absPath}: ${message}`);
-    }
-  };
 };

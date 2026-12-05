@@ -1,3 +1,4 @@
+import { InvalidArgumentError } from 'commander';
 import { parse, YAMLParseError } from 'yaml';
 
 // Parsers for text that can hold secrets, such as a configuration or inputs. A
@@ -39,4 +40,13 @@ export const parseJSON = (text: string, source: string, hint?: string): unknown 
     if (match) [, position] = match;
   }
   throw new Error(`${source} is not valid JSON${position}${hint ? ` (${hint})` : ''}`);
+};
+
+// the value of an option that counts something: --max-problems, --timeout, --max-steps
+export const parsePositiveInteger = (value: string): number => {
+  const parsed = Number.parseInt(value, 10);
+  if (!/^\d+$/.test(value) || parsed < 1) {
+    throw new InvalidArgumentError('must be a positive integer.');
+  }
+  return parsed;
 };

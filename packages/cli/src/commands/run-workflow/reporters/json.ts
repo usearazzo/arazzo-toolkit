@@ -1,6 +1,6 @@
 import type { WorkflowExecutionResult } from '@usearazzo/runner';
 
-import { errorMessage } from '../../validate/action.ts';
+import { errorMessage } from '../../../output.ts';
 import { ExchangeCollector } from '../exchange.ts';
 import { DECEPTIVE, unicodeEscape } from '../../../terminal.ts';
 import type { RunReporterFactory } from './types.ts';

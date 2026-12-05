@@ -11,9 +11,8 @@ import type { Hyperjump, HyperjumpErrors } from '@usearazzo/runner/schema-valida
 import { writeBanner } from '../../banner.ts';
 import { isModuleNotFound } from '../../config/hooks.ts';
 import { loadConfig } from '../../config/index.ts';
-import { errorMessage, toInputPath } from '../validate/action.ts';
-import { wouldOverwriteInput } from '../validate/output.ts';
-import { destination, reporters, type ReporterSpec } from './reporters/index.ts';
+import { destination, errorMessage, toInputPath, wouldOverwriteInput } from '../../output.ts';
+import { reporters, type ReporterSpec } from './reporters/index.ts';
 import { readInputs } from './inputs.ts';
 import Masking from './masking.ts';
 import { readServers, uncoveredSources, withServers } from './servers.ts';
@@ -197,7 +196,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
         masking,
         verbose: opts.verbose === true,
         warn: writeError,
-        write: destination(file, writeError),
+        write: destination(file, (message) => writeError(`Warning: ${message}`)),
       }),
     );
     const observers = [load.observer, ...running.map(({ observer }) => observer)].filter(
