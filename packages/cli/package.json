@@ -10,8 +10,13 @@
     "validation",
     "linter",
     "linting",
+    "runner",
+    "execute",
+    "executor",
     "workflow",
-    "workflows"
+    "workflows",
+    "api",
+    "api-workflow"
   ],
   "publishConfig": {
     "access": "public",
