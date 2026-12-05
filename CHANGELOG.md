@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.42](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.41...v1.0.1-alpha.42) (2026-12-05)
+
+### Features
+
+- **cli:** add the run-workflow command ([#414](https://github.com/usearazzo/arazzo-toolkit/issues/414)) ([84ae92e](https://github.com/usearazzo/arazzo-toolkit/commit/84ae92e72ef825f71114659a57fefbd8c2c8776d)), closes [#84](https://github.com/usearazzo/arazzo-toolkit/issues/84)
+
 ## [1.0.1-alpha.41](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.40...v1.0.1-alpha.41) (2026-12-04)
 
 ### Features

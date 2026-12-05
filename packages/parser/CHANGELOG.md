@@ -3,6 +3,10 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.42](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.41...v1.0.1-alpha.42) (2026-12-05)
+
+**Note:** Version bump only for package @usearazzo/parser
+
 ## [1.0.1-alpha.41](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.40...v1.0.1-alpha.41) (2026-12-04)
 
 **Note:** Version bump only for package @usearazzo/parser
