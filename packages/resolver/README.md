@@ -42,7 +42,7 @@ Each operation fails through its own typed error, `BundleError`, `DereferenceErr
 npm install @usearazzo/resolver
 ```
 
-Ships ESM and CommonJS builds with TypeScript declarations. Requires Node.js 22.15 or newer, or 24 and newer.
+Ships ESM and CommonJS builds with TypeScript declarations. Requires Node.js 22.15 or newer on the 22 line, or 24 and newer (not 23).
 
 ## Usage
 

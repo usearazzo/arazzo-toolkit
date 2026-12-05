@@ -78,7 +78,7 @@ Only four things throw: a document that can't be loaded or run as written, input
 npm install @usearazzo/runner
 ```
 
-Ships ESM and CommonJS builds with TypeScript declarations. Requires Node.js 22.15 or newer, or 24 and newer.
+Ships ESM and CommonJS builds with TypeScript declarations. Requires Node.js 22.15 or newer on the 22 line, or 24 and newer (not 23).
 
 Input validation with the bundled validator needs two more packages, which you install yourself:
 

@@ -6,7 +6,7 @@ import { defaultLanguageServiceContext } from '@usearazzo/validator';
 import { HyperjumpSchemaValidator } from '@usearazzo/runner/schema-validation/hyperjump';
 
 import { loadConfig } from '../../src/config/index.ts';
-import { isRedirectedImporter } from '../../src/config/hooks.ts';
+import { isRedirectedImporter } from '../../src/config/redirect.ts';
 
 describe('loadConfig', function () {
   context('given a JavaScript configuration importing a toolkit package', function () {
