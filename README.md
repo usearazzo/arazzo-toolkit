@@ -25,15 +25,28 @@ This monorepo contains the following packages:
 
 ## [CLI](./packages/cli)
 
-`@usearazzo/cli` puts the toolkit behind a single `usearazzo` binary for your terminal or CI/CD pipeline. `validate` checks a document and exits non-zero when it has errors; `run-workflow` runs one of its workflows against the live API and reports each step as it settles. Here `validate` catches an invalid runtime expression in a broken document, and `run-workflow` runs the fixed document against the public Petstore.
+`@usearazzo/cli` puts the toolkit behind a single `usearazzo` binary for your terminal or CI/CD pipeline. Nothing to install: `npx` runs it.
+
+### Validate a document
+
+`validate` reports every problem with its line range and rule code, and exits non-zero when the document has errors. This document has a typo in a runtime expression:
 
 ```sh
 npx @usearazzo/cli validate https://usearazzo.com/petstore-order-broken.arazzo.yaml
+```
+
+<a href="https://usearazzo.com/cli/"><img alt="usearazzo validate on the broken Petstore order document reports one error, an invalid runtime expression in a parameter value, and one warning for a stepId with a space, each with its line range and rule code" src="https://raw.githubusercontent.com/usearazzo/arazzo-toolkit/main/packages/cli/assets/validate-demo.svg"></a>
+
+### Run a workflow
+
+`run-workflow` runs a workflow against the live API and reports each step as it settles. Here the fixed document orders a pet from the public Petstore:
+
+```sh
 npx @usearazzo/cli run-workflow https://usearazzo.com/petstore-order.arazzo.yaml \
   -w authenticateAndOrderPet --inputs '{"username":"theUser","password":"12345"}'
 ```
 
-<a href="https://usearazzo.com/cli/"><img alt="usearazzo validate reports one error, an invalid runtime expression in a parameter value, and one warning for a stepId with a space, in the broken Petstore order document; usearazzo run-workflow then runs the fixed document against the Petstore: all five steps pass and the workflow completes" src="https://raw.githubusercontent.com/usearazzo/arazzo-toolkit/main/packages/cli/assets/cli-demo.svg"></a>
+<a href="https://usearazzo.com/cli/"><img alt="usearazzo run-workflow runs authenticateAndOrderPet from the Petstore order document against the public Petstore: all five steps pass their success criteria and the workflow completes" src="https://raw.githubusercontent.com/usearazzo/arazzo-toolkit/main/packages/cli/assets/run-workflow-demo.svg"></a>
 
 Settings for the validator and the runner can live in a JavaScript, YAML or JSON configuration file (`usearazzo.config.{js,mjs,cjs}`, `.usearazzo.yaml`, `.usearazzo.json`, and a few variants) in the working directory. See the [product page](https://usearazzo.com/cli/) for what it does and the [CLI reference](https://usearazzo.com/docs/cli/) for every option, output format, exit code, and the configuration file.
 
