@@ -1,7 +1,7 @@
 import nodeModule from 'node:module';
 import { pathToFileURL } from 'node:url';
 
-import { isModuleNotFound, isRedirected, isRedirectedImporter } from './hooks.ts';
+import { isModuleNotFound, isRedirected, isRedirectedImporter } from './redirect.ts';
 
 /**
  * Packages whose imports in a JavaScript configuration resolve to the copies the
