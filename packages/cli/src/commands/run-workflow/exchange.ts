@@ -7,7 +7,7 @@ import type {
   WorkflowExecutionResult,
 } from '@usearazzo/runner';
 
-import type { Redact } from './output.ts';
+import type Masking from './masking.ts';
 
 /**
  * A request of a step and its response, as the runner reported them: with
@@ -54,8 +54,8 @@ export const bodyValue = (redacted: unknown): unknown => {
 };
 
 // an exchange as the JSON report has it
-const exchangeRecord = ({ sent, received }: Exchange, redact: Redact) => {
-  const { method, url, headers, body } = redact(sent).request;
+const exchangeRecord = ({ sent, received }: Exchange, masking: Masking) => {
+  const { method, url, headers, body } = masking.event(sent).request;
   const request = {
     method,
     url,
@@ -63,7 +63,7 @@ const exchangeRecord = ({ sent, received }: Exchange, redact: Redact) => {
     body: bodyPlaceholder(sent.request.body) ?? bodyValue(body),
   };
   if (!received) return { request };
-  const { response } = redact(received);
+  const { response } = masking.event(received);
   return {
     request,
     response: {
@@ -219,13 +219,14 @@ export class ExchangeCollector {
    *
    * @throws Error - When what was collected does not match the result
    */
-  addTo(result: WorkflowExecutionResult, redact: Redact): void {
+  addTo(result: WorkflowExecutionResult, masking: Masking): void {
     if (this.#error) throw this.#error;
     const steps = pair([result], this.#settled && [this.#settled])
       .flatMap(pairSteps)
       .map(([step, { exchanges }]) => ({
         step,
-        exchanges: exchanges.map((exchange) => exchangeRecord(exchange, redact)),
+        // masked by field name as the events they come from, then every string
+        exchanges: exchanges.map((exchange) => masking.value(exchangeRecord(exchange, masking))),
       }));
     for (const { step, exchanges } of steps) Object.assign(step, { exchanges });
   }

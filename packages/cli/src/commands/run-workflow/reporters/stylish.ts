@@ -11,7 +11,8 @@ import type {
 
 import { brand } from '../../../banner.ts';
 import { bodyPlaceholder, bodyValue, type Exchange } from '../exchange.ts';
-import { CENSOR, sanitize, sanitizeLine, type Redact } from '../output.ts';
+import Masking from '../masking.ts';
+import { sanitize, sanitizeLine } from '../terminal.ts';
 import type { RunReport, RunReporter, RunReporterFactory, RunReporterOptions } from './types.ts';
 
 // an action of a step whose criteria were evaluated, or that was selected
@@ -179,16 +180,16 @@ const messageLines = (
   ...(body.length > 0 ? ['', ...body] : []),
 ];
 
-const requestItem = ({ sent }: Exchange, redact: Redact): Item => {
-  const { request } = redact(sent);
+const requestItem = ({ sent }: Exchange, masking: Masking): Item => {
+  const { request } = masking.event(sent);
   const startLine = style.data(sanitizeLine(`${request.method} ${request.url}`));
   const body = bodyLines(sent.request.body, request.body);
   return section('Request', messageLines(startLine, request.headers, body));
 };
 
-const responseItems = ({ sent, received }: Exchange, redact: Redact): Item[] => {
+const responseItems = ({ sent, received }: Exchange, masking: Masking): Item[] => {
   if (!received) return [];
-  const { response } = redact(received);
+  const { response } = masking.event(received);
   const { status, statusText, size } = response;
   const error = style.httpError(status);
   // HTTP/2 has no reason phrase: show the standard one, as the JSON result keeps what was sent
@@ -325,7 +326,7 @@ class StylishReporter implements RunReporter {
         break;
       case 'criterion:evaluated':
         if (attempt) {
-          const { criterion } = this.#options.redact(event);
+          const { criterion } = this.#options.masking.event(event);
           // a value that is not set is none to mask
           const values = mapObjIndexed(
             (value, expression) =>
@@ -439,7 +440,7 @@ class StylishReporter implements RunReporter {
     if (!this.#options.verbose) return [names(set), ...unsetLines];
     // events are what is redacted, so the outputs travel as the settled event of the
     // workflow they belong to
-    const { outputs } = this.#options.redact({
+    const { outputs } = this.#options.masking.event({
       type: 'workflow:settled',
       timestamp: 0,
       runId: '',
@@ -529,7 +530,7 @@ class StylishReporter implements RunReporter {
     successful: boolean,
     oneOfSeveral: boolean,
   ): Item[] {
-    const { redact, verbose } = this.#options;
+    const { masking, verbose } = this.#options;
     const items: Item[] = [];
     // verbose mode has the criteria in a section of their own, as the verdict on the
     // response
@@ -545,7 +546,7 @@ class StylishReporter implements RunReporter {
       items.push(...labelled('success criteria', checked));
     }
     if (verbose && exchange) {
-      items.push(requestItem(exchange, redact), ...responseItems(exchange, redact));
+      items.push(requestItem(exchange, masking), ...responseItems(exchange, masking));
     }
     if (verbose && criteria.length > 0) {
       items.push(section('Success criteria', criteria.map(markedCriterion)));
@@ -605,7 +606,8 @@ class StylishReporter implements RunReporter {
 
   #write(line: string): void {
     this.#wentOn ||= this.#settled.some(({ failures }) => failures.length > 0);
-    const masked = this.#options.mask(line).replaceAll(CENSOR, chalk.dim(CENSOR));
+    const { CENSOR } = Masking;
+    const masked = this.#options.masking.text(line).replaceAll(CENSOR, chalk.dim(CENSOR));
     if (this.#collected) this.#collected.push(masked);
     else this.#options.write(`${masked}\n`);
   }

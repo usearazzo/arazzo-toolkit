@@ -15,16 +15,9 @@ import { errorMessage, toInputPath } from '../validate/action.ts';
 import { wouldOverwriteInput } from '../validate/output.ts';
 import { destination, reporters, type ReporterSpec } from './reporters/index.ts';
 import { readInputs } from './inputs.ts';
-import {
-  maskSecrets,
-  maskURLs,
-  sanitize,
-  sanitizeLine,
-  secretsInURL,
-  type Mask,
-  type Redact,
-} from './output.ts';
+import Masking from './masking.ts';
 import { readServers, uncoveredSources, withServers } from './servers.ts';
+import { sanitize, sanitizeLine } from './terminal.ts';
 
 export interface RunWorkflowActionOptions {
   workflowId?: string;
@@ -145,9 +138,9 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
   let runner: ArazzoRunner | undefined;
   const masked = opts.maskSecrets !== false;
   // nothing to mask until the configuration has loaded
-  let mask: Mask = (text) => text;
+  let masking = Masking.off();
   const writeError = (text: string): void => {
-    process.stderr.write(`${mask(sanitize(text))}\n`);
+    process.stderr.write(`${masking.text(sanitize(text))}\n`);
   };
 
   // the timeout cancels the run as Ctrl-C does. Loading a document takes no signal, so
@@ -176,7 +169,9 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     // the signal reaches the runner's execute only: until then, Ctrl-C takes
     // effect between the steps of loading
     signal.throwIfAborted();
-    if (masked) mask = maskSecrets(execute.executeOptions ?? {});
+    const executeOptions = execute.executeOptions ?? {};
+    // the configured credentials, until the runner's Redactor has loaded
+    if (masked) masking = new Masking({ executeOptions });
     const inputs = mergeDeepRight(
       execute.inputs ?? {},
       opts.inputs === undefined ? {} : readInputs(opts.inputs),
@@ -185,19 +180,12 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     runnerModule = await import('@usearazzo/runner');
     const { ArazzoRunner, Redactor, combineObservers, settledResult } = runnerModule;
 
-    const redactor = new Redactor();
-    const redact: Redact = masked ? (event) => redactor.event(event) : (event) => event;
-    if (masked) {
-      const maskKnown = maskSecrets(execute.executeOptions ?? {}, secretsInURL(document, redactor));
-      const maskInURLs = maskURLs(redactor);
-      mask = (text) => maskInURLs(maskKnown(text));
-    }
+    if (masked) masking = new Masking({ executeOptions, document, redactor: new Redactor() });
     const running = specs.map(({ name, file }) => {
       const write = destination(file);
       const reporter = reporters[name]({
         document,
-        redact,
-        mask,
+        masking,
         verbose: opts.verbose === true,
         warn: writeError,
         write,
@@ -245,7 +233,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     const result = await runner.execute(workflowId, {
       ...execute,
       inputs,
-      executeOptions: withServers(runner.document, execute.executeOptions ?? {}, servers),
+      executeOptions: withServers(runner.document, executeOptions, servers),
       validateInputs,
       signal,
     });

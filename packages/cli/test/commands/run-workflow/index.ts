@@ -11,7 +11,7 @@ import type { ArazzoRunnerEvent, WorkflowExecutionResult } from '@usearazzo/runn
 
 import { supportsBuiltInValidator } from '../../../src/commands/run-workflow/action.ts';
 import { bodyPlaceholder, ExchangeCollector } from '../../../src/commands/run-workflow/exchange.ts';
-import { maskSecrets, maskValue } from '../../../src/commands/run-workflow/output.ts';
+import Masking from '../../../src/commands/run-workflow/masking.ts';
 import { toJSON } from '../../../src/commands/run-workflow/reporters/json.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1041,7 +1041,7 @@ describe('usearazzo run-workflow', function () {
         events.forEach(collector.observer);
         const result = { workflowId: 'main', steps: [{ stepId: 'getPet' }] };
         expect(() =>
-          collector.addTo(result as unknown as WorkflowExecutionResult, (sent) => sent),
+          collector.addTo(result as unknown as WorkflowExecutionResult, Masking.off()),
         ).to.throw();
         expect(result.steps).to.deep.equal([{ stepId: 'getPet' }]);
       });
@@ -1473,9 +1473,14 @@ describe('usearazzo run-workflow', function () {
     });
   });
 
-  describe('maskSecrets', function () {
-    const maskOf = (credential: unknown) =>
-      maskSecrets({ api: { securities: { authorized: { scheme: credential } } } });
+  describe('Masking', function () {
+    // the masking of a text by the configured credentials
+    const maskOf = (credential: unknown) => {
+      const masking = new Masking({
+        executeOptions: { api: { securities: { authorized: { scheme: credential } } } },
+      });
+      return (text: string): string => masking.text(text);
+    };
 
     it('should mask the password but not the username', function () {
       const mask = maskOf({ username: 'available', password: 'hunter2' });
@@ -1516,17 +1521,15 @@ describe('usearazzo run-workflow', function () {
 
     it('should mask a security scheme named as a member of a credential', function () {
       const authorized = { username: 'key-1', password: 'key-2', token: { value: 'key-3' } };
-      const mask = maskSecrets({ api: { securities: { authorized } } });
-      expect(mask('key-1 key-2 key-3')).to.equal('REDACTED REDACTED REDACTED');
+      const masking = new Masking({ executeOptions: { api: { securities: { authorized } } } });
+      expect(masking.text('key-1 key-2 key-3')).to.equal('REDACTED REDACTED REDACTED');
     });
-  });
 
-  describe('maskValue', function () {
     it('should mask values and leave keys as they are', function () {
       const authorized = { one: 'petName', two: 'status' };
-      const mask = maskSecrets({ api: { securities: { authorized } } });
+      const masking = new Masking({ executeOptions: { api: { securities: { authorized } } } });
       const result = { outputs: { petName: 'petName', status: 'a status' } };
-      expect(maskValue(result, mask)).to.deep.equal({
+      expect(masking.value(result)).to.deep.equal({
         outputs: { petName: 'REDACTED', status: 'a REDACTED' },
       });
     });

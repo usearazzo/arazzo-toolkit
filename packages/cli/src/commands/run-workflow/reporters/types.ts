@@ -1,14 +1,12 @@
 import type { ArazzoRunnerObserver, WorkflowExecutionResult } from '@usearazzo/runner';
 
-import type { Mask, Redact } from '../output.ts';
+import type Masking from '../masking.ts';
 
 export interface RunReporterOptions {
   // the document as the user gave it
   document: string;
-  // masks credentials in an event, or in what travels as one
-  redact: Redact;
-  // masks the configured credentials, whatever field they are in, in a line
-  mask: Mask;
+  // keeps the run's secrets out of what is written
+  masking: Masking;
   // the requests and responses, the actions not taken and the output values
   verbose: boolean;
   // writes a warning to stderr, masked

@@ -9,28 +9,11 @@ import type {
 } from '@usearazzo/runner';
 
 // Redactor.CENSOR, written out as the runner is loaded lazily
-export const CENSOR = 'REDACTED';
+const CENSOR = 'REDACTED';
 
-export type Mask = (text: string) => string;
+type Mask = (text: string) => string;
 
-// the event as it may be printed: masked by the Redactor, or as it is
-export type Redact = <E extends ArazzoRunnerEvent>(event: E) => E;
-
-// text of the document or of an API can carry terminal control sequences, which
-// erase lines or print a fake result: every control character but the line feed
-// and the tab is written visibly, as \x1b. Applied before any styling, so the
-// CLI's own colours stay.
-// The values the runner reports can be of another type than declared, such as the
-// number an integer header parameter is sent with.
-export const sanitize = (text: unknown): string =>
-  String(text).replace(
-    /(?![\n\t])\p{Cc}/gu,
-    (char) => `\\x${char.charCodeAt(0).toString(16).padStart(2, '0')}`,
-  );
-
-// for text printed within a line (an id, a URL, a condition), where a line feed
-// could also start a fake line of output
-export const sanitizeLine = (text: unknown): string => sanitize(text).replaceAll('\n', '\\n');
+type ExecuteOptions = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 
 // masking a shorter string wherever it occurs would garble the output
 const MIN_SECRET_LENGTH = 4;
@@ -74,7 +57,7 @@ const redactURL = (uri: string, redactor: Redactor): string =>
  * space that is not punctuation. Its start can follow any character, but is not the
  * letter that ends a colour code.
  */
-export const maskURLs =
+const maskURLs =
   (redactor: Redactor): Mask =>
   (text) =>
     text.replace(
@@ -90,7 +73,7 @@ export const maskURLs =
  * The values the Redactor masks in a URL: the userinfo, and the parameters whose
  * name looks secret. Decoded, as the mask finds every encoded form.
  */
-export const secretsInURL = (text: string, redactor: Redactor): string[] => {
+const secretsInURL = (text: string, redactor: Redactor): string[] => {
   if (!URL.canParse(text)) return [];
   const paramsOf = ({ search, hash }: URL): string[] =>
     [search, hash].flatMap((params) => [...new URLSearchParams(params.slice(1)).values()]);
@@ -123,7 +106,7 @@ const charPattern = (char: string): string => {
  * they occur in a text. The Redactor masks by field name, and the name a credential
  * travels under is chosen by the OpenAPI document, so it can be any.
  */
-export const maskSecrets = (
+const maskSecrets = (
   executeOptions: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
   otherSecrets: readonly string[] = [],
 ): Mask => {
@@ -160,33 +143,12 @@ const withoutUndefined = (value: unknown): unknown => {
 };
 
 /**
- * The result as a report prints it, with what the stylish output masks masked: the
- * output and criterion values. The Redactor masks events, so the result travels as
- * the outputs of a settled event: one walk masks every output and criterion value, at
- * any depth (dependencies, sub-workflows, transfers), and leaves the shape as it is.
- */
-export const redactResult = (
-  result: WorkflowExecutionResult,
-  redact: Redact,
-): Record<string, unknown> =>
-  redact({
-    type: 'workflow:settled',
-    timestamp: 0,
-    runId: '',
-    workflowId: result.workflowId,
-    path: [],
-    status: result.status,
-    settledStatus: result.settledStatus,
-    outputs: withoutUndefined(result) as Record<string, unknown>,
-  }).outputs;
-
-/**
  * A plain copy of the value to serialize, in any format, with the configured secrets
  * masked string by string rather than in the serialized text, so it stays valid
  * whatever the secrets are. Keys stay as they are: masking could merge two members
  * into one. Walked as JSON.stringify walks it: toJSON first, own enumerable members.
  */
-export const maskValue = (value: unknown, mask: Mask, key = ''): unknown => {
+const maskValue = (value: unknown, mask: Mask, key = ''): unknown => {
   let plain = value;
   if (typeof (plain as { toJSON?: unknown })?.toJSON === 'function') {
     plain = (plain as { toJSON: (key: string) => unknown }).toJSON(key);
@@ -207,3 +169,93 @@ export const maskValue = (value: unknown, mask: Mask, key = ''): unknown => {
   }
   return plain;
 };
+
+export interface MaskingOptions {
+  // the configuration's executeOptions, whose credentials are masked wherever they occur
+  readonly executeOptions: ExecuteOptions;
+  // the document as the user gave it, whose URL can carry secrets
+  readonly document?: string;
+  // the runner's, once it has loaded: masks events by field name, and URLs
+  readonly redactor?: Redactor;
+}
+
+/**
+ * How a run keeps its secrets out of what the CLI prints. The Redactor masks by field
+ * name; the name a credential travels under is chosen by the OpenAPI document, so the
+ * configured credentials, and the secrets in the document's URL, are masked by value
+ * too, wherever they occur. Off for --no-mask-secrets, and until the configuration
+ * has loaded.
+ */
+class Masking {
+  static readonly CENSOR = CENSOR;
+
+  static off(): Masking {
+    return new Masking();
+  }
+
+  readonly #text: Mask;
+
+  readonly #redactor?: Redactor;
+
+  constructor(options?: MaskingOptions) {
+    this.#redactor = options?.redactor;
+    if (!options) {
+      this.#text = (text) => text;
+      return;
+    }
+    const { executeOptions, document, redactor } = options;
+    const inURL = redactor && document !== undefined ? secretsInURL(document, redactor) : [];
+    const maskKnown = maskSecrets(executeOptions, inURL);
+    if (!redactor) {
+      this.#text = maskKnown;
+      return;
+    }
+    const maskInURLs = maskURLs(redactor);
+    this.#text = (text) => maskInURLs(maskKnown(text));
+  }
+
+  /**
+   * A line of text, with the configured secrets and the secrets of every URL in it
+   * masked.
+   */
+  text(line: string): string {
+    return this.#text(line);
+  }
+
+  /**
+   * A runner event, with what the Redactor masks by field name masked.
+   */
+  event<E extends ArazzoRunnerEvent>(event: E): E {
+    return this.#redactor ? this.#redactor.event(event) : event;
+  }
+
+  /**
+   * Data to serialize, as a plain copy with every string masked as text is.
+   */
+  value(value: unknown): unknown {
+    return maskValue(value, this.#text);
+  }
+
+  /**
+   * The result as a report serializes it: the output and criterion values masked as
+   * the stylish output masks them, then every string as text is. The Redactor masks
+   * events, so the result travels as the outputs of a settled event: one walk masks
+   * every output and criterion value, at any depth (dependencies, sub-workflows,
+   * transfers), and leaves the shape as it is.
+   */
+  result(result: WorkflowExecutionResult): Record<string, unknown> {
+    const { outputs } = this.event({
+      type: 'workflow:settled',
+      timestamp: 0,
+      runId: '',
+      workflowId: result.workflowId,
+      path: [],
+      status: result.status,
+      settledStatus: result.settledStatus,
+      outputs: withoutUndefined(result) as Record<string, unknown>,
+    });
+    return this.value(outputs) as Record<string, unknown>;
+  }
+}
+
+export default Masking;
