@@ -607,6 +607,34 @@ describe('usearazzo run-workflow', function () {
     });
   });
 
+  describe('inputs marked as secret', function () {
+    const secretInputs = path.join(fixtures, 'secret-inputs.arazzo.yaml');
+    const values = { pin: '7319', visitor: { badge: 'xyzzy-42' } };
+
+    for (const format of [['--verbose'], ['--json', '--verbose']]) {
+      it(`should be masked by value with ${format.join(' ')}`, async function () {
+        const { stdout, code } = await run([
+          ...[secretInputs, '-w', 'lookUp', '--server', api, '--inputs', inline(values)],
+          ...format,
+        ]);
+        expect(code).to.equal(0);
+        expect(requests.map(({ url }) => url)).to.deep.equal(['/api/pets/7319']);
+        expect(stdout).to.not.include('7319');
+        expect(stdout).to.not.include('xyzzy-42');
+        expect(stdout).to.include('REDACTED');
+      });
+    }
+
+    it('should be printed as they are with --no-mask-secrets', async function () {
+      const { stdout } = await run([
+        ...[secretInputs, '-w', 'lookUp', '--server', api, '--inputs', inline(values)],
+        ...['--verbose', '--no-mask-secrets'],
+      ]);
+      expect(stdout).to.include('/api/pets/7319');
+      expect(stdout).to.include('xyzzy-42');
+    });
+  });
+
   describe('--reporter option', function () {
     const adoptPetWith = (...args: string[]): string[] => [
       ...[document, '-w', 'adoptPet', '--server', api, '--inputs', inline(inputs), ...args],

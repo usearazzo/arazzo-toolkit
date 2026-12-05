@@ -170,6 +170,24 @@ const maskValue = (value: unknown, mask: Mask, key = ''): unknown => {
   return plain;
 };
 
+// the values of the inputs that the workflow's inputs schema marks as secret, with
+// writeOnly (JSON Schema's never-shown-back) or format: password (OpenAPI's), at any
+// depth of its properties
+const secretInputs = (schema: unknown, value: unknown): string[] => {
+  if (!isPlainObject(schema)) return [];
+  const { writeOnly, format, properties } = schema as Record<string, unknown>;
+  const leaves = (item: unknown): string[] => {
+    if (typeof item === 'string' || typeof item === 'number') return [String(item)];
+    if (Array.isArray(item)) return item.flatMap(leaves);
+    return isPlainObject(item) ? Object.values(item as object).flatMap(leaves) : [];
+  };
+  if (writeOnly === true || format === 'password') return leaves(value);
+  if (!isPlainObject(properties) || !isPlainObject(value)) return [];
+  return Object.entries(properties as Record<string, unknown>).flatMap(([name, property]) =>
+    secretInputs(property, (value as Record<string, unknown>)[name]),
+  );
+};
+
 export interface MaskingOptions {
   // the configuration's executeOptions, whose credentials are masked wherever they occur
   readonly executeOptions: ExecuteOptions;
@@ -182,9 +200,9 @@ export interface MaskingOptions {
 /**
  * How a run keeps its secrets out of what the CLI prints. The Redactor masks by field
  * name; the name a credential travels under is chosen by the OpenAPI document, so the
- * configured credentials, and the secrets in the document's URL, are masked by value
- * too, wherever they occur. Off for --no-mask-secrets, and until the configuration
- * has loaded.
+ * configured credentials, the secrets in the document's URL and the inputs the
+ * workflow marks as secret are masked by value too, wherever they occur. Off for
+ * --no-mask-secrets, and until the configuration has loaded.
  */
 class Masking {
   static readonly CENSOR = CENSOR;
@@ -193,25 +211,38 @@ class Masking {
     return new Masking();
   }
 
-  readonly #text: Mask;
+  readonly #options?: MaskingOptions;
 
   readonly #redactor?: Redactor;
 
+  readonly #inputSecrets: string[] = [];
+
+  #text: Mask;
+
   constructor(options?: MaskingOptions) {
+    this.#options = options;
     this.#redactor = options?.redactor;
-    if (!options) {
-      this.#text = (text) => text;
-      return;
-    }
-    const { executeOptions, document, redactor } = options;
+    this.#text = this.#textMask();
+  }
+
+  #textMask(): Mask {
+    if (!this.#options) return (text) => text;
+    const { executeOptions, document, redactor } = this.#options;
     const inURL = redactor && document !== undefined ? secretsInURL(document, redactor) : [];
-    const maskKnown = maskSecrets(executeOptions, inURL);
-    if (!redactor) {
-      this.#text = maskKnown;
-      return;
-    }
+    const maskKnown = maskSecrets(executeOptions, [...inURL, ...this.#inputSecrets]);
+    if (!redactor) return maskKnown;
     const maskInURLs = maskURLs(redactor);
-    this.#text = (text) => maskInURLs(maskKnown(text));
+    return (text) => maskInURLs(maskKnown(text));
+  }
+
+  /**
+   * Masks by value, from now on, the inputs that the inputs schema of the workflow
+   * run marks as secret: known once the document has loaded, and before the run.
+   */
+  addSecretInputs(schema: unknown, inputs: Record<string, unknown>): void {
+    if (!this.#options) return;
+    this.#inputSecrets.push(...secretInputs(schema, inputs));
+    this.#text = this.#textMask();
   }
 
   /**

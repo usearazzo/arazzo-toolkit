@@ -247,6 +247,17 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
       process.exitCode = COULD_NOT_RUN;
       return;
     }
+    // the inputs schema as the runner reads it: one behind a reference included
+    if (masked) {
+      try {
+        const { ArazzoWorkflowExtractor, ArazzoWorkflowNormalizer } = runnerModule;
+        const extracted = new ArazzoWorkflowExtractor().extract(runner.document, workflowId);
+        const workflow = await new ArazzoWorkflowNormalizer().normalize(extracted, runner.document);
+        masking.addSecretInputs(workflow.inputs?.toValue(), inputs);
+      } catch {
+        // a workflow that cannot be read fails the run, which says why
+      }
+    }
     const servers = readServers(runner.document, opts.server ?? []);
     const uncovered = uncoveredSources(runner.document, servers);
     if (uncovered.length > 0) {

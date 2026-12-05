@@ -59,7 +59,7 @@ npx @usearazzo/cli run-workflow https://usearazzo.com/petstore-order.arazzo.yaml
 - `--server` points a source description at another server, such as a local or staging one.
 - `--verbose` adds the request and the response of each step; `--json` prints the runner's result as one JSON document instead, for scripts and agents.
 - `--reporter json=result.json` also writes a report to a file while the progress shows, as many as you need.
-- Credentials and other secrets are masked in every output.
+- Secrets are masked in every output: by value, the configured credentials, the secrets in the document's URL and the inputs the workflow marks `writeOnly` or `format: password`; by name, fields that look secret, such as `password` or `Authorization`.
 - The exit code tells a CI job what happened: `0` the workflow completed, `1` it failed, `2` it could not run.
 
 See [run-workflow](https://usearazzo.com/docs/cli/#run-workflow) for every option, both output formats and the exit codes.
