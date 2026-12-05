@@ -46,6 +46,41 @@ describe('usearazzo', function () {
     expect(stdout).to.include('--no-color');
   });
 
+  describe('on a terminal', function () {
+    // util-linux script gives the CLI a pseudo-terminal 100 columns wide; without -e
+    // it exits with 0 whatever the CLI's exit code
+    const onTerminal = async (command: string, env: NodeJS.ProcessEnv = {}): Promise<string> => {
+      const { stdout } = await execFileAsync(
+        'script',
+        ['-qc', `stty cols 100; node ${bin} ${command}`, '/dev/null'],
+        { env: { ...process.env, ...env } },
+      );
+      return stdout;
+    };
+
+    before(function () {
+      if (process.platform !== 'linux') this.skip();
+    });
+
+    it('should print the banner by default', async function () {
+      expect(await onTerminal('--help')).to.include(bannerLine);
+    });
+
+    it('should not print the banner with --no-banner, before or after the command name', async function () {
+      // without --workflow-id, run-workflow prints the banner, then lists the ids
+      const run = `run-workflow ${path.join(__dirname, 'fixtures', 'commands', 'run-workflow', 'summary.arazzo.yaml')}`;
+      expect(await onTerminal(run)).to.include(bannerLine);
+      expect(await onTerminal('--no-banner --help')).to.not.include(bannerLine);
+      expect(await onTerminal(`--no-banner ${run}`)).to.not.include(bannerLine);
+      expect(await onTerminal(`${run} --no-banner`)).to.not.include(bannerLine);
+    });
+
+    it('should not print the banner with USEARAZZO_BANNER=false', async function () {
+      const stdout = await onTerminal('--help', { USEARAZZO_BANNER: 'false' });
+      expect(stdout).to.not.include(bannerLine);
+    });
+  });
+
   it('should list the run-workflow command in --help', async function () {
     const { stdout } = await execFileAsync('node', [bin, '--help']);
     expect(stdout).to.match(/run-workflow \[options\] <document>/);

@@ -26,9 +26,16 @@ export interface BannerTerminal {
 }
 
 // the banner is for a person at a terminal wide enough to hold it: never in piped
-// or redirected output, which a program or a file reads, and never wrapped
-export const shouldShowBanner = ({ isTTY, columns }: BannerTerminal): boolean =>
-  isTTY === true && columns !== undefined && columns >= BANNER_WIDTH;
+// or redirected output, which a program or a file reads, and never wrapped. It is
+// on by default; USEARAZZO_BANNER=false, which --no-banner sets, turns it off
+export const shouldShowBanner = (
+  { isTTY, columns }: BannerTerminal,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean =>
+  env.USEARAZZO_BANNER !== 'false' &&
+  isTTY === true &&
+  columns !== undefined &&
+  columns >= BANNER_WIDTH;
 
 // the banner and the empty line after it, without the final line break (commander
 // adds one to help text), or '' where stdout does not show it

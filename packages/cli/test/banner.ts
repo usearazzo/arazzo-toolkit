@@ -22,4 +22,11 @@ describe('shouldShowBanner', function () {
   it('should not show the banner when the width is unknown', function () {
     expect(shouldShowBanner({ isTTY: true })).to.equal(false);
   });
+
+  it('should not show the banner with USEARAZZO_BANNER=false', function () {
+    const terminal = { isTTY: true, columns: 200 };
+    expect(shouldShowBanner(terminal, { USEARAZZO_BANNER: 'false' })).to.equal(false);
+    expect(shouldShowBanner(terminal, { USEARAZZO_BANNER: 'true' })).to.equal(true);
+    expect(shouldShowBanner(terminal, {})).to.equal(true);
+  });
 });

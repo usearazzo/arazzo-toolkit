@@ -35,6 +35,10 @@ program
   .on('option:no-color', () => {
     chalk.level = 0;
   })
+  .option('--no-banner', 'do not show the banner (also USEARAZZO_BANNER=false)')
+  .on('option:no-banner', () => {
+    process.env.USEARAZZO_BANNER = 'false';
+  })
   // help written to stderr, for a usage error, goes without it
   .addHelpText('before', ({ error }) => (error ? '' : bannerText()))
   .addHelpText('after', `\n${links}`);
