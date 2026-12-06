@@ -17,7 +17,8 @@ See [Conventional Commits](https://conventionalcommits.org) for commit guideline
 
 ### BREAKING CHANGES
 
-- Node.js 20, 21, 22.0-22.14 and 23 are no longer
+- Node.js 20, 21, 22.0-22.14 and 23 are no longer supported: every package
+  requires Node.js 22.15 or newer on the 22 line, or 24 and newer.
 
 ## [1.0.1-alpha.42](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.41...v1.0.1-alpha.42) (2026-12-05)
 
