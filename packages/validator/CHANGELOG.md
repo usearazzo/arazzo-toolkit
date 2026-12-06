@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.44](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.43...v1.0.1-alpha.44) (2026-12-06)
+
+### Bug Fixes
+
+- **cli:** address the reviews of the Node.js 22.15 floor ([#421](https://github.com/usearazzo/arazzo-toolkit/issues/421)) ([ce4ffb8](https://github.com/usearazzo/arazzo-toolkit/commit/ce4ffb8c5e39af543ade47bfc13028e468e1a10d)), closes [#420](https://github.com/usearazzo/arazzo-toolkit/issues/420) [#84](https://github.com/usearazzo/arazzo-toolkit/issues/84)
+
 ## [1.0.1-alpha.43](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.42...v1.0.1-alpha.43) (2026-12-05)
 
 ### Features
