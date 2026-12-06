@@ -66,7 +66,7 @@ const builtInInputsValidator = async (): Promise<SchemaValidator> => {
     return new HyperjumpSchemaValidator(hyperjump, hyperjumpErrors);
   } catch (error: unknown) {
     throw new Error(
-      `the built-in input validator could not be loaded: ${errorMessage(error)} (reinstall @usearazzo/cli, or run with --no-validate-inputs)`,
+      `the built-in input validator could not be loaded: ${errorMessage(error)} (check that Node.js is 22.15 or newer on the 22 line, or 24 and newer; then reinstall @usearazzo/cli, or run with --no-validate-inputs)`,
       { cause: error },
     );
   }

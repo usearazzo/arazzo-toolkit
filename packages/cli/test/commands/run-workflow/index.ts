@@ -1882,7 +1882,7 @@ describe('usearazzo run-workflow', function () {
           const { stderr, code: exitCode } = await runWith(code, '{}', []);
           expect(exitCode).to.equal(2);
           expect(stderr).to.equal(
-            'Error: the built-in input validator could not be loaded: no browser (reinstall @usearazzo/cli, or run with --no-validate-inputs)\n',
+            'Error: the built-in input validator could not be loaded: no browser (check that Node.js is 22.15 or newer on the 22 line, or 24 and newer; then reinstall @usearazzo/cli, or run with --no-validate-inputs)\n',
           );
           expect(requests).to.be.empty;
         });
