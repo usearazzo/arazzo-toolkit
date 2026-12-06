@@ -125,9 +125,12 @@ jobs:
             (cd "packages/$pkg" && NODE_ENV=test node ../../node_modules/mocha/bin/mocha.js)
           done
       - name: Load the libraries' CommonJS entries
+        # by package name, so through each package's exports map, subpaths included
         run: |
-          for pkg in parser resolver validator runner; do
-            node -e "require('./packages/$pkg')"
+          for entry in parser resolver validator runner runner/observability/logging \
+            runner/observability/stream runner/observability/opentelemetry \
+            runner/schema-validation/hyperjump; do
+            node -e "require('@usearazzo/$entry')"
           done
 
   e2e:
