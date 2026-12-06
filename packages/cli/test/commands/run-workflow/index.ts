@@ -1878,10 +1878,12 @@ describe('usearazzo run-workflow', function () {
       // its packages are dependencies of the CLI: one that cannot be imported is a broken
       // install, not a reason to run unchecked
       for (const code of ['ERR_MODULE_NOT_FOUND', 'ERR_OTHER']) {
-        it(`should fail with exit code 2 for ${code}`, async function () {
+        it(`should fail with exit code 2 for ${code}, and say how to run without it`, async function () {
           const { stderr, code: exitCode } = await runWith(code, '{}', []);
           expect(exitCode).to.equal(2);
-          expect(stderr).to.equal('Error: no browser\n');
+          expect(stderr).to.equal(
+            'Error: the built-in input validator could not be loaded: no browser (check that Node.js is 22.15 or newer on the 22 line, or 24 and newer; then reinstall @usearazzo/cli, or run with --no-validate-inputs)\n',
+          );
           expect(requests).to.be.empty;
         });
       }

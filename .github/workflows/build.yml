@@ -91,7 +91,8 @@ jobs:
         run: npm run test
 
   # the packages' engines floor: built with the development Node.js, then every
-  # package's tests run on the lowest version they declare, child processes included
+  # package's tests run on the lowest version they declare, child processes included,
+  # and the libraries' CommonJS entries load there
   test-node-floor:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -109,6 +110,7 @@ jobs:
       - name: Build monorepo and its tests
         run: |
           npm run build:es
+          npm run build:cjs
           for pkg in parser resolver validator runner cli; do
             (cd "packages/$pkg" && npx cross-env BABEL_ENV=es babel test --out-dir test --extensions '.ts' --out-file-extension '.mjs' --root-mode upward)
           done
@@ -121,6 +123,14 @@ jobs:
           node --version
           for pkg in parser resolver validator runner cli; do
             (cd "packages/$pkg" && NODE_ENV=test node ../../node_modules/mocha/bin/mocha.js)
+          done
+      - name: Load the libraries' CommonJS entries
+        # by package name, so through each package's exports map, subpaths included
+        run: |
+          for entry in parser resolver validator runner runner/observability/logging \
+            runner/observability/stream runner/observability/opentelemetry \
+            runner/schema-validation/hyperjump; do
+            node -e "require('@usearazzo/$entry')"
           done
 
   e2e:

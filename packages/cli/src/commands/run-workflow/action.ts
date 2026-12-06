@@ -53,14 +53,23 @@ const INTERRUPTED = 130;
 const DRAFT_2020_12 = '@hyperjump/json-schema/draft-2020-12';
 const ERRORS = '@hyperjump/json-schema-errors';
 
+// its packages are dependencies of the CLI: one that cannot be imported is a broken
+// install, and the error says what failed and how to run without it
 const builtInInputsValidator = async (): Promise<SchemaValidator> => {
-  const { HyperjumpSchemaValidator } =
-    await import('@usearazzo/runner/schema-validation/hyperjump');
-  const [hyperjump, hyperjumpErrors] = await Promise.all([
-    import(DRAFT_2020_12) as Promise<Hyperjump>,
-    import(ERRORS) as Promise<HyperjumpErrors>,
-  ]);
-  return new HyperjumpSchemaValidator(hyperjump, hyperjumpErrors);
+  try {
+    const { HyperjumpSchemaValidator } =
+      await import('@usearazzo/runner/schema-validation/hyperjump');
+    const [hyperjump, hyperjumpErrors] = await Promise.all([
+      import(DRAFT_2020_12) as Promise<Hyperjump>,
+      import(ERRORS) as Promise<HyperjumpErrors>,
+    ]);
+    return new HyperjumpSchemaValidator(hyperjump, hyperjumpErrors);
+  } catch (error: unknown) {
+    throw new Error(
+      `the built-in input validator could not be loaded: ${errorMessage(error)} (check that Node.js is 22.15 or newer on the 22 line, or 24 and newer; then reinstall @usearazzo/cli, or run with --no-validate-inputs)`,
+      { cause: error },
+    );
+  }
 };
 
 // the workflows the document has, named when the one asked for is missing or
