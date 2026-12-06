@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const CLI_VERSION = '1.0.1-alpha.10';
+const CLI_VERSION = '1.0.1-alpha.44';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, '..');
 
