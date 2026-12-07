@@ -3,6 +3,10 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.45](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.44...v1.0.1-alpha.45) (2026-12-07)
+
+**Note:** Version bump only for package @usearazzo/validator
+
 ## [1.0.1-alpha.44](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.43...v1.0.1-alpha.44) (2026-12-06)
 
 ### Bug Fixes

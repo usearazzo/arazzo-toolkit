@@ -3,6 +3,16 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.45](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.44...v1.0.1-alpha.45) (2026-12-07)
+
+### Features
+
+- **release:** sign releases with provenance and an SBOM ([#442](https://github.com/usearazzo/arazzo-toolkit/issues/442)) ([b0f8eca](https://github.com/usearazzo/arazzo-toolkit/commit/b0f8eca9e54edf5d3ca5611b886f3ae62b461391))
+
+### Reverts
+
+- Revert "docs(readme): use DeepWiki's official badge" ([da0e70e](https://github.com/usearazzo/arazzo-toolkit/commit/da0e70e014b5cb8ded4f5fdaf1bd06099209813e))
+
 ## [1.0.1-alpha.44](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.43...v1.0.1-alpha.44) (2026-12-06)
 
 ### Bug Fixes
