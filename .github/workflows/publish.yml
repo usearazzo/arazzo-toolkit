@@ -1,0 +1,146 @@
+name: Publish monorepo packages
+
+# Called by release.yml only. npm trusted publishing checks the name of the
+# calling workflow, so the trusted publisher on npmjs.com stays `release.yml`
+# with the `npm-release` environment.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version release.yml has just tagged
+        required: true
+        type: string
+      sha:
+        description: The commit of that version bump
+        required: true
+        type: string
+
+env:
+  CPU_CORES: 2
+  HUSKY: 0
+
+jobs:
+  npm:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    environment:
+      name: npm-release
+      url: https://www.npmjs.com/org/usearazzo
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout the version bump
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.3.1
+          registry-url: https://registry.npmjs.org
+      - name: Install monorepo dependencies
+        run: npm ci
+      - name: Build monorepo
+        run: npm run build
+      - name: Publish monorepo npm packages
+        # Provenance signing fails with TLOG_CREATE_ENTRY_ERROR (409) when Rekor answers after
+        # the sigstore client timeout: the client resends the entry Rekor already stored. npm
+        # passes its fetch timeout to sigstore, but lerna doesn't, so sigstore defaults to 5s.
+        # `publishConfig.timeout` in each package raises it; it must be a number, which env vars
+        # and .npmrc can't provide to lerna. Publishing one package at a time eases the load on Rekor.
+        # `from-package` only publishes versions missing from the registry, and a new attempt
+        # signs a fresh attestation, so retrying the whole step is safe.
+        run: |
+          for attempt in 1 2 3; do
+            npx lerna publish from-package --no-private --yes --concurrency 1 && exit 0
+            echo "::warning::lerna publish attempt ${attempt} failed"
+            # lerna leaves a temporary gitHead in package.json files when publishing aborts
+            git checkout -- package.json 'packages/*/package.json'
+            sleep 30
+          done
+          exit 1
+
+  # One run per package: fetch the tarball the registry serves, sign build
+  # provenance for it, write its SBOM, and sign that too. Nothing from the
+  # repository runs here, and `npm install` runs no package scripts.
+  attest:
+    name: Attest @usearazzo/${{ matrix.package }}
+    needs: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [parser, resolver, validator, runner, cli]
+    env:
+      PACKAGE: ${{ matrix.package }}
+      VERSION: ${{ inputs.version }}
+      TARBALL: usearazzo-${{ matrix.package }}-${{ inputs.version }}.tgz
+      SBOM: usearazzo-${{ matrix.package }}-${{ inputs.version }}.spdx.json
+
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.3.1
+      # The attested bytes are the ones consumers download: lerna adds a gitHead
+      # to package.json before it packs, so a local `npm pack` gives another
+      # digest. The registry can take minutes to serve a new tarball.
+      - name: Download the published tarball
+        run: |
+          for _ in $(seq 60); do
+            curl --fail --silent --show-error --location \
+              --header "Cache-Control: no-cache" \
+              --output "$TARBALL" \
+              "https://registry.npmjs.org/@usearazzo/$PACKAGE/-/$PACKAGE-$VERSION.tgz" && exit 0
+            echo "the registry does not serve $TARBALL yet, asking again in 30 seconds"
+            sleep 30
+          done
+          echo "::error::the registry did not serve $TARBALL within 30 minutes"
+          exit 1
+      - name: Attest build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ env.TARBALL }}
+      # `npm sbom`, as npm writes it. The SBOM lists the runtime dependencies as
+      # npm resolves them for the published package on release day.
+      # devDependencies are removed first: npm resolves them even under
+      # --omit=dev, and a conflict among them fails the install. Sibling
+      # packages come from the registry, whose metadata can lag the publish,
+      # hence the retries.
+      - name: Write the SPDX SBOM
+        run: |
+          mkdir sbom-staging
+          tar -xzf "$TARBALL" -C sbom-staging
+          cd sbom-staging/package
+          jq 'del(.devDependencies)' package.json > package.runtime.json
+          mv package.runtime.json package.json
+          for _ in $(seq 60); do
+            if npm install --omit=dev --ignore-scripts --no-audit --no-fund --prefer-online; then
+              npm sbom --sbom-format=spdx --sbom-type="$SBOM_TYPE" --omit=dev > "$GITHUB_WORKSPACE/$SBOM"
+              exit 0
+            fi
+            echo "npm cannot resolve the dependencies yet, asking again in 30 seconds"
+            sleep 30
+          done
+          echo "::error::npm could not resolve the dependencies of $TARBALL within 30 minutes"
+          exit 1
+        env:
+          SBOM_TYPE: ${{ matrix.package == 'cli' && 'application' || 'library' }}
+      - name: Attest the SBOM
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ env.TARBALL }}
+          sbom-path: ${{ env.SBOM }}
+      - name: Keep the SBOM for the release
+        uses: actions/upload-artifact@v7
+        with:
+          name: sbom-${{ matrix.package }}
+          path: ${{ env.SBOM }}
+          if-no-files-found: error

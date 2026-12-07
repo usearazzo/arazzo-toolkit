@@ -11,12 +11,11 @@ jobs:
     name: Release
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment:
-      name: npm-release
-      url: https://www.npmjs.com/org/usearazzo
     permissions:
       contents: write
-      id-token: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
 
     # the runner's publishing gate: its e2e suite runs against a live petstore
     services:
@@ -70,20 +69,46 @@ jobs:
           gh release edit "v${VERSION}" --prerelease=false --latest
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-      - name: Publish monorepo npm packages
-        # Provenance signing fails with TLOG_CREATE_ENTRY_ERROR (409) when Rekor answers after
-        # the sigstore client timeout: the client resends the entry Rekor already stored. npm
-        # passes its fetch timeout to sigstore, but lerna doesn't, so sigstore defaults to 5s.
-        # `publishConfig.timeout` in each package raises it; it must be a number, which env vars
-        # and .npmrc can't provide to lerna. Publishing one package at a time eases the load on Rekor.
-        # `from-package` only publishes versions missing from the registry, and a new attempt
-        # signs a fresh attestation, so retrying the whole step is safe.
+      - name: Read the released version and commit
+        id: version
         run: |
-          for attempt in 1 2 3; do
-            npx lerna publish from-package --no-private --yes --concurrency 1 && exit 0
-            echo "::warning::lerna publish attempt ${attempt} failed"
-            # lerna leaves a temporary gitHead in package.json files when publishing aborts
-            git checkout -- package.json 'packages/*/package.json'
-            sleep 30
-          done
-          exit 1
+          {
+            echo "version=$(node -p "require('./lerna.json').version")"
+            echo "sha=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
+  # Building, publishing, and signing happen in a reusable workflow. The signing
+  # certificate then names publish.yml, which a consumer can pin with
+  # `gh attestation verify --signer-workflow`. This is GitHub's documented route
+  # to SLSA v1 Build Level 3. The job above holds RELEASE_TOKEN and cannot sign;
+  # the jobs in publish.yml can sign and hold no long-lived secret.
+  publish:
+    name: Publish
+    needs: release
+    uses: ./.github/workflows/publish.yml
+    with:
+      version: ${{ needs.release.outputs.version }}
+      sha: ${{ needs.release.outputs.sha }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+  attach-sboms:
+    name: Attach the SBOMs
+    needs: [release, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Fetch the SBOMs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: sbom-*
+          merge-multiple: true
+      - name: Attach the SBOMs to the GitHub release
+        run: gh release upload "v$VERSION" ./*.spdx.json --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release.outputs.version }}
