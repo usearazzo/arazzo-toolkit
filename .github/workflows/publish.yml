@@ -1,19 +1,16 @@
 name: Publish monorepo packages
 
-# Called by release.yml only. The trusted publisher on npmjs.com stays
-# `release.yml` with the `npm-release` environment: for a publish inside a
-# `workflow_call` child, npm's documentation says that "validation checks the
-# calling workflow's name instead of the workflow that actually contains the
-# publish command" (https://docs.npmjs.com/trusted-publishers).
+# Called by release.yml only, in its run on the release tag, so the commit
+# checked out here is the one every attestation names. The trusted publisher on
+# npmjs.com stays `release.yml` with the `npm-release` environment: for a
+# publish inside a `workflow_call` child, npm's documentation says that
+# "validation checks the calling workflow's name instead of the workflow that
+# actually contains the publish command" (https://docs.npmjs.com/trusted-publishers).
 on:
   workflow_call:
     inputs:
       version:
-        description: The version release.yml has just tagged
-        required: true
-        type: string
-      sha:
-        description: The commit of that version bump
+        description: The version of the release tag, without the leading v
         required: true
         type: string
 
@@ -33,11 +30,18 @@ jobs:
       id-token: write
 
     steps:
-      - name: Checkout the version bump
+      - name: Checkout the release tag
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.sha }}
           persist-credentials: false
+      - name: Check the tag against the version in the repository
+        run: |
+          [ "$(node -p "require('./lerna.json').version")" = "$VERSION" ] || {
+            echo "::error::the tag says $VERSION, lerna.json says otherwise"
+            exit 1
+          }
+        env:
+          VERSION: ${{ inputs.version }}
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:

@@ -1,4 +1,16 @@
 name: Release monorepo packages
+
+# One click on main releases everything, in two runs of this workflow:
+#
+#   1. On main: test, bump the version, tag, and create the GitHub release.
+#      The last step starts this workflow again, on the new tag.
+#   2. On the tag: build, publish to npm, attest, and attach the SBOMs.
+#
+# The second run exists so that provenance names the commit that was built.
+# GitHub writes the commit a run started on into every attestation, and the
+# version bump is a commit the first run creates. A run on the tag starts on
+# that commit. Both runs are this file, so the trusted publisher on npmjs.com
+# stays `release.yml`. Run it by hand on a tag to finish a publish that failed.
 on:
   workflow_dispatch:
 
@@ -13,9 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      sha: ${{ steps.version.outputs.sha }}
+      actions: write
 
     # the runner's publishing gate: its e2e suite runs against a live petstore
     services:
@@ -63,26 +73,38 @@ jobs:
           npx lerna version prerelease --preid alpha --no-private --yes --force-publish
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-      - name: Read the released version and commit
-        id: version
+      - name: Start the publish run on the release tag
         run: |
-          {
-            echo "version=$(node -p "require('./lerna.json').version")"
-            echo "sha=$(git rev-parse HEAD)"
-          } >> "$GITHUB_OUTPUT"
+          VERSION=$(node -p "require('./lerna.json').version")
+          gh workflow run release.yml --ref "v${VERSION}" --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # From here on, the run on the tag.
+  tag:
+    name: Read the release tag
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - name: Read the version from the tag
+        id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
   # Building, publishing, and signing happen in a reusable workflow. The signing
   # certificate then names publish.yml, which a consumer can pin with
   # `gh attestation verify --signer-workflow`. This is GitHub's documented route
-  # to SLSA v1 Build Level 3. The job above holds RELEASE_TOKEN and cannot sign;
-  # the jobs in publish.yml can sign and hold no long-lived secret.
+  # to SLSA v1 Build Level 3. The run on main holds RELEASE_TOKEN and cannot
+  # sign; the jobs in publish.yml can sign and hold no long-lived secret.
   publish:
     name: Publish
-    needs: release
+    needs: tag
     uses: ./.github/workflows/publish.yml
     with:
-      version: ${{ needs.release.outputs.version }}
-      sha: ${{ needs.release.outputs.sha }}
+      version: ${{ needs.tag.outputs.version }}
     permissions:
       contents: read
       id-token: write
@@ -92,13 +114,13 @@ jobs:
   # on npm and their attestations exist.
   finish:
     name: Attach the SBOMs and mark the release as latest
-    needs: [release, publish]
+    needs: [tag, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ needs.release.outputs.version }}
+      VERSION: ${{ needs.tag.outputs.version }}
 
     steps:
       - name: Fetch the SBOMs
