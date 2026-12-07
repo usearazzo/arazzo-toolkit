@@ -1,0 +1,218 @@
+name: Publish monorepo packages
+
+# Called by release.yml only, in its run on the release tag, so the commit
+# checked out here is the one every attestation names. The trusted publisher on
+# npmjs.com stays `release.yml` with the `npm-release` environment: for a
+# publish inside a `workflow_call` child, npm's documentation says that
+# "validation checks the calling workflow's name instead of the workflow that
+# actually contains the publish command" (https://docs.npmjs.com/trusted-publishers).
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version of the release tag, without the leading v
+        required: true
+        type: string
+
+env:
+  CPU_CORES: 2
+  HUSKY: 0
+
+jobs:
+  npm:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    environment:
+      name: npm-release
+      url: https://www.npmjs.com/org/usearazzo
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout the release tag
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # A tag alone must not be enough to publish. The tagged commit has to be
+      # on main, where every commit went through review and the release run's
+      # tests, and it has to be the newest release: publishing an older one
+      # would move npm's `latest` back to it.
+      - name: Check the tag is the newest release on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not a commit on main"
+            exit 1
+          fi
+          tagged=$(jq -r .version lerna.json)
+          newest=$(git show origin/main:lerna.json | jq -r .version)
+          if [ "$tagged" != "$VERSION" ] || [ "$newest" != "$VERSION" ]; then
+            echo "::error::the tag says $VERSION, its lerna.json says $tagged, and main is at $newest"
+            exit 1
+          fi
+        env:
+          VERSION: ${{ inputs.version }}
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.3.1
+          registry-url: https://registry.npmjs.org
+      - name: Install monorepo dependencies
+        run: npm ci
+      - name: Build monorepo
+        run: npm run build
+      - name: Publish monorepo npm packages
+        # Provenance signing fails with TLOG_CREATE_ENTRY_ERROR (409) when Rekor answers after
+        # the sigstore client timeout: the client resends the entry Rekor already stored. npm
+        # passes its fetch timeout to sigstore, but lerna doesn't, so sigstore defaults to 5s.
+        # `publishConfig.timeout` in each package raises it; it must be a number, which env vars
+        # and .npmrc can't provide to lerna. Publishing one package at a time eases the load on Rekor.
+        # `from-package` only publishes versions missing from the registry, and a new attempt
+        # signs a fresh attestation, so retrying the whole step is safe.
+        run: |
+          for attempt in 1 2 3; do
+            npx lerna publish from-package --no-private --yes --concurrency 1 && exit 0
+            echo "::warning::lerna publish attempt ${attempt} failed"
+            # lerna leaves a temporary gitHead in package.json files when publishing aborts
+            git checkout -- package.json 'packages/*/package.json'
+            sleep 30
+          done
+          exit 1
+
+  # One run per package, with no rights beyond reading: fetch the tarball the
+  # registry serves, check it is the one npm recorded for this version, and
+  # write its SBOM. `npm install` resolves third-party packages here, so this
+  # job cannot sign anything. It hands the tarball and the SBOM to `attest`.
+  sbom:
+    name: SBOM of @usearazzo/${{ matrix.package }}
+    needs: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [parser, resolver, validator, runner, cli]
+    env:
+      PACKAGE: ${{ matrix.package }}
+      VERSION: ${{ inputs.version }}
+      TARBALL: usearazzo-${{ matrix.package }}-${{ inputs.version }}.tgz
+      SBOM: usearazzo-${{ matrix.package }}-${{ inputs.version }}.spdx.json
+      SBOM_TYPE: ${{ matrix.package == 'cli' && 'application' || 'library' }}
+
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.3.1
+      # The attested bytes are the ones consumers download: lerna adds a gitHead
+      # to package.json before it packs, so a local `npm pack` gives another
+      # digest. The registry can take minutes to serve a new version, and its
+      # metadata and its tarballs propagate separately, hence the retries. The
+      # tarball must carry the integrity the registry recorded at publish.
+      - name: Download the published tarball
+        run: |
+          for _ in $(seq 60); do
+            if curl --fail --silent --show-error --location \
+                 --header "Cache-Control: no-cache" \
+                 --output "$TARBALL" \
+                 "https://registry.npmjs.org/@usearazzo/$PACKAGE/-/$PACKAGE-$VERSION.tgz" \
+               && recorded=$(npm view "@usearazzo/$PACKAGE@$VERSION" dist.integrity --prefer-online) \
+               && [ -n "$recorded" ]; then
+              served="sha512-$(openssl dgst -sha512 -binary "$TARBALL" | base64 -w0)"
+              if [ "$served" != "$recorded" ]; then
+                echo "::error::$TARBALL is $served, but npm recorded $recorded"
+                exit 1
+              fi
+              exit 0
+            fi
+            echo "the registry does not serve $TARBALL yet, asking again in 30 seconds"
+            sleep 30
+          done
+          echo "::error::the registry did not serve $TARBALL within 30 minutes"
+          exit 1
+      # lerna writes the commit it published from into the tarball's package.json.
+      # If that is not the commit of this run, this run did not publish the
+      # tarball (a moved tag, a version published earlier), and it must not be
+      # attested as if it had.
+      - name: Check the tarball was published from this commit
+        run: |
+          mkdir sbom-staging
+          tar -xzf "$TARBALL" -C sbom-staging
+          published=$(jq -r '.gitHead // "no gitHead"' sbom-staging/package/package.json)
+          if [ "$published" != "$GITHUB_SHA" ]; then
+            echo "::error::$TARBALL was published from $published, this run is on $GITHUB_SHA"
+            exit 1
+          fi
+      # `npm sbom`, as npm writes it. The SBOM lists the runtime dependencies as
+      # npm resolves them for the published package on release day.
+      # devDependencies are removed first: npm resolves them even under
+      # --omit=dev, and a conflict among them fails the install. Sibling
+      # packages come from the registry, whose metadata can lag the publish, so
+      # a version npm cannot find yet is asked for again. Any other failure is
+      # final.
+      - name: Write the SPDX SBOM
+        run: |
+          cd sbom-staging/package
+          jq 'del(.devDependencies)' package.json > package.runtime.json
+          mv package.runtime.json package.json
+          for _ in $(seq 60); do
+            if npm install --omit=dev --ignore-scripts --no-audit --no-fund --prefer-online 2> install.log; then
+              npm sbom --sbom-format=spdx --sbom-type="$SBOM_TYPE" --omit=dev > "$GITHUB_WORKSPACE/$SBOM"
+              exit 0
+            fi
+            cat install.log >&2
+            if ! grep -qE 'code (ETARGET|E404)' install.log; then
+              echo "::error::npm could not install the dependencies of $TARBALL"
+              exit 1
+            fi
+            echo "the registry does not serve a dependency yet, asking again in 30 seconds"
+            sleep 30
+          done
+          echo "::error::the registry did not serve the dependencies of $TARBALL within 30 minutes"
+          exit 1
+      - name: Hand the tarball and the SBOM to the attest job
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.package }}
+          path: |
+            ${{ env.TARBALL }}
+            ${{ env.SBOM }}
+          if-no-files-found: error
+
+  # Signs, and does nothing else: no checkout, no install, no code from the
+  # repository or from npm. The attestations say that this workflow, in the run
+  # that published the release, attested the bytes the registry serves.
+  # It waits for every SBOM job, so nothing is attested unless all five
+  # packages passed their checks; re-run the failed job to carry on.
+  attest:
+    name: Attest @usearazzo/${{ matrix.package }}
+    needs: sbom
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [parser, resolver, validator, runner, cli]
+    env:
+      TARBALL: usearazzo-${{ matrix.package }}-${{ inputs.version }}.tgz
+      SBOM: usearazzo-${{ matrix.package }}-${{ inputs.version }}.spdx.json
+
+    steps:
+      - name: Fetch the tarball and the SBOM
+        uses: actions/download-artifact@v8
+        with:
+          name: release-${{ matrix.package }}
+      # actions/attest is pinned to a commit because it is the step that signs
+      - name: Attest the published tarball
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ env.TARBALL }}
+      - name: Attest the SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ env.TARBALL }}
+          sbom-path: ${{ env.SBOM }}

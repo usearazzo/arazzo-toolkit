@@ -1,4 +1,17 @@
 name: Release monorepo packages
+
+# One click on main releases everything, in two runs of this workflow:
+#
+#   1. On main: test, bump the version, tag, and create the GitHub release.
+#      The last step starts this workflow again, on the new tag.
+#   2. On the tag: build, publish to npm, attest, and attach the SBOMs.
+#
+# The second run exists so that provenance names the commit that was built.
+# GitHub writes the commit a run started on into every attestation, and the
+# version bump is a commit the first run creates. A run on the tag starts on
+# that commit. Both runs are this file, so the trusted publisher on npmjs.com
+# stays `release.yml`. The first run waits for the second and takes its result.
+# Run it by hand on the newest tag to finish a publish that failed.
 on:
   workflow_dispatch:
 
@@ -11,12 +24,9 @@ jobs:
     name: Release
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment:
-      name: npm-release
-      url: https://www.npmjs.com/org/usearazzo
     permissions:
       contents: write
-      id-token: write
+      actions: write
 
     # the runner's publishing gate: its e2e suite runs against a live petstore
     services:
@@ -64,26 +74,77 @@ jobs:
           npx lerna version prerelease --preid alpha --no-private --yes --force-publish
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-      - name: Mark release as latest
+      # The run on the tag does the publishing. This run waits for it and takes
+      # its result, so the run that was clicked is red when the release failed.
+      - name: Publish from the release tag
         run: |
           VERSION=$(node -p "require('./lerna.json').version")
-          gh release edit "v${VERSION}" --prerelease=false --latest
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-      - name: Publish monorepo npm packages
-        # Provenance signing fails with TLOG_CREATE_ENTRY_ERROR (409) when Rekor answers after
-        # the sigstore client timeout: the client resends the entry Rekor already stored. npm
-        # passes its fetch timeout to sigstore, but lerna doesn't, so sigstore defaults to 5s.
-        # `publishConfig.timeout` in each package raises it; it must be a number, which env vars
-        # and .npmrc can't provide to lerna. Publishing one package at a time eases the load on Rekor.
-        # `from-package` only publishes versions missing from the registry, and a new attempt
-        # signs a fresh attestation, so retrying the whole step is safe.
-        run: |
-          for attempt in 1 2 3; do
-            npx lerna publish from-package --no-private --yes --concurrency 1 && exit 0
-            echo "::warning::lerna publish attempt ${attempt} failed"
-            # lerna leaves a temporary gitHead in package.json files when publishing aborts
-            git checkout -- package.json 'packages/*/package.json'
-            sleep 30
+          SHA=$(git rev-parse HEAD)
+          gh workflow run release.yml --ref "v${VERSION}"
+          for _ in $(seq 30); do
+            RUN=$(gh run list --workflow release.yml --event workflow_dispatch --commit "$SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            [ -n "$RUN" ] && break
+            sleep 10
           done
-          exit 1
+          if [ -z "$RUN" ]; then
+            echo "::error::the publish run on v${VERSION} did not start; run this workflow by hand on that tag"
+            exit 1
+          fi
+          echo "publishing in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"
+          gh run watch "$RUN" --exit-status --interval 30
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
+  # From here on, the run on the tag.
+  tag:
+    name: Read the release tag
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - name: Read the version from the tag
+        id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+  # Building, publishing, and signing happen in a reusable workflow. The signing
+  # certificate then names publish.yml, which a consumer can pin with
+  # `gh attestation verify --signer-workflow`. This is GitHub's documented route
+  # to SLSA v1 Build Level 3. The run on main holds RELEASE_TOKEN and cannot
+  # sign; the jobs in publish.yml can sign and hold no long-lived secret.
+  publish:
+    name: Publish
+    needs: tag
+    uses: ./.github/workflows/publish.yml
+    with:
+      version: ${{ needs.tag.outputs.version }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+  # Runs last: the GitHub release becomes "latest" only when the packages are
+  # on npm and their attestations exist.
+  finish:
+    name: Attach the SBOMs and mark the release as latest
+    needs: [tag, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.tag.outputs.version }}
+
+    steps:
+      - name: Fetch the SBOMs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+      - name: Attach the SBOMs to the GitHub release
+        run: gh release upload "v$VERSION" ./*.spdx.json --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Mark release as latest
+        run: gh release edit "v$VERSION" --prerelease=false --latest --repo "$GITHUB_REPOSITORY"
