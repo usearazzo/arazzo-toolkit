@@ -63,12 +63,6 @@ jobs:
           npx lerna version prerelease --preid alpha --no-private --yes --force-publish
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-      - name: Mark release as latest
-        run: |
-          VERSION=$(node -p "require('./lerna.json').version")
-          gh release edit "v${VERSION}" --prerelease=false --latest
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
       - name: Read the released version and commit
         id: version
         run: |
@@ -94,21 +88,25 @@ jobs:
       id-token: write
       attestations: write
 
-  attach-sboms:
-    name: Attach the SBOMs
+  # Runs last: the GitHub release becomes "latest" only when the packages are
+  # on npm and their attestations exist.
+  finish:
+    name: Attach the SBOMs and mark the release as latest
     needs: [release, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.release.outputs.version }}
 
     steps:
       - name: Fetch the SBOMs
         uses: actions/download-artifact@v8
         with:
-          pattern: sbom-*
+          pattern: release-*
           merge-multiple: true
       - name: Attach the SBOMs to the GitHub release
         run: gh release upload "v$VERSION" ./*.spdx.json --clobber --repo "$GITHUB_REPOSITORY"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.release.outputs.version }}
+      - name: Mark release as latest
+        run: gh release edit "v$VERSION" --prerelease=false --latest --repo "$GITHUB_REPOSITORY"

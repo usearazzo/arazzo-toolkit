@@ -1,8 +1,10 @@
 name: Publish monorepo packages
 
-# Called by release.yml only. npm trusted publishing checks the name of the
-# calling workflow, so the trusted publisher on npmjs.com stays `release.yml`
-# with the `npm-release` environment.
+# Called by release.yml only. The trusted publisher on npmjs.com stays
+# `release.yml` with the `npm-release` environment: for a publish inside a
+# `workflow_call` child, npm's documentation says that "validation checks the
+# calling workflow's name instead of the workflow that actually contains the
+# publish command" (https://docs.npmjs.com/trusted-publishers).
 on:
   workflow_call:
     inputs:
@@ -63,17 +65,16 @@ jobs:
           done
           exit 1
 
-  # One run per package: fetch the tarball the registry serves, sign build
-  # provenance for it, write its SBOM, and sign that too. Nothing from the
-  # repository runs here, and `npm install` runs no package scripts.
-  attest:
-    name: Attest @usearazzo/${{ matrix.package }}
+  # One run per package, with no rights beyond reading: fetch the tarball the
+  # registry serves, check it is the one npm recorded for this version, and
+  # write its SBOM. `npm install` resolves third-party packages here, so this
+  # job cannot sign anything. It hands the tarball and the SBOM to `attest`.
+  sbom:
+    name: SBOM of @usearazzo/${{ matrix.package }}
     needs: npm
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
-      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -83,6 +84,7 @@ jobs:
       VERSION: ${{ inputs.version }}
       TARBALL: usearazzo-${{ matrix.package }}-${{ inputs.version }}.tgz
       SBOM: usearazzo-${{ matrix.package }}-${{ inputs.version }}.spdx.json
+      SBOM_TYPE: ${{ matrix.package == 'cli' && 'application' || 'library' }}
 
     steps:
       - name: Setup Node.js
@@ -91,23 +93,30 @@ jobs:
           node-version: 26.3.1
       # The attested bytes are the ones consumers download: lerna adds a gitHead
       # to package.json before it packs, so a local `npm pack` gives another
-      # digest. The registry can take minutes to serve a new tarball.
+      # digest. The registry can take minutes to serve a new version, and its
+      # metadata and its tarballs propagate separately, hence the retries. The
+      # tarball must carry the integrity the registry recorded at publish.
       - name: Download the published tarball
         run: |
           for _ in $(seq 60); do
-            curl --fail --silent --show-error --location \
-              --header "Cache-Control: no-cache" \
-              --output "$TARBALL" \
-              "https://registry.npmjs.org/@usearazzo/$PACKAGE/-/$PACKAGE-$VERSION.tgz" && exit 0
+            if curl --fail --silent --show-error --location \
+                 --header "Cache-Control: no-cache" \
+                 --output "$TARBALL" \
+                 "https://registry.npmjs.org/@usearazzo/$PACKAGE/-/$PACKAGE-$VERSION.tgz" \
+               && recorded=$(npm view "@usearazzo/$PACKAGE@$VERSION" dist.integrity --prefer-online) \
+               && [ -n "$recorded" ]; then
+              served="sha512-$(openssl dgst -sha512 -binary "$TARBALL" | base64 -w0)"
+              if [ "$served" != "$recorded" ]; then
+                echo "::error::$TARBALL is $served, but npm recorded $recorded"
+                exit 1
+              fi
+              exit 0
+            fi
             echo "the registry does not serve $TARBALL yet, asking again in 30 seconds"
             sleep 30
           done
           echo "::error::the registry did not serve $TARBALL within 30 minutes"
           exit 1
-      - name: Attest build provenance
-        uses: actions/attest@v4
-        with:
-          subject-path: ${{ env.TARBALL }}
       # `npm sbom`, as npm writes it. The SBOM lists the runtime dependencies as
       # npm resolves them for the published package on release day.
       # devDependencies are removed first: npm resolves them even under
@@ -122,25 +131,54 @@ jobs:
           jq 'del(.devDependencies)' package.json > package.runtime.json
           mv package.runtime.json package.json
           for _ in $(seq 60); do
-            if npm install --omit=dev --ignore-scripts --no-audit --no-fund --prefer-online; then
-              npm sbom --sbom-format=spdx --sbom-type="$SBOM_TYPE" --omit=dev > "$GITHUB_WORKSPACE/$SBOM"
+            if npm install --omit=dev --ignore-scripts --no-audit --no-fund --prefer-online \
+               && npm sbom --sbom-format=spdx --sbom-type="$SBOM_TYPE" --omit=dev > "$GITHUB_WORKSPACE/$SBOM"; then
               exit 0
             fi
-            echo "npm cannot resolve the dependencies yet, asking again in 30 seconds"
+            echo "npm cannot write the SBOM yet, asking again in 30 seconds"
             sleep 30
           done
-          echo "::error::npm could not resolve the dependencies of $TARBALL within 30 minutes"
+          echo "::error::npm could not write the SBOM of $TARBALL within 30 minutes"
           exit 1
-        env:
-          SBOM_TYPE: ${{ matrix.package == 'cli' && 'application' || 'library' }}
+      - name: Hand the tarball and the SBOM to the attest job
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.package }}
+          path: |
+            ${{ env.TARBALL }}
+            ${{ env.SBOM }}
+          if-no-files-found: error
+
+  # Signs, and does nothing else: no checkout, no install, no code from the
+  # repository or from npm. The attestations say that this workflow, in the run
+  # that published the release, attested the bytes the registry serves.
+  attest:
+    name: Attest @usearazzo/${{ matrix.package }}
+    needs: sbom
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [parser, resolver, validator, runner, cli]
+    env:
+      TARBALL: usearazzo-${{ matrix.package }}-${{ inputs.version }}.tgz
+      SBOM: usearazzo-${{ matrix.package }}-${{ inputs.version }}.spdx.json
+
+    steps:
+      - name: Fetch the tarball and the SBOM
+        uses: actions/download-artifact@v8
+        with:
+          name: release-${{ matrix.package }}
+      # actions/attest is pinned to a commit because it is the step that signs
+      - name: Attest the published tarball
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ env.TARBALL }}
       - name: Attest the SBOM
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: ${{ env.TARBALL }}
           sbom-path: ${{ env.SBOM }}
-      - name: Keep the SBOM for the release
-        uses: actions/upload-artifact@v7
-        with:
-          name: sbom-${{ matrix.package }}
-          path: ${{ env.SBOM }}
-          if-no-files-found: error
