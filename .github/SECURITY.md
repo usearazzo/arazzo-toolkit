@@ -25,7 +25,7 @@ We'll acknowledge receipt of your report ASAP, and set expectations on how we pl
 
 Every release is built, published, and signed by GitHub Actions through npm trusted
 publishing, with no npm token. Each package ships with Sigstore-signed provenance at
-SLSA v1 Build Level 3 and a signed SPDX SBOM.
+SLSA v1 Build Level 3 and a Sigstore-signed attestation of its SPDX SBOM.
 
 What ships with a release and how to verify it is documented in one place:
 [Security and Supply Chain](https://usearazzo.com/security/).

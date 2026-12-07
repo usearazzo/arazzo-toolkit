@@ -33,13 +33,24 @@ jobs:
       - name: Checkout the release tag
         uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Check the tag against the version in the repository
+      # A tag alone must not be enough to publish. The tagged commit has to be
+      # on main, where every commit went through review and the release run's
+      # tests, and it has to be the newest release: publishing an older one
+      # would move npm's `latest` back to it.
+      - name: Check the tag is the newest release on main
         run: |
-          [ "$(node -p "require('./lerna.json').version")" = "$VERSION" ] || {
-            echo "::error::the tag says $VERSION, lerna.json says otherwise"
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not a commit on main"
             exit 1
-          }
+          fi
+          tagged=$(jq -r .version lerna.json)
+          newest=$(git show origin/main:lerna.json | jq -r .version)
+          if [ "$tagged" != "$VERSION" ] || [ "$newest" != "$VERSION" ]; then
+            echo "::error::the tag says $VERSION, its lerna.json says $tagged, and main is at $newest"
+            exit 1
+          fi
         env:
           VERSION: ${{ inputs.version }}
       - name: Setup Node.js
@@ -121,28 +132,45 @@ jobs:
           done
           echo "::error::the registry did not serve $TARBALL within 30 minutes"
           exit 1
+      # lerna writes the commit it published from into the tarball's package.json.
+      # If that is not the commit of this run, this run did not publish the
+      # tarball (a moved tag, a version published earlier), and it must not be
+      # attested as if it had.
+      - name: Check the tarball was published from this commit
+        run: |
+          mkdir sbom-staging
+          tar -xzf "$TARBALL" -C sbom-staging
+          published=$(jq -r '.gitHead // "no gitHead"' sbom-staging/package/package.json)
+          if [ "$published" != "$GITHUB_SHA" ]; then
+            echo "::error::$TARBALL was published from $published, this run is on $GITHUB_SHA"
+            exit 1
+          fi
       # `npm sbom`, as npm writes it. The SBOM lists the runtime dependencies as
       # npm resolves them for the published package on release day.
       # devDependencies are removed first: npm resolves them even under
       # --omit=dev, and a conflict among them fails the install. Sibling
-      # packages come from the registry, whose metadata can lag the publish,
-      # hence the retries.
+      # packages come from the registry, whose metadata can lag the publish, so
+      # a version npm cannot find yet is asked for again. Any other failure is
+      # final.
       - name: Write the SPDX SBOM
         run: |
-          mkdir sbom-staging
-          tar -xzf "$TARBALL" -C sbom-staging
           cd sbom-staging/package
           jq 'del(.devDependencies)' package.json > package.runtime.json
           mv package.runtime.json package.json
           for _ in $(seq 60); do
-            if npm install --omit=dev --ignore-scripts --no-audit --no-fund --prefer-online \
-               && npm sbom --sbom-format=spdx --sbom-type="$SBOM_TYPE" --omit=dev > "$GITHUB_WORKSPACE/$SBOM"; then
+            if npm install --omit=dev --ignore-scripts --no-audit --no-fund --prefer-online 2> install.log; then
+              npm sbom --sbom-format=spdx --sbom-type="$SBOM_TYPE" --omit=dev > "$GITHUB_WORKSPACE/$SBOM"
               exit 0
             fi
-            echo "npm cannot write the SBOM yet, asking again in 30 seconds"
+            cat install.log >&2
+            if ! grep -qE 'code (ETARGET|E404)' install.log; then
+              echo "::error::npm could not install the dependencies of $TARBALL"
+              exit 1
+            fi
+            echo "the registry does not serve a dependency yet, asking again in 30 seconds"
             sleep 30
           done
-          echo "::error::npm could not write the SBOM of $TARBALL within 30 minutes"
+          echo "::error::the registry did not serve the dependencies of $TARBALL within 30 minutes"
           exit 1
       - name: Hand the tarball and the SBOM to the attest job
         uses: actions/upload-artifact@v7
@@ -156,6 +184,8 @@ jobs:
   # Signs, and does nothing else: no checkout, no install, no code from the
   # repository or from npm. The attestations say that this workflow, in the run
   # that published the release, attested the bytes the registry serves.
+  # It waits for every SBOM job, so nothing is attested unless all five
+  # packages passed their checks; re-run the failed job to carry on.
   attest:
     name: Attest @usearazzo/${{ matrix.package }}
     needs: sbom

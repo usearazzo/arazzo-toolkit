@@ -10,7 +10,8 @@ name: Release monorepo packages
 # GitHub writes the commit a run started on into every attestation, and the
 # version bump is a commit the first run creates. A run on the tag starts on
 # that commit. Both runs are this file, so the trusted publisher on npmjs.com
-# stays `release.yml`. Run it by hand on a tag to finish a publish that failed.
+# stays `release.yml`. The first run waits for the second and takes its result.
+# Run it by hand on the newest tag to finish a publish that failed.
 on:
   workflow_dispatch:
 
@@ -73,12 +74,27 @@ jobs:
           npx lerna version prerelease --preid alpha --no-private --yes --force-publish
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-      - name: Start the publish run on the release tag
+      # The run on the tag does the publishing. This run waits for it and takes
+      # its result, so the run that was clicked is red when the release failed.
+      - name: Publish from the release tag
         run: |
           VERSION=$(node -p "require('./lerna.json').version")
-          gh workflow run release.yml --ref "v${VERSION}" --repo "$GITHUB_REPOSITORY"
+          SHA=$(git rev-parse HEAD)
+          gh workflow run release.yml --ref "v${VERSION}"
+          for _ in $(seq 30); do
+            RUN=$(gh run list --workflow release.yml --event workflow_dispatch --commit "$SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            [ -n "$RUN" ] && break
+            sleep 10
+          done
+          if [ -z "$RUN" ]; then
+            echo "::error::the publish run on v${VERSION} did not start; run this workflow by hand on that tag"
+            exit 1
+          fi
+          echo "publishing in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"
+          gh run watch "$RUN" --exit-status --interval 30
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
 
   # From here on, the run on the tag.
   tag:
