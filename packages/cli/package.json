@@ -65,7 +65,7 @@
   "author": "Vladimir Gorej <vladimir.gorej@gmail.com>",
   "license": "Apache-2.0",
   "dependencies": {
-    "@babel/runtime-corejs3": "^8.1.4",
+    "@babel/runtime-corejs3": "^8.1.5",
     "@hyperjump/browser": "^1.6.0",
     "@hyperjump/json-schema": "^1.18.1",
     "@hyperjump/json-schema-errors": "^1.0.1",
