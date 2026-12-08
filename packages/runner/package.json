@@ -106,7 +106,7 @@
   "author": "Vladimir Gorej <vladimir.gorej@gmail.com>",
   "license": "Apache-2.0",
   "dependencies": {
-    "@babel/runtime-corejs3": "^8.1.4",
+    "@babel/runtime-corejs3": "^8.1.5",
     "@speclynx/apidom-core": "^7.1.1",
     "@speclynx/apidom-datamodel": "^7.1.1",
     "@speclynx/apidom-error": "^7.1.1",
