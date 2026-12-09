@@ -16,6 +16,7 @@ import { destination, errorMessage, toInputPath, wouldOverwriteInput } from '../
 import { reporters, type ReporterSpec } from './reporters/index.ts';
 import { readInputs } from './inputs.ts';
 import Masking from './masking.ts';
+import LiveProgress from './progress.ts';
 import { readServers, uncoveredSources, withServers } from './servers.ts';
 import { sanitize, sanitizeLine } from '../../terminal.ts';
 
@@ -28,6 +29,8 @@ export interface RunWorkflowActionOptions {
   timeout?: number;
   maxSteps?: number;
   verbose?: boolean;
+  // --no-progress, under the name commander derives from the flag
+  progress?: boolean;
   // --no-mask-secrets, under the name commander derives from the flag
   maskSecrets?: boolean;
   json?: boolean;
@@ -164,6 +167,8 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
   const masked = opts.maskSecrets !== false;
   // nothing to mask until the configuration has loaded
   let masking = Masking.off();
+  // the line of what is in flight, on a terminal; erased before anything ends the process
+  let progress: LiveProgress | undefined;
   const writeError = (text: string): void => {
     process.stderr.write(`${masking.text(sanitize(text))}\n`);
   };
@@ -179,6 +184,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
           () => {
             controller.abort(timedOut);
             ending = setImmediate(() => {
+              progress?.stop();
               writeError(`Error: ${timedOut.message}`);
               // after what stdout still holds has been written
               process.stdout.write('', () => process.exit(COULD_NOT_RUN));
@@ -215,9 +221,15 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
         write: destination(file, (message) => writeError(`Warning: ${message}`)),
       }),
     );
-    const observers = [load.observer, ...running.map(({ observer }) => observer)].filter(
-      (observer): observer is ArazzoRunnerObserver => observer !== undefined,
-    );
+    // --no-progress or USEARAZZO_PROGRESS=false turn it off where it would show
+    if (opts.progress !== false && process.env.USEARAZZO_PROGRESS !== 'false') {
+      progress = new LiveProgress({ masking });
+    }
+    const observers = [
+      load.observer,
+      progress?.observer,
+      ...running.map(({ observer }) => observer),
+    ].filter((observer): observer is ArazzoRunnerObserver => observer !== undefined);
 
     // an absent --no-validate-inputs leaves the configuration's choice
     const validateInputs = opts.validateInputs === false ? false : execute.validateInputs;
@@ -313,6 +325,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     }
     process.exitCode = COULD_NOT_RUN;
   } finally {
+    progress?.stop();
     clearTimeout(timer);
     clearImmediate(ending);
     process.removeListener('SIGINT', interrupt);

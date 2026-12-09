@@ -1,0 +1,36 @@
+arazzo: 1.0.1
+info:
+  title: A step that runs a workflow, then a step retried after a wait
+  version: 1.0.0
+sourceDescriptions:
+  - name: petstore
+    url: ./petstore.openapi.yaml
+    type: openapi
+workflows:
+  - workflowId: main
+    steps:
+      - stepId: called
+        workflowId: prepare
+      - stepId: flaky
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 2
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - name: again
+            type: retry
+            retryAfter: 7
+            retryLimit: 1
+  - workflowId: prepare
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            value: 1
+        successCriteria:
+          - condition: $statusCode == 200
