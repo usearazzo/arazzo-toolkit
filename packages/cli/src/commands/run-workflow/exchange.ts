@@ -19,6 +19,21 @@ export interface Exchange {
 }
 
 /**
+ * The operation of a request: its method and its path as the OpenAPI document has it,
+ * with its parameters, or the path of the URL for one written elsewhere than under `paths`.
+ */
+export const operationLabel = ({
+  operation,
+  request,
+}: OpenAPIOperationRequestStartEvent): string => {
+  const template = /^\/paths\/([^/]+)\/[^/]+$/.exec(operation.jsonPointer)?.[1];
+  const path =
+    template?.replaceAll('~1', '/').replaceAll('~0', '~') ??
+    new URL(request.url, 'http://localhost').pathname;
+  return `${request.method} ${path}`;
+};
+
+/**
  * What stands for a body that is not text. Read from the raw body, as a redacted one
  * no longer tells its type. The runner reports a binary response without its body, so
  * only the size tells that there is one.
