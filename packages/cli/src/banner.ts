@@ -4,7 +4,8 @@ import chalk from 'chalk';
 // dark and on a light terminal. Chalk falls back to the terminal's own green
 // where full colour is not supported, and prints the text as it is where there
 // is no colour at all.
-export const brand = chalk.hex('#6BA543');
+export const BRAND_COLOR = '#6BA543';
+export const brand = chalk.hex(BRAND_COLOR);
 
 export const BANNER = [
   '██    ██ ███████ ███████  █████  ██████   █████  ███████ ███████  ██████',

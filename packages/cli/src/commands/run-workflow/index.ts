@@ -48,6 +48,10 @@ command
     'show the request and response of each step, the actions not taken and the output values; in the json report, add the requests and responses to the result',
   )
   .option(
+    '--no-progress',
+    'do not show the line of the step in flight on a terminal (also USEARAZZO_PROGRESS=false)',
+  )
+  .option(
     '--no-mask-secrets',
     'print credentials and other secrets as they are: for debugging on your own machine',
   )

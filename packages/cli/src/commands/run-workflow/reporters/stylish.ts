@@ -10,7 +10,7 @@ import type {
 } from '@usearazzo/runner';
 
 import { brand } from '../../../banner.ts';
-import { bodyPlaceholder, bodyValue, type Exchange } from '../exchange.ts';
+import { bodyPlaceholder, bodyValue, operationLabel, type Exchange } from '../exchange.ts';
 import Masking from '../masking.ts';
 import { sanitize, sanitizeLine } from '../../../terminal.ts';
 import type { RunReport, RunReporter, RunReporterFactory, RunReporterOptions } from './types.ts';
@@ -128,17 +128,8 @@ const actionText = (transition: ActionSelectedEvent['transition']): string => {
   }
 };
 
-// the operation as its OpenAPI document has it, the path with its parameters, or the
-// path of the URL for one written elsewhere than under `paths`
-const operationText = (exchange?: Exchange): string => {
-  if (!exchange) return '';
-  const { operation, request } = exchange.sent;
-  const template = /^\/paths\/([^/]+)\/[^/]+$/.exec(operation.jsonPointer)?.[1];
-  const path =
-    template?.replaceAll('~1', '/').replaceAll('~0', '~') ??
-    new URL(request.url, 'http://localhost').pathname;
-  return `  ${style.data(sanitizeLine(`${request.method} ${path}`))}`;
-};
+const operationText = (exchange?: Exchange): string =>
+  exchange ? `  ${style.data(sanitizeLine(operationLabel(exchange.sent)))}` : '';
 
 // JSON.stringify gives undefined for an output that resolved to nothing
 const formatValue = (value: unknown): string =>
