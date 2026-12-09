@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import chalk, { Chalk, chalkStderr, type ChalkInstance } from 'chalk';
+import { chalkStderr, type ChalkInstance } from 'chalk';
 import ora, { type Ora } from 'ora';
 import type { ArazzoRunnerEvent } from '@usearazzo/runner';
 
@@ -59,9 +59,9 @@ export default class LiveProgress {
     this.#masking = masking;
     this.#spinner = spinner;
     this.#now = now;
-    // as the line is on stderr, the colours it supports; none once --no-color or NO_COLOR
-    // has turned the report's off
-    this.#style = new Chalk({ level: chalk.level === 0 ? 0 : chalkStderr.level });
+    // as the line is on stderr, the colours stderr supports: --no-color and NO_COLOR
+    // turn them off with the report's, a stdout redirected to a file does not
+    this.#style = chalkStderr;
   }
 
   // what an observer throws stops the run: a line that cannot be drawn is dropped instead
