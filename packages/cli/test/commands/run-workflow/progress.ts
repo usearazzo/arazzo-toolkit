@@ -6,7 +6,7 @@ import ora from 'ora';
 import { ArazzoRunner, Redactor, type ArazzoRunnerEvent, type HTTPClient } from '@usearazzo/runner';
 
 import Masking from '../../../src/commands/run-workflow/masking.ts';
-import LiveProgress from '../../../src/commands/run-workflow/progress.ts';
+import LiveProgress, { shouldShowProgress } from '../../../src/commands/run-workflow/progress.ts';
 import { stripAnsi } from '../../../src/terminal.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -24,6 +24,10 @@ class Collector extends Writable {
 
 // a spinner that draws nothing: the line is read from LiveProgress.text
 const offSpinner = () => ora({ isEnabled: false, stream: new Collector() });
+
+// an event with only the members LiveProgress reads
+const event = (type: string, members: object): ArazzoRunnerEvent =>
+  ({ type, ...members }) as unknown as ArazzoRunnerEvent;
 
 interface Recorded {
   lines: string[];
@@ -147,6 +151,80 @@ describe('LiveProgress', function () {
     };
     const { lines } = await runRecorded(new LiveProgress({ masking: Masking.off(), spinner }));
 
-    expect(lines.at(-1)).to.equal('step:settled: ');
+    // getPet within called, called, and flaky
+    expect(lines.filter((line) => line.startsWith('step:settled'))).to.have.length(3);
+    expect(spinner.isSpinning).to.equal(false);
+  });
+
+  it('should not draw again once stopped, with a step still in flight', function () {
+    const stream = new Collector();
+    const spinner = ora({ isEnabled: true, stream, discardStdin: false, hideCursor: false });
+    const progress = new LiveProgress({ masking: Masking.off(), spinner });
+    progress.observer(event('step:start', { stepId: 'login' }));
+    expect(spinner.isSpinning).to.equal(true);
+
+    progress.stop();
+    const drawn = stream.text;
+    // a run that is cancelled can still report, until the process ends
+    progress.observer(event('step:start', { stepId: 'logout' }));
+
+    expect(spinner.isSpinning).to.equal(false);
+    expect(stream.text).to.equal(drawn);
+  });
+
+  it('should not show a load that failed once its step has settled', function () {
+    const progress = new LiveProgress({ masking: Masking.off(), spinner: offSpinner() });
+    progress.observer(event('step:start', { stepId: 'getPet' }));
+    // a load that fails settles with no event
+    progress.observer(event('document:load:start', { uri: 'https://example.com/missing.yaml' }));
+    progress.observer(event('step:settled', { stepId: 'getPet' }));
+
+    expect(progress.text).to.equal('');
+  });
+
+  it('should show the load that started last while two are loading', function () {
+    const progress = new LiveProgress({ masking: Masking.off(), spinner: offSpinner() });
+    progress.observer(event('document:load:start', { uri: 'first.yaml' }));
+    progress.observer(event('document:load:start', { uri: 'second.yaml' }));
+    progress.observer(event('document:load:settled', { uri: 'second.yaml' }));
+
+    expect(stripAnsi(progress.text)).to.equal('Loading first.yaml');
+  });
+
+  it('should count the seconds of a referenced step from its start', function () {
+    let clock = 0;
+    const progress = new LiveProgress({
+      masking: Masking.off(),
+      spinner: offSpinner(),
+      now: () => clock,
+    });
+    progress.observer(event('step:start', { stepId: 'flaky' }));
+    clock = 10_000;
+    progress.observer(event('retry:reference:start', { id: 'login' }));
+    expect(stripAnsi(progress.text)).to.equal('Step flaky › login');
+
+    clock = 11_500;
+    expect(stripAnsi(progress.text)).to.equal('Step flaky › login  1 s');
+
+    progress.observer(event('retry:reference:settled', { id: 'login' }));
+    expect(stripAnsi(progress.text)).to.equal('Step flaky');
+  });
+});
+
+describe('shouldShowProgress', function () {
+  it('should show the line by default', function () {
+    expect(shouldShowProgress(undefined, {})).to.equal(true);
+  });
+
+  it('should not show it with --no-progress', function () {
+    expect(shouldShowProgress(false, {})).to.equal(false);
+  });
+
+  it('should not show it with USEARAZZO_PROGRESS=false', function () {
+    expect(shouldShowProgress(undefined, { USEARAZZO_PROGRESS: 'false' })).to.equal(false);
+  });
+
+  it('should show it with any other USEARAZZO_PROGRESS value', function () {
+    expect(shouldShowProgress(undefined, { USEARAZZO_PROGRESS: 'true' })).to.equal(true);
   });
 });

@@ -16,7 +16,7 @@ import { destination, errorMessage, toInputPath, wouldOverwriteInput } from '../
 import { reporters, type ReporterSpec } from './reporters/index.ts';
 import { readInputs } from './inputs.ts';
 import Masking from './masking.ts';
-import LiveProgress from './progress.ts';
+import LiveProgress, { shouldShowProgress } from './progress.ts';
 import { readServers, uncoveredSources, withServers } from './servers.ts';
 import { sanitize, sanitizeLine } from '../../terminal.ts';
 
@@ -221,10 +221,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
         write: destination(file, (message) => writeError(`Warning: ${message}`)),
       }),
     );
-    // --no-progress or USEARAZZO_PROGRESS=false turn it off where it would show
-    if (opts.progress !== false && process.env.USEARAZZO_PROGRESS !== 'false') {
-      progress = new LiveProgress({ masking });
-    }
+    if (shouldShowProgress(opts.progress)) progress = new LiveProgress({ masking });
     const observers = [
       load.observer,
       progress?.observer,

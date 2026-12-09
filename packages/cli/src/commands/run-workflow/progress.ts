@@ -11,6 +11,12 @@ import { sanitizeLine } from '../../terminal.ts';
 // how often the seconds of the line are brought up to date
 const TICK_MS = 250;
 
+// --no-progress or USEARAZZO_PROGRESS=false turn the line off where it would show
+export const shouldShowProgress = (
+  option: boolean | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean => option !== false && env.USEARAZZO_PROGRESS !== 'false';
+
 // a step in flight
 interface Flight {
   readonly stepId: string;
@@ -44,8 +50,13 @@ export default class LiveProgress {
   readonly #style: ChalkInstance;
   // innermost last: a step that runs a workflow stays in flight while its steps run
   readonly #flights: Flight[] = [];
-  #loading?: string;
+  // the documents loading, latest last: a load that fails settles with no event, and
+  // ends with the step it was loaded for
+  readonly #loading: string[] = [];
   #ticker?: NodeJS.Timeout;
+  // once stopped, no event draws the line again: one may still come from a run that
+  // is cancelled, between the stop and the end of the process
+  #stopped = false;
 
   constructor({
     masking,
@@ -66,6 +77,7 @@ export default class LiveProgress {
 
   // what an observer throws stops the run: a line that cannot be drawn is dropped instead
   readonly observer = (event: ArazzoRunnerEvent): void => {
+    if (this.#stopped) return;
     try {
       if (this.#follow(event)) this.#draw();
     } catch {
@@ -79,9 +91,8 @@ export default class LiveProgress {
     const { bold, dim } = this.#style;
     const data = this.#style.hex(BRAND_COLOR);
     if (!flight) {
-      return this.#loading === undefined
-        ? ''
-        : this.#masking.text(`Loading ${data(sanitizeLine(this.#loading))}`);
+      const uri = this.#loading.at(-1);
+      return uri === undefined ? '' : this.#masking.text(`Loading ${data(sanitizeLine(uri))}`);
     }
     const ids = this.#flights.map(({ stepId }) => stepId);
     if (flight.reference !== undefined) ids.push(flight.reference);
@@ -99,11 +110,18 @@ export default class LiveProgress {
     return this.#masking.text(parts.join('  '));
   }
 
-  // erases the line, for good unless another event brings something in flight
+  // erases the line for good
   stop(): void {
+    this.#stopped = true;
+    this.#erase();
+  }
+
+  // erases the line until something is in flight again. ora also stops itself when it
+  // cannot draw, and leaves its last frame: erased here whether it spins or not.
+  #erase(): void {
     clearInterval(this.#ticker);
     this.#ticker = undefined;
-    if (this.#spinner.isSpinning) this.#spinner.stop();
+    if (this.#spinner.isEnabled) this.#spinner.stop();
   }
 
   // whether the event changed what is in flight
@@ -111,11 +129,13 @@ export default class LiveProgress {
     const flight = this.#flights.at(-1);
     switch (event.type) {
       case 'document:load:start':
-        this.#loading = event.uri;
+        this.#loading.push(event.uri);
         return true;
-      case 'document:load:settled':
-        this.#loading = undefined;
+      case 'document:load:settled': {
+        const index = this.#loading.lastIndexOf(event.uri);
+        if (index !== -1) this.#loading.splice(index, 1);
         return true;
+      }
       case 'step:start':
         this.#flights.push({ stepId: event.stepId, attempt: 1, startedAt: this.#now() });
         return true;
@@ -138,16 +158,19 @@ export default class LiveProgress {
       case 'retry:reference:start':
         if (!flight) return false;
         flight.reference = event.id;
+        flight.startedAt = this.#now();
         flight.operation = undefined;
         flight.waiting = undefined;
         return true;
       case 'retry:reference:settled':
         if (!flight) return false;
         flight.reference = undefined;
+        flight.startedAt = this.#now();
         flight.operation = undefined;
         return true;
       case 'step:settled':
         this.#flights.pop();
+        this.#loading.length = 0;
         return true;
       default:
         return false;
@@ -157,7 +180,7 @@ export default class LiveProgress {
   #draw(): void {
     const { text } = this;
     if (text === '') {
-      this.stop();
+      this.#erase();
       return;
     }
     // ora disabled would print the line as a log line of its own
@@ -166,6 +189,7 @@ export default class LiveProgress {
       this.#spinner.text = text;
       return;
     }
+    clearInterval(this.#ticker);
     this.#spinner.start(text);
     // the seconds go on while no event comes; the timer does not keep the process alive
     this.#ticker = setInterval(() => {
