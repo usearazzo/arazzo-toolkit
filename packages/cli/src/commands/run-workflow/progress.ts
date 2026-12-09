@@ -50,8 +50,10 @@ export default class LiveProgress {
   constructor({
     masking,
     // its colours come from a chalk of its own, which looks at stdout: none, and the
-    // frames stay plain
-    spinner = ora({ color: false }),
+    // frames stay plain. stdin stays as it is: ora would put it in raw mode, where
+    // Ctrl-C, Ctrl-Z and Ctrl-\ raise no signal, and re-send Ctrl-C only on a stdin
+    // that is read, which the CLI's is not
+    spinner = ora({ color: false, discardStdin: false }),
     now = () => performance.now(),
   }: LiveProgressOptions) {
     this.#masking = masking;
