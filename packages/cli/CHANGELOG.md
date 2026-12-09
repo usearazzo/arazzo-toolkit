@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.47](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.46...v1.0.1-alpha.47) (2026-12-09)
+
+### Features
+
+- **cli:** show the step in flight on a terminal ([#454](https://github.com/usearazzo/arazzo-toolkit/issues/454)) ([b00bf0a](https://github.com/usearazzo/arazzo-toolkit/commit/b00bf0a97b9a71e7b4b0fc78efd59236e9b8619f)), closes [#86](https://github.com/usearazzo/arazzo-toolkit/issues/86)
+
 ## [1.0.1-alpha.46](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.45...v1.0.1-alpha.46) (2026-12-09)
 
 **Note:** Version bump only for package @usearazzo/cli
