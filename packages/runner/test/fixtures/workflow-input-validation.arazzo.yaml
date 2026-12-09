@@ -151,8 +151,8 @@ workflows:
   # the limits of how an inputs schema is dereferenced today
   # (usearazzo/arazzo-toolkit#406). Each is pinned as it behaves now.
 
-  # `required` beside the reference replaces the `required` behind it, so
-  # `limit` is no longer required.
+  # `required` beside the reference and the `required` behind it both apply,
+  # so `extra` and `limit` are both required.
   - workflowId: siblingsBesideReference
     inputs:
       $ref: "#/components/inputs/strictPaging"

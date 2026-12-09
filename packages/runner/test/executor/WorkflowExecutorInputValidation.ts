@@ -451,23 +451,43 @@ describe('WorkflowExecutor input validation', function () {
     });
   });
 
-  // how an inputs schema is dereferenced today leaves three gaps
-  // (usearazzo/arazzo-toolkit#406); each is pinned as it behaves now.
-  context('given the limits of a dereferenced inputs schema', function () {
+  context('given an inputs schema with references', function () {
+    specify('should require what is required beside a reference and behind it', async function () {
+      const { executor } = makeExecutor();
+
+      const error = await captureInvalidInputs(
+        executor.execute('siblingsBesideReference', { inputs: { extra: 'x' } }),
+      );
+
+      assert.deepEqual(
+        error.violations.map(({ instanceLocation, message }) => [instanceLocation, message]),
+        [['', 'Missing required property: limit']],
+      );
+    });
+
     specify(
-      'should miss a required input hidden by required beside a reference',
+      'should use a schema of an OpenAPI 3.1 document that has references',
       async function () {
         const { executor } = makeExecutor();
 
-        // the schema behind the reference requires `limit`
-        const result = await executor.execute('siblingsBesideReference', {
-          inputs: { extra: 'x' },
-        });
+        const result = await executor.execute('openAPI31Inputs', { inputs: { tenant: 'main' } });
+        // `tenant` is a string through a reference within the OpenAPI document
+        const error = await captureInvalidInputs(
+          executor.execute('openAPI31Inputs', { inputs: { tenant: 42 } }),
+        );
 
         assert.strictEqual(result.status, 'completed');
+        assert.deepEqual(
+          error.violations.map(({ instanceLocation, message }) => [instanceLocation, message]),
+          [['/tenant', 'Expected a string']],
+        );
       },
     );
+  });
 
+  // how an inputs schema is dereferenced today leaves gaps
+  // (usearazzo/arazzo-toolkit#406); each is pinned as it behaves now.
+  context('given the limits of a dereferenced inputs schema', function () {
     specify('should not check below a reference back into its own schema', async function () {
       const { executor } = makeExecutor();
 
@@ -502,19 +522,6 @@ describe('WorkflowExecutor input validation', function () {
           executor.execute('openAPI30Inputs', { inputs: { note: null } }),
         );
         assert.strictEqual(error.violations[0].message, 'Expected a string');
-      },
-    );
-
-    specify(
-      'should not be able to use a schema of an OpenAPI 3.1 document that has references',
-      async function () {
-        const { executor } = makeExecutor();
-
-        const error = await captureError(
-          executor.execute('openAPI31Inputs', { inputs: { tenant: 'main' } }),
-        );
-
-        assert.strictEqual(error.reason, 'invalid-inputs-schema');
       },
     );
   });

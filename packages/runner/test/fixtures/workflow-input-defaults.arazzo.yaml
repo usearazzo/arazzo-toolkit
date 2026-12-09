@@ -56,8 +56,8 @@ workflows:
       tenant: $inputs.tenant
       status: $inputs.status
 
-  # `properties` written beside a reference replace the ones behind it, so the
-  # defaults behind it are not seen.
+  # `properties` written beside a reference and the ones behind it both apply,
+  # so the defaults of both are seen.
   - workflowId: referenceWithSiblings
     inputs:
       $ref: "#/components/inputs/paging"
