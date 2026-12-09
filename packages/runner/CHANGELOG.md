@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.46](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.45...v1.0.1-alpha.46) (2026-12-09)
+
+### Bug Fixes
+
+- bump ApiDOM to 7.2.0, which reads inputs schemas whole ([#455](https://github.com/usearazzo/arazzo-toolkit/issues/455)) ([14b732e](https://github.com/usearazzo/arazzo-toolkit/commit/14b732e2f8753f4788b912e046680e88f2ef8f49)), closes [#406](https://github.com/usearazzo/arazzo-toolkit/issues/406)
+
 ## [1.0.1-alpha.45](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.44...v1.0.1-alpha.45) (2026-12-07)
 
 **Note:** Version bump only for package @usearazzo/runner
