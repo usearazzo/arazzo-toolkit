@@ -96,6 +96,22 @@ describe('LiveProgress', function () {
     expect(lines).to.include(`document:load:start: Loading ${document}`);
   });
 
+  it('should show a document that loads while a step is in flight', async function () {
+    const { lines } = await runRecorded();
+
+    const source = path.join(fixtures, 'petstore.openapi.yaml');
+    expect(lines).to.include(`document:load:start: Step called › getPet  loading ${source}`);
+  });
+
+  it('should keep the step a retry action references while the workflow it runs goes on', function () {
+    const progress = new LiveProgress({ masking: Masking.off(), spinner: offSpinner() });
+    progress.observer(event('step:start', { stepId: 'flaky' }));
+    progress.observer(event('retry:reference:start', { id: 'prepare' }));
+    progress.observer(event('step:start', { stepId: 'login' }));
+
+    expect(stripAnsi(progress.text)).to.equal('Step flaky › prepare › login');
+  });
+
   it('should leave out the seconds of a step that has run for less than one', function () {
     const progress = new LiveProgress({
       masking: Masking.off(),

@@ -94,8 +94,11 @@ export default class LiveProgress {
       const uri = this.#loading.at(-1);
       return uri === undefined ? '' : this.#masking.text(`Loading ${data(sanitizeLine(uri))}`);
     }
-    const ids = this.#flights.map(({ stepId }) => stepId);
-    if (flight.reference !== undefined) ids.push(flight.reference);
+    // a step a retry action references runs within its step, and can run a workflow
+    // whose steps follow it
+    const ids = this.#flights.flatMap(({ stepId, reference }) =>
+      reference === undefined ? [stepId] : [stepId, reference],
+    );
     const parts = [`Step ${ids.map((id) => bold(sanitizeLine(id))).join(dim(' › '))}`];
     const now = this.#now();
     if (flight.waiting) {
@@ -103,7 +106,10 @@ export default class LiveProgress {
       parts.push(dim(`attempt ${flight.waiting.attempt} in ${seconds} s`));
     } else {
       if (flight.attempt > 1) parts.push(dim(`attempt ${flight.attempt}`));
-      if (flight.operation !== undefined) parts.push(data(sanitizeLine(flight.operation)));
+      // a source description loads with the first step that needs it, before its request
+      const uri = this.#loading.at(-1);
+      if (uri !== undefined) parts.push(`${dim('loading')} ${data(sanitizeLine(uri))}`);
+      else if (flight.operation !== undefined) parts.push(data(sanitizeLine(flight.operation)));
       const seconds = Math.floor((now - flight.startedAt) / 1000);
       if (seconds >= 1) parts.push(dim(`${seconds} s`));
     }
