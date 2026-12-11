@@ -91,7 +91,7 @@
     "typescript": "=6.0.3",
     "typescript-eslint": "^8.73.0",
     "webpack": "=5.113.0",
-    "webpack-cli": "=7.3.1"
+    "webpack-cli": "=7.3.3"
   },
   "overrides": {
     "minimatch@10.2.3": "^10.2.4",
