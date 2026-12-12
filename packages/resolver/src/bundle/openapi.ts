@@ -53,7 +53,7 @@ export const defaultOptions: Options = {
  * This function hoists every external document reached through JSON References ($ref)
  * into the components of the OpenAPI Document, producing a single compound document.
  *
- * Supports OpenAPI 2.0 (Swagger), OpenAPI 3.0.x, and OpenAPI 3.1.x.
+ * Supports OpenAPI 2.0 (Swagger), OpenAPI 3.0.x, OpenAPI 3.1.x, and OpenAPI 3.2.x.
  *
  * @param uri - A file system path or HTTP(S) URL to the OpenAPI Document
  * @param options - Reference options (uses defaultOptions when not provided)

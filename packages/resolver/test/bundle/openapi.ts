@@ -182,4 +182,33 @@ describe('bundleOpenAPI', function () {
       }
     });
   });
+
+  context('given OpenAPI 3.2 document', function () {
+    const fixtures32 = path.join(__dirname, 'fixtures', 'bundle-openapi-3-2');
+    const schemasOf = (api: unknown) =>
+      Object.values(
+        (toValue(api) as { components: { schemas: Record<string, unknown> } }).components.schemas,
+      );
+
+    specify('should bundle references under additionalOperations', async function () {
+      const result = await bundleOpenAPI(path.join(fixtures32, 'root.yaml'));
+
+      assert.isTrue(isOpenApi3_1Element(result.api));
+      assert.deepInclude(schemasOf(result.api), {
+        type: 'object',
+        description: 'next to the root document',
+        $id: 'schemas/filter.yaml',
+      });
+    });
+
+    specify('should bundle relative references resolved against $self', async function () {
+      const result = await bundleOpenAPI(path.join(fixtures32, 'root-self.yaml'));
+
+      assert.deepInclude(schemasOf(result.api), {
+        type: 'object',
+        description: 'next to the $self URI',
+        $id: 'schemas/filter.yaml',
+      });
+    });
+  });
 });

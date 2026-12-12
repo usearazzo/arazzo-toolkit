@@ -66,7 +66,7 @@ export const defaultOptions: Options = {
  * JSON References ($ref) reach into a ReferenceSet. Nothing is dereferenced;
  * the root reference of the set holds the parsed entry document.
  *
- * Supports OpenAPI 2.0 (Swagger), OpenAPI 3.0.x, and OpenAPI 3.1.x.
+ * Supports OpenAPI 2.0 (Swagger), OpenAPI 3.0.x, OpenAPI 3.1.x, and OpenAPI 3.2.x.
  *
  * The `dereference.refSet` option is ignored: resolving always builds a fresh ReferenceSet.
  *
