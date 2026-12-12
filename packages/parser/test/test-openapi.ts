@@ -2,8 +2,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { assert } from 'chai';
-import { isParseResultElement } from '@speclynx/apidom-datamodel';
-import { isOpenApi3_1Element } from '@speclynx/apidom-ns-openapi-3-1';
+import { isParseResultElement, type ObjectElement } from '@speclynx/apidom-datamodel';
+import {
+  isOpenApi3_1Element,
+  isOperationElement,
+  type OpenApi3_1Element,
+  type PathItemElement,
+} from '@speclynx/apidom-ns-openapi-3-1';
 
 import { parseOpenAPI } from '../src/index.ts';
 import ParseError from '../src/errors/ParseError.ts';
@@ -147,6 +152,51 @@ paths: {}`;
       } catch (error) {
         assert.instanceOf(error, ParseError);
       }
+    });
+  });
+
+  context('given OpenAPI 3.2 document', function () {
+    const openapiObject = {
+      openapi: '3.2.0',
+      info: { title: 'Test API', version: '1.0.0' },
+      paths: {
+        '/pets': {
+          query: { operationId: 'queryPets', responses: {} },
+          additionalOperations: { SEARCH: { operationId: 'searchPets', responses: {} } },
+        },
+      },
+    };
+    const openapiYAML = `openapi: "3.2.0"
+info:
+  title: Test API
+  version: "1.0.0"
+paths: {}`;
+
+    specify('should parse a plain object', async function () {
+      const result = await parseOpenAPI(openapiObject);
+
+      assert.isTrue(isOpenApi3_1Element(result.api));
+    });
+
+    specify('should parse an inline JSON string', async function () {
+      const result = await parseOpenAPI(JSON.stringify(openapiObject));
+
+      assert.isTrue(isOpenApi3_1Element(result.api));
+    });
+
+    specify('should parse an inline YAML string', async function () {
+      const result = await parseOpenAPI(openapiYAML);
+
+      assert.isTrue(isOpenApi3_1Element(result.api));
+    });
+
+    specify('should refract query and additionalOperations as operations', async function () {
+      const result = await parseOpenAPI(openapiObject);
+      const pathItem = (result.api as OpenApi3_1Element).paths!.get('/pets') as PathItemElement;
+      const search = (pathItem.additionalOperations as ObjectElement).get('SEARCH');
+
+      assert.isTrue(isOperationElement(pathItem.query));
+      assert.isTrue(isOperationElement(search));
     });
   });
 
