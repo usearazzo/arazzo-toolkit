@@ -475,6 +475,76 @@ describe('OpenAPIOperationExecutor', function () {
     });
   });
 
+  context('OpenAPI 3.2 methods', function () {
+    let document: OpenAPIDocument;
+    const locate = (jsonPointer: string): OpenAPIOperationLocator => ({ document, jsonPointer });
+
+    before(async function () {
+      document = (await new DocumentRegistry().acquire(
+        path.join(fixturesPath, 'openapi-3-2', 'api.openapi.yaml'),
+      )) as OpenAPIDocument;
+    });
+
+    specify('should send the query method field as QUERY', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locate(document.operationIndex.get('queryPets')!), {
+        requestBody: { species: 'dog' },
+        requestContentType: 'application/json',
+      });
+
+      assert.strictEqual(requests[0].method, 'QUERY');
+      assert.strictEqual(requests[0].url, 'https://api.example.com/v1/pets');
+      assert.deepEqual(JSON.parse(requests[0].body as string), { species: 'dog' });
+    });
+
+    specify('should send an additionalOperations method found by operationId', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locate(document.operationIndex.get('searchPets')!), {
+        parameters: { 'query.limit': 5 },
+        requestBody: { species: 'cat' },
+        requestContentType: 'application/json',
+      });
+
+      assert.strictEqual(requests[0].method, 'SEARCH');
+      assert.strictEqual(requests[0].url, 'https://api.example.com/v1/pets?limit=5');
+      assert.deepEqual(JSON.parse(requests[0].body as string), { species: 'cat' });
+    });
+
+    specify('should send an additionalOperations method found by pointer', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locate('/paths/~1pets/additionalOperations/SEARCH'));
+
+      assert.strictEqual(requests[0].method, 'SEARCH');
+    });
+
+    specify(
+      'should declare an undeclared query parameter on an additional method',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(locate('/paths/~1pets/additionalOperations/SEARCH'), {
+          parameters: { 'query.sort': 'name' },
+        });
+
+        assert.strictEqual(requests[0].url, 'https://api.example.com/v1/pets?sort=name');
+      },
+    );
+
+    specify('should send an additional method of a $ref path item', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locate(document.operationIndex.get('purgePet')!), {
+        parameters: { 'path.petId': 7 },
+      });
+
+      assert.strictEqual(requests[0].method, 'PURGE');
+      assert.strictEqual(requests[0].url, 'https://api.example.com/v1/pets/7');
+    });
+  });
+
   context('pipeline', function () {
     specify('should propagate a synchronous extraction failure', async function () {
       const { executor, requests } = makeExecutor();

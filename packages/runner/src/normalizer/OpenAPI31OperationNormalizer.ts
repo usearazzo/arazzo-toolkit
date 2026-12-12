@@ -70,7 +70,9 @@ class OpenAPI31OperationNormalizer {
     }
 
     const tokens = parse(operationPointer).tree!;
-    const pathItemPointer = compile(tokens.slice(0, -1));
+    // `/paths/{path}`, whether the operation is a fixed field or one of 3.2's
+    // `additionalOperations`
+    const pathItemPointer = compile(tokens.slice(0, 2));
 
     let pathItem: PathItemElement;
     try {

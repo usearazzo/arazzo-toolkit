@@ -103,6 +103,36 @@ describe('OpenAPIOperationExtractor', function () {
       );
     });
 
+    specify(
+      'should extract an OpenAPI 3.2 operation under additionalOperations',
+      async function () {
+        const registry = new DocumentRegistry();
+        const document = (await registry.acquire(
+          path.join(__dirname, '..', 'fixtures', 'openapi-3-2', 'api.openapi.yaml'),
+        )) as OpenAPIDocument;
+        const extractor = new OpenAPIOperationExtractor();
+        const operation = extractor.extractByPointer(
+          document,
+          '/paths/~1pets/additionalOperations/SEARCH',
+        );
+
+        assert.strictEqual(toValue(operation.operationId), 'searchPets');
+        assert.strictEqual(toValue(operation.meta.get('http-method')), 'SEARCH');
+        assert.strictEqual(toValue(operation.meta.get('path')), '/pets');
+        assert.isTrue(toValue(operation.meta.get('additional-operation')));
+      },
+    );
+
+    specify('should throw for a four-token pointer outside additionalOperations', function () {
+      const extractor = new OpenAPIOperationExtractor();
+
+      assert.throws(
+        () => extractor.extractByPointer(openapiDoc, '/paths/~1pet/get/responses'),
+        ExtractionError,
+        /Invalid operation pointer/,
+      );
+    });
+
     specify('should throw for pointer not referencing an operation', function () {
       const extractor = new OpenAPIOperationExtractor();
 

@@ -1,0 +1,19 @@
+arazzo: 1.1.0
+info:
+  title: OpenAPI 3.2 methods
+  version: 1.0.0
+sourceDescriptions:
+  - name: api
+    url: ./api.openapi.yaml
+    type: openapi
+workflows:
+  - workflowId: purgePet
+    steps:
+      - stepId: purge
+        operationId: purgePet
+        parameters:
+          - name: petId
+            in: path
+            value: 7
+        successCriteria:
+          - condition: $statusCode == 200

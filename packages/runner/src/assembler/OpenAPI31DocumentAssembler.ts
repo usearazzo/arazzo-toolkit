@@ -66,7 +66,19 @@ class OpenAPI31DocumentAssembler {
     // build paths with single operation
     const pathItem = new PathItemElement();
     const paths = new PathsElement();
-    pathItem.set(method, operation);
+    // a 3.2 method outside the fixed fields goes back under
+    // `additionalOperations`, where the request builder looks for it
+    const isAdditional = toValue(operation.meta.get('additional-operation')) === true;
+    const pointerTokens = isAdditional
+      ? ['paths', path, 'additionalOperations', method]
+      : ['paths', path, method];
+    if (isAdditional) {
+      const additionalOperations = new ObjectElement();
+      additionalOperations.set(method, operation);
+      pathItem.additionalOperations = additionalOperations;
+    } else {
+      pathItem.set(method, operation);
+    }
     paths.set(path, pathItem);
     openapi.paths = paths;
 
@@ -83,7 +95,7 @@ class OpenAPI31DocumentAssembler {
     const operationIndex = new OpenAPIOperationIndex();
     const operationId = toValue(operation.operationId);
     if (typeof operationId === 'string' && operationId.length > 0) {
-      operationIndex.set(operationId, compile(['paths', path, method]));
+      operationIndex.set(operationId, compile(pointerTokens));
     }
 
     return new OpenAPIDocument(document.uri, parseResult, operationIndex);

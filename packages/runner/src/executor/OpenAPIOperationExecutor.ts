@@ -99,8 +99,17 @@ export type RequestInterceptor = (
  * The plain-JSON shape of the assembled document, as far as declaring a
  * parameter on its one operation needs it.
  */
+interface AssembledOperation {
+  parameters?: unknown[];
+}
+
 interface AssembledSpec {
-  paths: Record<string, Record<string, { parameters?: unknown[] }>>;
+  paths: Record<
+    string,
+    Record<string, AssembledOperation> & {
+      additionalOperations?: Record<string, AssembledOperation>;
+    }
+  >;
 }
 
 /**
@@ -467,6 +476,7 @@ class OpenAPIOperationExecutor {
       undeclared,
       toValue(operation.meta.get('path')) as string,
       toValue(operation.meta.get('http-method')) as string,
+      toValue(operation.meta.get('additional-operation')) === true,
       locator,
     );
 
@@ -620,9 +630,11 @@ class OpenAPIOperationExecutor {
     undeclared: readonly UndeclaredParameter[],
     path: string,
     method: string,
+    isAdditional: boolean,
     locator: OpenAPIOperationLocator,
   ): void {
-    const operation = spec.paths[path]![method]!;
+    const pathItem = spec.paths[path]!;
+    const operation = isAdditional ? pathItem.additionalOperations![method]! : pathItem[method]!;
     const isSwagger = isSwaggerElement(locator.document.parseResult.api);
     for (const { location, name } of undeclared) {
       if (location !== 'query' && location !== 'path') continue;

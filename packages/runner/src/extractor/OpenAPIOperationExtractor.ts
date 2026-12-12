@@ -9,7 +9,9 @@ import ExtractionError from '../errors/ExtractionError.ts';
  * Extracts an operation from an OpenAPI document.
  *
  * Locates the operation by operationId or operationPath (JSON Pointer)
- * and attaches metadata (pointer, method, path) to the element.
+ * and attaches metadata (pointer, method, path) to the element. An OpenAPI
+ * 3.2 operation under a path item's `additionalOperations` also carries
+ * `additional-operation`, so it is assembled back where it was written.
  * The extracted operation is not dereferenced or normalized.
  * @public
  */
@@ -53,9 +55,13 @@ class OpenAPIOperationExtractor {
       });
     }
 
-    if (tokens.length !== 3 || tokens[0] !== 'paths') {
+    // OpenAPI 3.2 writes a method outside the fixed fields under the path
+    // item's `additionalOperations`, one level deeper
+    const isAdditional = tokens.length === 4 && tokens[2] === 'additionalOperations';
+    if ((tokens.length !== 3 && !isAdditional) || tokens[0] !== 'paths') {
       throw new ExtractionError(
-        `Invalid operation pointer "${pointer}": expected /paths/{path}/{method}`,
+        `Invalid operation pointer "${pointer}": expected /paths/{path}/{method} ` +
+          'or /paths/{path}/additionalOperations/{method}',
         { pointer, uri: document.uri },
       );
     }
@@ -78,8 +84,9 @@ class OpenAPIOperationExtractor {
 
     // attach metadata for downstream consumers
     operation.meta.set('pointer', pointer);
-    operation.meta.set('http-method', tokens[2]);
+    operation.meta.set('http-method', tokens[tokens.length - 1]);
     operation.meta.set('path', tokens[1]);
+    if (isAdditional) operation.meta.set('additional-operation', true);
 
     return operation;
   }
