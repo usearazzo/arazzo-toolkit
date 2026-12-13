@@ -472,6 +472,12 @@ class OpenAPIOperationExecutor {
       toValue(operation.meta.get('pointer')) as string,
       locator,
     );
+    this.#rejectCredentialsWithoutScheme(
+      spec,
+      toValue(operation.meta.get('pointer')) as string,
+      buildOptions.securities,
+      locator,
+    );
 
     let request: OpenAPIOperationRequest;
     try {
@@ -609,6 +615,47 @@ class OpenAPIOperationExecutor {
         ? []
         : [{ location, name, value } as UndeclaredParameter];
     });
+  }
+
+  /**
+   * Rejects credentials given for a security requirement whose scheme the
+   * assembled document lacks: a component name the entry document does not
+   * declare, or an OpenAPI 3.2 URI that resolves to no Security Scheme
+   * Object. `buildRequest` would otherwise fail on the missing definition with
+   * an internal error. A requirement without credentials is left alone, as
+   * `security` lists alternatives and another one may apply.
+   */
+  #rejectCredentialsWithoutScheme(
+    spec: unknown,
+    pointer: string,
+    securities: unknown,
+    locator: OpenAPIOperationLocator,
+  ): void {
+    const authorized = isPlainObject(securities)
+      ? (securities as { authorized?: unknown }).authorized
+      : undefined;
+    if (!isPlainObject(authorized)) return;
+
+    const { security } = evaluateJSONPointer<{ security?: unknown }>(spec, pointer);
+    if (!Array.isArray(security)) return;
+    const { components, securityDefinitions } = spec as {
+      components?: { securitySchemes?: Record<string, unknown> };
+      securityDefinitions?: Record<string, unknown>;
+    };
+    const schemes = components?.securitySchemes ?? securityDefinitions ?? {};
+
+    for (const requirement of security) {
+      if (!isPlainObject(requirement)) continue;
+      for (const key of Object.keys(requirement)) {
+        if (Object.hasOwn(authorized, key) && !Object.hasOwn(schemes, key)) {
+          throw new ClientError(
+            `Credentials were given for security scheme "${key}", which resolves to no ` +
+              `Security Scheme Object in the OpenAPI document at "${locator.document.uri}"`,
+            { operationPath: locator.jsonPointer },
+          );
+        }
+      }
+    }
   }
 
   /**

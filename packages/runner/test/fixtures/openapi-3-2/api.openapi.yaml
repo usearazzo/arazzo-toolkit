@@ -113,7 +113,16 @@ paths:
     get:
       operationId: securedElsewhere
       security:
-        - 'other.yaml#/components/securitySchemes/key': []
+        - 'auth.openapi.yaml#/components/securitySchemes/apiKey': []
+      responses:
+        '200':
+          description: ok
+  /secured-missing:
+    get:
+      operationId: securedMissing
+      security:
+        - 'missing.openapi.yaml#/components/securitySchemes/apiKey': []
+        - key: []
       responses:
         '200':
           description: ok

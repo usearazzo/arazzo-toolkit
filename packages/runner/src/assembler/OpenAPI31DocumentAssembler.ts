@@ -6,8 +6,7 @@ import {
   type Element,
   ParseResultElement,
 } from '@speclynx/apidom-datamodel';
-import { evaluate, parse, URIFragmentIdentifier } from '@speclynx/apidom-json-pointer';
-import { url as urlUtils } from '@speclynx/apidom-reference/configuration/empty';
+import { parse } from '@speclynx/apidom-json-pointer';
 import {
   OpenApi3_1Element,
   ComponentsElement,
@@ -83,7 +82,7 @@ class OpenAPI31DocumentAssembler {
     openapi.paths = paths;
 
     // include only referenced security schemes in components
-    const securitySchemes = this.#extractReferencedSecuritySchemes(operation, entry, document.uri);
+    const securitySchemes = this.#extractReferencedSecuritySchemes(operation, entry);
     if (securitySchemes.length > 0) {
       const components = new ComponentsElement();
       components.securitySchemes = securitySchemes;
@@ -104,78 +103,32 @@ class OpenAPI31DocumentAssembler {
   /**
    * Extracts only the security schemes referenced by the operation's
    * security requirements, each under the requirement's own key, which is
-   * what the request builder looks a scheme up by.
+   * what the request builder looks a scheme up by. Dereferencing attaches the
+   * scheme a key names as `securityScheme` meta (a component of the entry
+   * document, or in OpenAPI 3.2 the Security Scheme Object a URI key names);
+   * a key without it falls back to the entry document's components. A key
+   * naming no scheme is left out: another alternative may still apply.
    */
   #extractReferencedSecuritySchemes(
     operation: OperationElement,
     entry: OpenApi3_1Element,
-    uri: string,
   ): ObjectElement {
     const securitySchemes = new ObjectElement();
-
     if (!isArrayElement(operation.security)) return securitySchemes;
 
-    // collect referenced names of security schemes
-    const referencedNames = new Set<string>();
     for (const securityRequirement of operation.security) {
       if (!isSecurityRequirementElement(securityRequirement)) continue;
 
       securityRequirement.forEach((_value: unknown, keyElement: unknown) => {
-        referencedNames.add(toValue(keyElement) as string);
+        const key = keyElement as Element;
+        const name = toValue(key) as string;
+        const securityScheme =
+          key.meta.get('securityScheme') ?? entry.components?.securitySchemes?.get(name);
+        if (isSecuritySchemeElement(securityScheme)) securitySchemes.set(name, securityScheme);
       });
-    }
-
-    if (referencedNames.size === 0) return securitySchemes;
-
-    const isOpenApi3_2 = String(toValue(entry.openapi)).startsWith('3.2.');
-    for (const name of referencedNames) {
-      const byName = entry.components?.securitySchemes?.get(name);
-      if (isSecuritySchemeElement(byName)) {
-        securitySchemes.set(name, byName);
-      } else if (isOpenApi3_2) {
-        securitySchemes.set(name, this.#securitySchemeByURI(name, entry, uri, operation));
-      }
     }
 
     return securitySchemes;
-  }
-
-  /**
-   * The Security Scheme an OpenAPI 3.2 requirement key names by URI: a key
-   * that is not a component name is the URI of a Security Scheme Object,
-   * resolved against the document's base URI (`$self`, itself resolved
-   * against where the document was retrieved). Only a scheme in the same
-   * document is supported; anything else throws {@link AssemblerError}
-   * rather than sending the request without the credentials it requires.
-   */
-  #securitySchemeByURI(
-    name: string,
-    entry: OpenApi3_1Element,
-    uri: string,
-    operation: OperationElement,
-  ): Element {
-    const self = toValue(entry.get('$self'));
-    const base = typeof self === 'string' ? urlUtils.resolve(uri, self) : uri;
-    const target = urlUtils.resolve(base, name);
-    const fail = (why: string): never => {
-      throw new AssemblerError(`Security scheme "${name}" ${why} in OpenAPI document at "${uri}"`, {
-        uri,
-        operationId: toValue(operation.operationId),
-      });
-    };
-
-    if (urlUtils.stripHash(target) !== urlUtils.stripHash(base)) {
-      return fail('is in another document, which is not supported,');
-    }
-    let securityScheme: Element | undefined;
-    try {
-      securityScheme = evaluate(entry, URIFragmentIdentifier.fromURIReference(target));
-    } catch {
-      securityScheme = undefined;
-    }
-    return isSecuritySchemeElement(securityScheme)
-      ? securityScheme
-      : fail('names no component and no Security Scheme Object');
   }
 }
 

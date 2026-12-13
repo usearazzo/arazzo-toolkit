@@ -13,7 +13,6 @@ import {
   OpenAPIOperationLocatorNormalizer,
   ExtractionError,
   ClientError,
-  AssemblerError,
   type HTTPClient,
   type OpenAPIOperationRequest,
   type OpenAPIOperationExecutorOptions,
@@ -639,16 +638,48 @@ describe('OpenAPIOperationExecutor', function () {
     });
 
     specify(
-      'should throw AssemblerError for a security scheme in another document',
+      'should apply a security scheme a URI key names in another document',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(locate(document.operationIndex.get('securedElsewhere')!), {
+          securities: {
+            authorized: { 'auth.openapi.yaml#/components/securitySchemes/apiKey': 'SECRET' },
+          },
+        });
+
+        assert.strictEqual(requests[0].headers['X-API-Key'], 'SECRET');
+      },
+    );
+
+    specify(
+      'should skip an unresolvable security scheme for another alternative',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(locate(document.operationIndex.get('securedMissing')!), {
+          securities: { authorized: { key: 'K' } },
+        });
+
+        assert.strictEqual(requests[0].url, 'https://api.example.com/v1/secured-missing?api_key=K');
+      },
+    );
+
+    specify(
+      'should throw ClientError for credentials of an unresolvable scheme',
       async function () {
         const { executor, requests } = makeExecutor();
 
         const thrown = await rejects(
-          executor.execute(locate(document.operationIndex.get('securedElsewhere')!)),
+          executor.execute(locate(document.operationIndex.get('securedMissing')!), {
+            securities: {
+              authorized: { 'missing.openapi.yaml#/components/securitySchemes/apiKey': 'SECRET' },
+            },
+          }),
+          ClientError,
         );
 
-        assert.instanceOf(thrown, AssemblerError);
-        assert.match((thrown as Error).message, /is in another document/);
+        assert.match((thrown as Error).message, /resolves to no Security Scheme Object/);
         assert.strictEqual(requests.length, 0);
       },
     );
