@@ -4,6 +4,7 @@ import {
   isElement,
   ObjectElement,
   ParseResultElement,
+  type Element,
 } from '@speclynx/apidom-datamodel';
 import { compile } from '@speclynx/apidom-json-pointer';
 import {
@@ -90,34 +91,30 @@ class OpenAPI30DocumentAssembler {
 
   /**
    * Extracts only the security schemes referenced by the operation's
-   * security requirements.
+   * security requirements, each under the requirement's own key, which is
+   * what the request builder looks a scheme up by. Dereferencing attaches the
+   * scheme a key names as `securityScheme` meta, resolving a Reference Object
+   * in the entry document's `components.securitySchemes`; a key without it falls back to that
+   * map by name. A key naming no scheme is left out: another alternative may
+   * still apply.
    */
   #extractReferencedSecuritySchemes(
     operation: OperationElement,
     entry: OpenApi3_0Element,
   ): ObjectElement {
     const securitySchemes = new ObjectElement();
-
     if (!isArrayElement(operation.security)) return securitySchemes;
-    if (entry.components === undefined) return securitySchemes;
-    if (entry.components.securitySchemes === undefined) return securitySchemes;
 
-    // collect referenced names of security schemes
-    const referencedNames = new Set<string>();
     for (const securityRequirement of operation.security) {
       if (!isSecurityRequirementElement(securityRequirement)) continue;
 
       securityRequirement.forEach((_value: unknown, keyElement: unknown) => {
-        referencedNames.add(toValue(keyElement) as string);
+        const key = keyElement as Element;
+        const name = toValue(key) as string;
+        const securityScheme =
+          key.meta.get('securityScheme') ?? entry.components?.securitySchemes?.get(name);
+        if (isSecuritySchemeElement(securityScheme)) securitySchemes.set(name, securityScheme);
       });
-    }
-
-    if (referencedNames.size === 0) return securitySchemes;
-
-    for (const name of referencedNames) {
-      const securityScheme = entry.components.securitySchemes.get(name);
-      if (!isSecuritySchemeElement(securityScheme)) continue;
-      securitySchemes.set(name, securityScheme);
     }
 
     return securitySchemes;

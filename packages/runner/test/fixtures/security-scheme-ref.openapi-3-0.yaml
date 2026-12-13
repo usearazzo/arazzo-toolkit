@@ -1,0 +1,35 @@
+openapi: 3.0.3
+info:
+  title: Security Scheme components given as Reference Objects
+  version: 1.0.0
+servers:
+  - url: https://api.example.com
+security:
+  - rootKey: []
+components:
+  securitySchemes:
+    key:
+      $ref: '#/components/securitySchemes/real'
+    real:
+      type: apiKey
+      in: header
+      name: X-Key
+    rootKey:
+      type: apiKey
+      in: query
+      name: root_key
+paths:
+  /refd:
+    get:
+      operationId: refd
+      security:
+        - key: []
+      responses:
+        '200':
+          description: ok
+  /inherited:
+    get:
+      operationId: inherited
+      responses:
+        '200':
+          description: ok

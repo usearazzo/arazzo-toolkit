@@ -475,6 +475,39 @@ describe('OpenAPIOperationExecutor', function () {
     });
   });
 
+  context('security schemes', function () {
+    let document: OpenAPIDocument;
+    const locate = (operationId: string): OpenAPIOperationLocator => ({
+      document,
+      jsonPointer: document.operationIndex.get(operationId)!,
+    });
+
+    before(async function () {
+      document = (await new DocumentRegistry().acquire(
+        path.join(fixturesPath, 'security-scheme-ref.openapi-3-0.yaml'),
+      )) as OpenAPIDocument;
+    });
+
+    specify(
+      'should apply a Security Scheme component given as a Reference Object',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(locate('refd'), { securities: { authorized: { key: 'K' } } });
+
+        assert.strictEqual(requests[0].headers['X-Key'], 'K');
+      },
+    );
+
+    specify('should apply a security scheme inherited from the document root', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locate('inherited'), { securities: { authorized: { rootKey: 'R' } } });
+
+      assert.strictEqual(requests[0].url, 'https://api.example.com/inherited?root_key=R');
+    });
+  });
+
   context('OpenAPI 3.2', function () {
     let document: OpenAPIDocument;
     const locate = (jsonPointer: string): OpenAPIOperationLocator => ({ document, jsonPointer });
