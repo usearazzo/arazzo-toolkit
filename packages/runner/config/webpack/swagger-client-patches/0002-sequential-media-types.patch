@@ -1,11 +1,10 @@
 diff --git a/es/http/serializers/response/index.js b/es/http/serializers/response/index.js
-index 1168c7d..b343224 100644
+index 1168c7d..4dd8afe 100644
 --- a/es/http/serializers/response/index.js
 +++ b/es/http/serializers/response/index.js
-@@ -1,7 +1,68 @@
+@@ -1,7 +1,67 @@
  import _includesInstanceProperty from "@babel/runtime-corejs3/core-js-stable/instance/includes";
  import jsYaml from 'js-yaml';
--export const shouldDownloadAsText = (contentType = '') => /(json|xml|yaml|text)\b/.test(contentType);
 +import { parse as parseMediaType } from '@swaggerexpert/media-types';
 +import { createParser } from 'eventsource-parser';
 +
@@ -65,10 +64,28 @@ index 1168c7d..b343224 100644
 +  const items = kind === 'json-lines' ? body.split(/\r?\n/) : body.split('\u001e');
 +  return items.filter(item => item.trim() !== '').map(item => JSON.parse(item));
 +}
-+export const shouldDownloadAsText = (contentType = '') => /(json|xml|yaml|text)\b/.test(contentType) || sequentialKind(contentType) !== undefined;
- function parseBody(body, contentType) {
-+  const kind = sequentialKind(contentType);
+ export const shouldDownloadAsText = (contentType = '') => /(json|xml|yaml|text)\b/.test(contentType);
+-function parseBody(body, contentType) {
++function parseBody(body, contentType, kind) {
 +  if (kind !== undefined) return parseSequence(body, kind);
    if (contentType) {
      if (contentType.indexOf('application/json') === 0 || contentType.indexOf('+json') > 0) {
        return JSON.parse(body);
+@@ -42,14 +102,15 @@ export function serializeResponse(oriRes, url, {
+     headers: serializeHeaders(oriRes.headers)
+   };
+   const contentType = res.headers['content-type'];
+-  const useText = loadSpec || shouldDownloadAsText(contentType);
++  const kind = sequentialKind(contentType);
++  const useText = loadSpec || shouldDownloadAsText(contentType) || kind !== undefined;
+   const getBody = useText ? oriRes.text : oriRes.blob || oriRes.buffer;
+   return getBody.call(oriRes).then(body => {
+     res.text = body;
+     res.data = body;
+     if (useText) {
+       try {
+-        const obj = parseBody(body, contentType);
++        const obj = parseBody(body, contentType, kind);
+         res.body = obj;
+         res.obj = obj;
+       } catch (e) {

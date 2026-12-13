@@ -134,10 +134,7 @@ class OpenAPIDocumentRegistryProvider extends DocumentRegistryProvider {
         if (!operation.hasMetaProperty('json-pointer')) {
           // the nearest path item, whatever the depth: an OpenAPI 3.2
           // operation under `additionalOperations` sits one map deeper
-          let pathItemPath = path.parentPath;
-          while (pathItemPath && pathItemPath.node.element !== 'pathItem') {
-            pathItemPath = pathItemPath.parentPath;
-          }
+          const pathItemPath = path.findParent((ancestor) => ancestor.node.element === 'pathItem');
           const pathItem = pathItemPath!.node as Element;
           const definition = toValue(pathItem.meta.get('ref-origin-pointer'));
           if (typeof definition === 'string') {

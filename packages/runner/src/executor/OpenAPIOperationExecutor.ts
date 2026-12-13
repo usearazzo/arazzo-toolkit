@@ -1,6 +1,6 @@
 import { omit } from 'ramda';
 import { toValue } from '@speclynx/apidom-core';
-import { isArrayElement, isObjectElement } from '@speclynx/apidom-datamodel';
+import { isArrayElement, isObjectElement, type ObjectElement } from '@speclynx/apidom-datamodel';
 import { url as urlUtils } from '@speclynx/apidom-reference/configuration/empty';
 import {
   isSwaggerElement,
@@ -591,9 +591,12 @@ class OpenAPIOperationExecutor {
   ): UndeclaredParameter[] {
     if (!isPlainObject(parameters)) return [];
     const declared = new Set(
-      (isArrayElement(operation.parameters) ? [...operation.parameters] : [])
-        .filter(isObjectElement)
-        .map((parameter) => `${toValue(parameter.get('in'))}.${toValue(parameter.get('name'))}`),
+      this.#declaredParameters(operation).map((parameter) =>
+        ParameterDelivery.keyFor(
+          toValue(parameter.get('in')) as string,
+          toValue(parameter.get('name')) as string,
+        ),
+      ),
     );
 
     return Object.entries(parameters as Record<string, unknown>).flatMap(([key, value]) => {
@@ -615,6 +618,15 @@ class OpenAPIOperationExecutor {
         ? []
         : [{ location, name, value } as UndeclaredParameter];
     });
+  }
+
+  /**
+   * The Parameter Objects the operation declares, its path item's included.
+   */
+  #declaredParameters(operation: OpenAPIOperationElement): ObjectElement[] {
+    return (isArrayElement(operation.parameters) ? [...operation.parameters] : []).filter(
+      isObjectElement,
+    );
   }
 
   /**
@@ -664,13 +676,14 @@ class OpenAPIOperationExecutor {
   ): Record<string, unknown> {
     const { parameters } = buildOptions;
     if (!isPlainObject(parameters)) return buildOptions;
-    const declared = (isArrayElement(operation.parameters) ? [...operation.parameters] : [])
-      .filter(isObjectElement)
-      .find((parameter) => toValue(parameter.get('in')) === 'querystring');
+    const declared = this.#declaredParameters(operation).find(
+      (parameter) => toValue(parameter.get('in')) === 'querystring',
+    );
     if (declared === undefined) return buildOptions;
 
     const target = ParameterDelivery.keyFor('querystring', toValue(declared.get('name')) as string);
-    const given = Object.keys(parameters).filter((key) => key.startsWith('querystring.'));
+    const prefix = ParameterDelivery.keyFor('querystring', '');
+    const given = Object.keys(parameters).filter((key) => key.startsWith(prefix));
     if (given.length !== 1 || given[0] === target) return buildOptions;
 
     const { [given[0]!]: value, ...rest } = parameters as Record<string, unknown>;

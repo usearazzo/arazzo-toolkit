@@ -3,6 +3,7 @@ import { isArrayElement } from '@speclynx/apidom-datamodel';
 import { dereferenceOpenAPIElement, defaultDereferenceOpenAPIOptions } from '@usearazzo/resolver';
 import {
   mergeOptions,
+  UnresolvableReferenceError,
   type ApiDOMReferenceOptions,
 } from '@speclynx/apidom-reference/configuration/empty';
 import {
@@ -33,8 +34,11 @@ import { providerOptionsOverride as openAPIProviderOptions } from '../registry/p
  * executor reports it only when credentials were given for that scheme.
  * Any other unresolvable reference still fails the dereference.
  */
-const skipUnresolvableSecurityRequirement = (error: unknown): void => {
-  if ((error as { type?: unknown }).type !== 'securityRequirement') throw error;
+const skipUnresolvableSecurityRequirement = (error: UnresolvableReferenceError): void => {
+  const isSecurityRequirement =
+    error instanceof UnresolvableReferenceError &&
+    (error as { type?: unknown }).type === 'securityRequirement';
+  if (!isSecurityRequirement) throw error;
 };
 
 /**
@@ -133,24 +137,30 @@ class OpenAPI31OperationNormalizer {
     return operationDeref;
   }
 
+  /**
+   * The options an operation and its security requirements are dereferenced
+   * with: the runner's own, against the document they come from, skipping a
+   * Security Requirement whose scheme does not resolve.
+   */
+  #dereferenceOptions(document: OpenAPIDocument): ApiDOMReferenceOptions {
+    return mergeOptions(
+      defaultDereferenceOpenAPIOptions as ApiDOMReferenceOptions,
+      mergeOptions(this.#options, {
+        resolve: { baseURI: document.uri },
+        dereference: {
+          strategyOpts: { parseResult: document.parseResult },
+          continueOnError: skipUnresolvableSecurityRequirement,
+        },
+      }),
+    );
+  }
+
   async #dereferenceOperation(
     operation: OperationElement,
     document: OpenAPIDocument,
   ): Promise<OperationElement> {
     try {
-      return await dereferenceOpenAPIElement(
-        operation,
-        mergeOptions(
-          defaultDereferenceOpenAPIOptions as ApiDOMReferenceOptions,
-          mergeOptions(this.#options, {
-            resolve: { baseURI: document.uri },
-            dereference: {
-              strategyOpts: { parseResult: document.parseResult },
-              continueOnError: skipUnresolvableSecurityRequirement,
-            },
-          }),
-        ),
-      );
+      return await dereferenceOpenAPIElement(operation, this.#dereferenceOptions(document));
     } catch (error: unknown) {
       throw new NormalizationError(
         `Failed to dereference Operation("${toValue(operation.operationId)}") in OpenAPI 3.1 document at "${document.uri}"`,
@@ -166,16 +176,7 @@ class OpenAPI31OperationNormalizer {
     try {
       return (await dereferenceOpenAPIElement(
         security,
-        mergeOptions(
-          defaultDereferenceOpenAPIOptions as ApiDOMReferenceOptions,
-          mergeOptions(this.#options, {
-            resolve: { baseURI: document.uri },
-            dereference: {
-              strategyOpts: { parseResult: document.parseResult },
-              continueOnError: skipUnresolvableSecurityRequirement,
-            },
-          }),
-        ),
+        this.#dereferenceOptions(document),
       )) as OperationElement['security'];
     } catch (error: unknown) {
       throw new NormalizationError(

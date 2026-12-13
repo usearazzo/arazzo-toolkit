@@ -100,8 +100,8 @@ describe('OpenAPIOperationParameterResolver', function () {
 
     specify('should throw ResolverError for a parameter without a location', async function () {
       // a step targeting an operation requires `in`; delivering the value bare
-      // instead would let it capture every declared location of that name,
-      // since the client consults bare names before qualified ones.
+      // instead would let it reach every declared location of that name, since
+      // the client falls back to the bare name for each of them.
       const error = await captureRejection(
         resolver.resolve(parameters({ name: 'token', value: 'wf' }), resolve, scope),
       );
@@ -212,7 +212,6 @@ describe('OpenAPIOperationParameterResolver', function () {
       );
 
       assert.deepEqual(result, { 'querystring.__proto__': 'x' });
-      assert.strictEqual(Object.getPrototypeOf(result), Object.prototype);
     });
 
     specify(

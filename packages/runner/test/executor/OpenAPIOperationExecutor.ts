@@ -74,6 +74,14 @@ const rejects = async (
   return assert.fail('expected promise to reject, but it resolved');
 };
 
+/**
+ * The locator of the operation an OpenAPI document indexes under `operationId`.
+ */
+const locatorFor = (document: OpenAPIDocument, operationId: string): OpenAPIOperationLocator => ({
+  document,
+  jsonPointer: document.operationIndex.get(operationId)!,
+});
+
 describe('OpenAPIOperationExecutor', function () {
   let registry: DocumentRegistry;
   let entry: ArazzoDocument;
@@ -477,10 +485,6 @@ describe('OpenAPIOperationExecutor', function () {
 
   context('parameter names that spell another parameter key', function () {
     let document: OpenAPIDocument;
-    const locate = (operationId: string): OpenAPIOperationLocator => ({
-      document,
-      jsonPointer: document.operationIndex.get(operationId)!,
-    });
 
     before(async function () {
       document = (await new DocumentRegistry().acquire(
@@ -493,7 +497,7 @@ describe('OpenAPIOperationExecutor', function () {
       async function () {
         const { executor, requests } = makeExecutor();
 
-        await executor.execute(locate('plain'), {
+        await executor.execute(locatorFor(document, 'plain'), {
           parameters: { 'querystring.header.X-Foo': 'q=1', 'header.X-Foo': 'h' },
         });
 
@@ -507,7 +511,7 @@ describe('OpenAPIOperationExecutor', function () {
       async function () {
         const { executor, requests } = makeExecutor();
 
-        await executor.execute(locate('plain'), {
+        await executor.execute(locatorFor(document, 'plain'), {
           parameters: { 'query.header.X-Foo': 'q', 'header.X-Foo': 'h' },
         });
 
@@ -519,7 +523,7 @@ describe('OpenAPIOperationExecutor', function () {
     specify('should keep a declared header named like a query key apart', async function () {
       const { executor, requests } = makeExecutor();
 
-      await executor.execute(locate('declared'), {
+      await executor.execute(locatorFor(document, 'declared'), {
         parameters: { 'header.query.id': 'h', 'query.id': '7' },
       });
 
@@ -530,10 +534,6 @@ describe('OpenAPIOperationExecutor', function () {
 
   context('security schemes', function () {
     let document: OpenAPIDocument;
-    const locate = (operationId: string): OpenAPIOperationLocator => ({
-      document,
-      jsonPointer: document.operationIndex.get(operationId)!,
-    });
 
     before(async function () {
       document = (await new DocumentRegistry().acquire(
@@ -546,7 +546,9 @@ describe('OpenAPIOperationExecutor', function () {
       async function () {
         const { executor, requests } = makeExecutor();
 
-        await executor.execute(locate('refd'), { securities: { authorized: { key: 'K' } } });
+        await executor.execute(locatorFor(document, 'refd'), {
+          securities: { authorized: { key: 'K' } },
+        });
 
         assert.strictEqual(requests[0].headers['X-Key'], 'K');
       },
@@ -554,10 +556,6 @@ describe('OpenAPIOperationExecutor', function () {
 
     context('given root-level security an operation inherits', function () {
       let inheriting: OpenAPIDocument;
-      const inherited = (): OpenAPIOperationLocator => ({
-        document: inheriting,
-        jsonPointer: inheriting.operationIndex.get('inheritedSecurity')!,
-      });
 
       before(async function () {
         inheriting = (await new DocumentRegistry().acquire(
@@ -570,7 +568,9 @@ describe('OpenAPIOperationExecutor', function () {
         async function () {
           const { executor, requests } = makeExecutor();
 
-          await executor.execute(inherited(), { securities: { authorized: { refKey: 'R' } } });
+          await executor.execute(locatorFor(inheriting, 'inheritedSecurity'), {
+            securities: { authorized: { refKey: 'R' } },
+          });
 
           assert.strictEqual(requests[0].headers['X-Ref-Key'], 'R');
         },
@@ -579,7 +579,7 @@ describe('OpenAPIOperationExecutor', function () {
       specify('should apply an inherited security scheme a URI key names', async function () {
         const { executor, requests } = makeExecutor();
 
-        await executor.execute(inherited(), {
+        await executor.execute(locatorFor(inheriting, 'inheritedSecurity'), {
           securities: {
             authorized: { 'auth.openapi.yaml#/components/securitySchemes/apiKey': 'SECRET' },
           },
@@ -592,7 +592,9 @@ describe('OpenAPIOperationExecutor', function () {
     specify('should apply a security scheme inherited from the document root', async function () {
       const { executor, requests } = makeExecutor();
 
-      await executor.execute(locate('inherited'), { securities: { authorized: { rootKey: 'R' } } });
+      await executor.execute(locatorFor(document, 'inherited'), {
+        securities: { authorized: { rootKey: 'R' } },
+      });
 
       assert.strictEqual(requests[0].url, 'https://api.example.com/inherited?root_key=R');
     });
@@ -600,7 +602,6 @@ describe('OpenAPIOperationExecutor', function () {
 
   context('OpenAPI 3.2', function () {
     let document: OpenAPIDocument;
-    const locate = (jsonPointer: string): OpenAPIOperationLocator => ({ document, jsonPointer });
 
     before(async function () {
       document = (await new DocumentRegistry().acquire(
@@ -611,7 +612,7 @@ describe('OpenAPIOperationExecutor', function () {
     specify('should send the query method field as QUERY', async function () {
       const { executor, requests } = makeExecutor();
 
-      await executor.execute(locate(document.operationIndex.get('queryPets')!), {
+      await executor.execute(locatorFor(document, 'queryPets'), {
         requestBody: { species: 'dog' },
         requestContentType: 'application/json',
       });
@@ -624,7 +625,7 @@ describe('OpenAPIOperationExecutor', function () {
     specify('should send an additionalOperations method found by operationId', async function () {
       const { executor, requests } = makeExecutor();
 
-      await executor.execute(locate(document.operationIndex.get('searchPets')!), {
+      await executor.execute(locatorFor(document, 'searchPets'), {
         parameters: { 'query.limit': 5 },
         requestBody: { species: 'cat' },
         requestContentType: 'application/json',
@@ -638,7 +639,10 @@ describe('OpenAPIOperationExecutor', function () {
     specify('should send an additionalOperations method found by pointer', async function () {
       const { executor, requests } = makeExecutor();
 
-      await executor.execute(locate('/paths/~1pets/additionalOperations/SEARCH'));
+      await executor.execute({
+        document,
+        jsonPointer: '/paths/~1pets/additionalOperations/SEARCH',
+      });
 
       assert.strictEqual(requests[0].method, 'SEARCH');
     });
@@ -648,9 +652,12 @@ describe('OpenAPIOperationExecutor', function () {
       async function () {
         const { executor, requests } = makeExecutor();
 
-        await executor.execute(locate('/paths/~1pets/additionalOperations/SEARCH'), {
-          parameters: { 'query.sort': 'name' },
-        });
+        await executor.execute(
+          { document, jsonPointer: '/paths/~1pets/additionalOperations/SEARCH' },
+          {
+            parameters: { 'query.sort': 'name' },
+          },
+        );
 
         assert.strictEqual(requests[0].url, 'https://api.example.com/v1/pets?sort=name');
       },
@@ -659,7 +666,7 @@ describe('OpenAPIOperationExecutor', function () {
     specify('should send an additional method of a $ref path item', async function () {
       const { executor, requests } = makeExecutor();
 
-      await executor.execute(locate(document.operationIndex.get('purgePet')!), {
+      await executor.execute(locatorFor(document, 'purgePet'), {
         parameters: { 'path.petId': 7 },
       });
 
@@ -670,7 +677,7 @@ describe('OpenAPIOperationExecutor', function () {
     specify('should encode a form querystring by its Encoding Objects', async function () {
       const { executor, requests } = makeExecutor();
 
-      await executor.execute(locate(document.operationIndex.get('formQuerystring')!), {
+      await executor.execute(locatorFor(document, 'formQuerystring'), {
         parameters: {
           'querystring.filter': {
             species: 'dog',
@@ -693,7 +700,7 @@ describe('OpenAPIOperationExecutor', function () {
     specify('should send a form querystring string as written', async function () {
       const { executor, requests } = makeExecutor();
 
-      await executor.execute(locate(document.operationIndex.get('formQuerystring')!), {
+      await executor.execute(locatorFor(document, 'formQuerystring'), {
         parameters: { 'querystring.filter': 'foo=a+%2B+b&bar=true' },
       });
 
@@ -703,7 +710,7 @@ describe('OpenAPIOperationExecutor', function () {
     specify('should percent-encode a JSON querystring next to a query API key', async function () {
       const { executor, requests } = makeExecutor();
 
-      await executor.execute(locate(document.operationIndex.get('jsonQuerystring')!), {
+      await executor.execute(locatorFor(document, 'jsonQuerystring'), {
         parameters: { 'querystring.q': { numbers: [1, 2], flag: null } },
         securities: { authorized: { key: 'K' } },
       });
@@ -717,7 +724,7 @@ describe('OpenAPIOperationExecutor', function () {
     specify('should percent-encode a querystring of another media type', async function () {
       const { executor, requests } = makeExecutor();
 
-      await executor.execute(locate(document.operationIndex.get('jsonPathQuerystring')!), {
+      await executor.execute(locatorFor(document, 'jsonPathQuerystring'), {
         parameters: { 'querystring.selector': '$.a.b[1:1]' },
       });
 
@@ -727,7 +734,7 @@ describe('OpenAPIOperationExecutor', function () {
     specify('should JSON-encode a querystring of a +json media type', async function () {
       const { executor, requests } = makeExecutor();
 
-      await executor.execute(locate(document.operationIndex.get('vndJSONQuerystring')!), {
+      await executor.execute(locatorFor(document, 'vndJSONQuerystring'), {
         parameters: { 'querystring.filter': { status: 'active' } },
       });
 
@@ -742,7 +749,7 @@ describe('OpenAPIOperationExecutor', function () {
       async function () {
         const { executor, requests } = makeExecutor();
 
-        await executor.execute(locate(document.operationIndex.get('jsonQuerystring')!), {
+        await executor.execute(locatorFor(document, 'jsonQuerystring'), {
           parameters: { 'querystring.filterParams': '{"a":1}' },
         });
 
@@ -753,7 +760,7 @@ describe('OpenAPIOperationExecutor', function () {
     specify('should apply a security scheme a requirement names by URI', async function () {
       const { executor, requests } = makeExecutor();
 
-      await executor.execute(locate(document.operationIndex.get('securedByURI')!), {
+      await executor.execute(locatorFor(document, 'securedByURI'), {
         securities: { authorized: { '#/components/securitySchemes/key': 'K' } },
       });
 
@@ -765,7 +772,7 @@ describe('OpenAPIOperationExecutor', function () {
       async function () {
         const { executor, requests } = makeExecutor();
 
-        await executor.execute(locate(document.operationIndex.get('securedElsewhere')!), {
+        await executor.execute(locatorFor(document, 'securedElsewhere'), {
           securities: {
             authorized: { 'auth.openapi.yaml#/components/securitySchemes/apiKey': 'SECRET' },
           },
@@ -780,7 +787,7 @@ describe('OpenAPIOperationExecutor', function () {
       async function () {
         const { executor, requests } = makeExecutor();
 
-        await executor.execute(locate(document.operationIndex.get('securedMissing')!), {
+        await executor.execute(locatorFor(document, 'securedMissing'), {
           securities: { authorized: { key: 'K' } },
         });
 
@@ -794,7 +801,7 @@ describe('OpenAPIOperationExecutor', function () {
         const { executor, requests } = makeExecutor();
 
         const thrown = await rejects(
-          executor.execute(locate(document.operationIndex.get('securedMissing')!), {
+          executor.execute(locatorFor(document, 'securedMissing'), {
             securities: {
               authorized: { 'missing.openapi.yaml#/components/securitySchemes/apiKey': 'SECRET' },
             },
@@ -816,9 +823,7 @@ describe('OpenAPIOperationExecutor', function () {
           respond: respondWith('{"id":1}\n{"id":2}\n', 'application/jsonl'),
         });
 
-        const response = await executor.execute(
-          locate(document.operationIndex.get('streamItems')!),
-        );
+        const response = await executor.execute(locatorFor(document, 'streamItems'));
 
         assert.deepEqual(response.body, [{ id: 1 }, { id: 2 }]);
       });
@@ -828,9 +833,7 @@ describe('OpenAPIOperationExecutor', function () {
           respond: respondWith('\u001e{"id":1}\n\u001e{"id":2}\n', 'application/json-seq'),
         });
 
-        const response = await executor.execute(
-          locate(document.operationIndex.get('streamRecords')!),
-        );
+        const response = await executor.execute(locatorFor(document, 'streamRecords'));
 
         assert.deepEqual(response.body, [{ id: 1 }, { id: 2 }]);
       });
@@ -843,9 +846,7 @@ describe('OpenAPIOperationExecutor', function () {
           ),
         });
 
-        const response = await executor.execute(
-          locate(document.operationIndex.get('streamEvents')!),
-        );
+        const response = await executor.execute(locatorFor(document, 'streamEvents'));
 
         assert.deepEqual(response.body, [
           { event: 'update', id: '7', data: 'first\nsecond' },
@@ -857,7 +858,7 @@ describe('OpenAPIOperationExecutor', function () {
     specify('should send an undeclared querystring string as written', async function () {
       const { executor, requests } = makeExecutor();
 
-      await executor.execute(locate(document.operationIndex.get('listPets')!), {
+      await executor.execute(locatorFor(document, 'listPets'), {
         parameters: { 'querystring.raw': 'a=1&b=2' },
       });
 
@@ -868,7 +869,7 @@ describe('OpenAPIOperationExecutor', function () {
       const { executor, requests } = makeExecutor();
 
       const thrown = await rejects(
-        executor.execute(locate(document.operationIndex.get('listPets')!), {
+        executor.execute(locatorFor(document, 'listPets'), {
           parameters: { 'querystring.raw': { a: 1 } },
         }),
         ClientError,
@@ -1635,9 +1636,8 @@ describe('OpenAPIOperationExecutor', function () {
 
     specify('should reject a bare caller entry that would displace the payload', async function () {
       // a bare `orderId` entry occupies the name the body payload is
-      // delivered under; the client consults bare names first, so it would
-      // silently displace the requestBody — reported instead of resolved
-      // either way.
+      // delivered under; the client would silently drop it in favor of the
+      // payload's qualified key — reported instead of resolved either way.
       const orderLocator = await locatorNormalizer2.normalizeOperationId('updateOrder', entry2);
       const { executor, requests } = makeExecutor();
 
