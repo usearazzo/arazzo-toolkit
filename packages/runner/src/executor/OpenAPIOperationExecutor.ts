@@ -474,8 +474,8 @@ class OpenAPIOperationExecutor {
     );
     this.#rejectCredentialsWithoutScheme(
       spec,
-      toValue(operation.meta.get('pointer')) as string,
-      buildOptions.securities,
+      normalizedOperation,
+      buildOptions.securities as OpenAPIOperationSecurities | undefined,
       locator,
     );
 
@@ -627,35 +627,28 @@ class OpenAPIOperationExecutor {
    */
   #rejectCredentialsWithoutScheme(
     spec: unknown,
-    pointer: string,
-    securities: unknown,
+    operation: OpenAPIOperationElement,
+    securities: OpenAPIOperationSecurities | undefined,
     locator: OpenAPIOperationLocator,
   ): void {
-    const authorized = isPlainObject(securities)
-      ? (securities as { authorized?: unknown }).authorized
-      : undefined;
-    if (!isPlainObject(authorized)) return;
-
-    const { security } = evaluateJSONPointer<{ security?: unknown }>(spec, pointer);
-    if (!Array.isArray(security)) return;
+    const authorized = securities?.authorized ?? {};
     const { components, securityDefinitions } = spec as {
       components?: { securitySchemes?: Record<string, unknown> };
       securityDefinitions?: Record<string, unknown>;
     };
     const schemes = components?.securitySchemes ?? securityDefinitions ?? {};
+    const requirements = (toValue(operation.security) ?? []) as Record<string, unknown>[];
 
-    for (const requirement of security) {
-      if (!isPlainObject(requirement)) continue;
-      for (const key of Object.keys(requirement)) {
-        if (Object.hasOwn(authorized, key) && !Object.hasOwn(schemes, key)) {
-          throw new ClientError(
-            `Credentials were given for security scheme "${key}", which resolves to no ` +
-              `Security Scheme Object in the OpenAPI document at "${locator.document.uri}"`,
-            { operationPath: locator.jsonPointer },
-          );
-        }
-      }
-    }
+    const key = requirements
+      .flatMap((requirement) => Object.keys(requirement))
+      .find((name) => Object.hasOwn(authorized, name) && !Object.hasOwn(schemes, name));
+    if (key === undefined) return;
+
+    throw new ClientError(
+      `Credentials were given for security scheme "${key}", which resolves to no ` +
+        `Security Scheme Object in the OpenAPI document at "${locator.document.uri}"`,
+      { operationPath: locator.jsonPointer },
+    );
   }
 
   /**
