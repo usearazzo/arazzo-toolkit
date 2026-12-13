@@ -1,0 +1,30 @@
+openapi: 3.2.0
+info:
+  title: Method tokens that need escaping in a JSON Pointer
+  version: 1.0.0
+paths:
+  /a:
+    $ref: '#/components/pathItems/A'
+    additionalOperations:
+      SYNC~1:
+        operationId: syncNextToRef
+        responses:
+          '200':
+            description: ok
+  /b:
+    $ref: '#/components/pathItems/B'
+components:
+  pathItems:
+    A:
+      get:
+        operationId: getA
+        responses:
+          '200':
+            description: ok
+    B:
+      additionalOperations:
+        MOVE~2:
+          operationId: moveInDefinition
+          responses:
+            '200':
+              description: ok

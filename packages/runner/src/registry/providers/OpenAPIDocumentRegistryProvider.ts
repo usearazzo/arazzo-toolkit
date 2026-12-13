@@ -11,6 +11,7 @@ import {
 import { UnmatchedResolverError } from '@speclynx/apidom-reference/configuration/empty';
 import { traverseAsync, type Path } from '@speclynx/apidom-traverse';
 import { toValue } from '@speclynx/apidom-core';
+import { compile, parse } from '@speclynx/apidom-json-pointer';
 
 import type {
   OpenAPIPathItemElement,
@@ -110,16 +111,16 @@ class OpenAPIDocumentRegistryProvider extends DocumentRegistryProvider {
         if (!isStringElement(pathItem.$ref)) return;
 
         // an operation written next to the `$ref` stays where it is written
-        const pointer = path.formatPath('jsonpointer');
-        const locate = (map: Element | undefined, prefix: string): void => {
+        const keys = path.getPathKeys().map(String);
+        const locate = (map: Element | undefined, prefix: string[]): void => {
           if (!isObjectElement(map)) return;
           map.forEach((value, key) => {
             if (value.element !== 'operation') return;
-            value.meta.set('json-pointer', `${prefix}/${toValue(key) as string}`);
+            value.meta.set('json-pointer', compile([...prefix, toValue(key) as string]));
           });
         };
-        locate(pathItem, pointer);
-        locate(pathItem.get('additionalOperations'), `${pointer}/additionalOperations`);
+        locate(pathItem, keys);
+        locate(pathItem.get('additionalOperations'), [...keys, 'additionalOperations']);
         path.replaceWith(await dereferenceOpenAPIElement(pathItem, dereferenceOptions));
       },
 
@@ -140,9 +141,12 @@ class OpenAPIDocumentRegistryProvider extends DocumentRegistryProvider {
           const pathItem = pathItemPath!.node as Element;
           const definition = toValue(pathItem.meta.get('ref-origin-pointer'));
           if (typeof definition === 'string') {
-            const relative = pointer.slice(pathItemPath!.formatPath('jsonpointer').length);
+            const relative = path.getPathKeys().slice(pathItemPath!.getPathKeys().length);
             operation.meta.set('ref-origin', toValue(pathItem.meta.get('ref-origin')));
-            operation.meta.set('json-pointer', `${definition}${relative}`);
+            operation.meta.set(
+              'json-pointer',
+              compile([...parse(definition).tree!, ...relative.map(String)]),
+            );
           } else {
             operation.meta.set('json-pointer', pointer);
           }
