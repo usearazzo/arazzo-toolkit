@@ -614,6 +614,41 @@ describe('OpenAPIOperationExecutor', function () {
     });
   });
 
+  context('given an undeclared querystring on OpenAPI 2.0 and 3.0', function () {
+    // neither version has an `in: querystring` location, so an Arazzo
+    // querystring parameter is always undeclared there and sent as written
+
+    specify('should send it on an OpenAPI 2.0 operation', async function () {
+      const document = (await new DocumentRegistry().acquire(
+        path.join(fixturesPath, 'petstore.openapi-2-0.json'),
+      )) as OpenAPIDocument;
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'getPetById'), {
+        parameters: { 'path.petId': 7, 'querystring.raw': 'a=1&b=2' },
+      });
+
+      assert.strictEqual(requests[0].url, 'https://petstore.swagger.io/v2/pet/7?a=1&b=2');
+    });
+
+    specify('should send it on an OpenAPI 3.0 operation', async function () {
+      const document = (await new DocumentRegistry().acquire(
+        path.join(fixturesPath, 'petstore.openapi.json'),
+      )) as OpenAPIDocument;
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'getInventory'), {
+        parameters: { 'querystring.raw': 'a=1&b=2' },
+        contextUrl: 'https://petstore3.swagger.io',
+      });
+
+      assert.strictEqual(
+        requests[0].url,
+        'https://petstore3.swagger.io/api/v3/store/inventory?a=1&b=2',
+      );
+    });
+  });
+
   context('OpenAPI 3.2', function () {
     let document: OpenAPIDocument;
 
