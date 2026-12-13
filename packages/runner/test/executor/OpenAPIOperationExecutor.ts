@@ -552,6 +552,43 @@ describe('OpenAPIOperationExecutor', function () {
       },
     );
 
+    context('given root-level security an operation inherits', function () {
+      let inheriting: OpenAPIDocument;
+      const inherited = (): OpenAPIOperationLocator => ({
+        document: inheriting,
+        jsonPointer: inheriting.operationIndex.get('inheritedSecurity')!,
+      });
+
+      before(async function () {
+        inheriting = (await new DocumentRegistry().acquire(
+          path.join(fixturesPath, 'openapi-3-2', 'inherited-security.openapi.yaml'),
+        )) as OpenAPIDocument;
+      });
+
+      specify(
+        'should apply an inherited Security Scheme given as a Reference Object',
+        async function () {
+          const { executor, requests } = makeExecutor();
+
+          await executor.execute(inherited(), { securities: { authorized: { refKey: 'R' } } });
+
+          assert.strictEqual(requests[0].headers['X-Ref-Key'], 'R');
+        },
+      );
+
+      specify('should apply an inherited security scheme a URI key names', async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(inherited(), {
+          securities: {
+            authorized: { 'auth.openapi.yaml#/components/securitySchemes/apiKey': 'SECRET' },
+          },
+        });
+
+        assert.strictEqual(requests[0].headers['X-API-Key'], 'SECRET');
+      });
+    });
+
     specify('should apply a security scheme inherited from the document root', async function () {
       const { executor, requests } = makeExecutor();
 

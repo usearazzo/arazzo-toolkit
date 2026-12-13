@@ -1,0 +1,24 @@
+openapi: 3.2.0
+info:
+  title: Root-level security inherited by an operation
+  version: 1.0.0
+servers:
+  - url: https://api.example.com
+security:
+  - refKey: []
+  - 'auth.openapi.yaml#/components/securitySchemes/apiKey': []
+components:
+  securitySchemes:
+    refKey:
+      $ref: '#/components/securitySchemes/real'
+    real:
+      type: apiKey
+      in: header
+      name: X-Ref-Key
+paths:
+  /inherited:
+    get:
+      operationId: inheritedSecurity
+      responses:
+        '200':
+          description: ok
