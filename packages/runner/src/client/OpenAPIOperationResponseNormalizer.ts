@@ -1,4 +1,4 @@
-import { parse, type MediaType } from '@swaggerexpert/media-types';
+import { parse } from '@swaggerexpert/media-types';
 
 // @ts-expect-error vendored swagger-client bundle has no type declarations
 import { deserializeResponse } from '../vendor/swagger-client.mjs';
@@ -71,76 +71,10 @@ class OpenAPIOperationResponseNormalizer {
       status: deserialized.status as number,
       statusText: deserialized.statusText as string,
       headers,
-      body:
-        mediaType !== undefined && text !== undefined
-          ? (this.#readSequence(text, mediaType) ?? deserialized.body)
-          : deserialized.body,
+      body: deserialized.body,
       content: text ?? bytes,
       request,
     });
-  }
-
-  /**
-   * The complete content of a sequential media type as the array of its items,
-   * as OpenAPI 3.2 maps it into the JSON data model ("Sequential Media Types"):
-   * JSON Lines and NDJSON hold one JSON value per line, a JSON text sequence
-   * (RFC 7464, `application/json-seq` and `+json-seq`) one per record, and an
-   * event stream its events. `undefined` for any other media type, or when an
-   * item is not valid JSON, which leaves the body to the deserializer.
-   */
-  #readSequence(text: string, mediaType: MediaType): unknown[] | undefined {
-    const essence = `${mediaType.type}/${mediaType.subtype}`.toLowerCase();
-    if (essence === 'text/event-stream') return this.#readEventStream(text);
-
-    let items: string[];
-    if (essence === 'application/jsonl' || essence === 'application/x-ndjson') {
-      items = text.split(/\r?\n/);
-    } else if (
-      mediaType.subtype.toLowerCase() === 'json-seq' ||
-      mediaType.suffix?.toLowerCase() === 'json-seq'
-    ) {
-      items = text.split('\u001e');
-    } else {
-      return undefined;
-    }
-    try {
-      return items.filter((item) => item.trim() !== '').map((item) => JSON.parse(item) as unknown);
-    } catch {
-      return undefined;
-    }
-  }
-
-  /**
-   * The events of a `text/event-stream` body, parsed as the HTML Server-Sent
-   * Events specification says, which OpenAPI 3.2 requires: comments and
-   * unknown fields are ignored, `data` lines join with a line feed, `retry`
-   * counts only as ASCII digits and becomes a number, and an event without
-   * data, or one the stream ends before completing, is not dispatched.
-   */
-  #readEventStream(text: string): Record<string, unknown>[] {
-    const events: Record<string, unknown>[] = [];
-    let event: Record<string, unknown> = {};
-    let data: string[] = [];
-
-    for (const line of text.replace(/^\ufeff/, '').split(/\r\n|\r|\n/)) {
-      if (line === '') {
-        if (data.length > 0) events.push({ ...event, data: data.join('\n') });
-        event = {};
-        data = [];
-        continue;
-      }
-      if (line.startsWith(':')) continue;
-
-      const colon = line.indexOf(':');
-      const field = colon === -1 ? line : line.slice(0, colon);
-      const value = colon === -1 ? '' : line.slice(colon + 1).replace(/^ /, '');
-      if (field === 'data') data.push(value);
-      else if (field === 'event') event.event = value;
-      else if (field === 'id' && !value.includes('\u0000')) event.id = value;
-      else if (field === 'retry' && /^[0-9]+$/.test(value)) event.retry = Number(value);
-    }
-
-    return events;
   }
 
   /**

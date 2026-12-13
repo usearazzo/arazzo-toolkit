@@ -1,0 +1,74 @@
+diff --git a/es/http/serializers/response/index.js b/es/http/serializers/response/index.js
+index 1168c7d..b343224 100644
+--- a/es/http/serializers/response/index.js
++++ b/es/http/serializers/response/index.js
+@@ -1,7 +1,68 @@
+ import _includesInstanceProperty from "@babel/runtime-corejs3/core-js-stable/instance/includes";
+ import jsYaml from 'js-yaml';
+-export const shouldDownloadAsText = (contentType = '') => /(json|xml|yaml|text)\b/.test(contentType);
++import { parse as parseMediaType } from '@swaggerexpert/media-types';
++import { createParser } from 'eventsource-parser';
++
++// OpenAPI 3.2 sequential media types: a repeating structure with no envelope,
++// mapped into the JSON data model as the array of its items
++const sequentialKind = (contentType = '') => {
++  let tree;
++  try {
++    tree = parseMediaType(contentType, {
++      type: 'media-type'
++    }).tree;
++  } catch {
++    return undefined;
++  }
++  if (!tree) return undefined;
++  const essence = `${tree.type}/${tree.subtype}`.toLowerCase();
++  if (essence === 'text/event-stream') return 'event-stream';
++  if (essence === 'application/jsonl' || essence === 'application/x-ndjson') return 'json-lines';
++  if (tree.subtype.toLowerCase() === 'json-seq' || tree.suffix?.toLowerCase() === 'json-seq') return 'json-seq';
++  return undefined;
++};
++
++// Server-Sent Events, parsed per the HTML specification; `retry` is a
++// connection setting there, but OpenAPI 3.2 models it on the event
++function parseEventStream(body) {
++  const events = [];
++  let retry;
++  const parser = createParser({
++    onRetry: value => {
++      retry = value;
++    },
++    onEvent: ({
++      event,
++      id,
++      data
++    }) => {
++      events.push({
++        ...(event === undefined ? {} : {
++          event
++        }),
++        ...(id === undefined ? {} : {
++          id
++        }),
++        ...(retry === undefined ? {} : {
++          retry
++        }),
++        data
++      });
++      retry = undefined;
++    }
++  });
++  parser.feed(body);
++  return events;
++}
++function parseSequence(body, kind) {
++  if (kind === 'event-stream') return parseEventStream(body);
++  const items = kind === 'json-lines' ? body.split(/\r?\n/) : body.split('\u001e');
++  return items.filter(item => item.trim() !== '').map(item => JSON.parse(item));
++}
++export const shouldDownloadAsText = (contentType = '') => /(json|xml|yaml|text)\b/.test(contentType) || sequentialKind(contentType) !== undefined;
+ function parseBody(body, contentType) {
++  const kind = sequentialKind(contentType);
++  if (kind !== undefined) return parseSequence(body, kind);
+   if (contentType) {
+     if (contentType.indexOf('application/json') === 0 || contentType.indexOf('+json') > 0) {
+       return JSON.parse(body);
