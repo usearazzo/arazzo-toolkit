@@ -1,5 +1,46 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { minimizeTrait } from './traits.config.js';
+
+// the patched text of every swagger-client file a patch in
+// swagger-client-patches/ touches, keyed by the installed file's path: the
+// patches apply, in order, to scratch copies of those files, so the installed
+// package is never modified. See swagger-client-patches/BUILDING.md.
+const patchSwaggerClient = () => {
+  const root = path.dirname(createRequire(import.meta.url).resolve('swagger-client/package.json'));
+  const directory = path.resolve('./config/webpack/swagger-client-patches');
+  const patches = fs
+    .readdirSync(directory)
+    .filter((file) => file.endsWith('.patch'))
+    .sort()
+    .map((file) => path.join(directory, file));
+  const touched = new Set(
+    patches.flatMap((patch) =>
+      [...fs.readFileSync(patch, 'utf8').matchAll(/^\+\+\+ b\/(.+)$/gm)].map(([, file]) => file),
+    ),
+  );
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'swagger-client-patches-'));
+  try {
+    for (const file of touched) {
+      fs.mkdirSync(path.dirname(path.join(scratch, file)), { recursive: true });
+      fs.copyFileSync(path.join(root, file), path.join(scratch, file));
+    }
+    execFileSync('git', ['apply', ...patches], { cwd: scratch, stdio: 'inherit' });
+    return Object.fromEntries(
+      [...touched].map((file) => [
+        path.join(root, file),
+        fs.readFileSync(path.join(scratch, file), 'utf8'),
+      ]),
+    );
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+};
+
+const patchedFiles = patchSwaggerClient();
 
 // externalize SpecLynx ApiDOM — resolved at runtime by the consumer. Externals
 // match the request as written, before resolve.alias, so redirects happen here.
@@ -49,6 +90,14 @@ const swaggerClientExecuteES = {
   externals: [externalizeSpecLynx('module')],
   module: {
     rules: [
+      {
+        enforce: 'pre',
+        include: Object.keys(patchedFiles),
+        use: {
+          loader: path.resolve('./config/webpack/swagger-client-patch-loader.cjs'),
+          options: { files: patchedFiles },
+        },
+      },
       {
         test: /\.js$/,
         include: [path.resolve('./node_modules/swagger-client')],

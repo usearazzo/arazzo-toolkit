@@ -117,12 +117,12 @@ interface AssembledSpec {
  * it can still be delivered to.
  */
 interface UndeclaredParameter {
-  readonly location: 'header' | 'query' | 'cookie' | 'path';
+  readonly location: 'header' | 'query' | 'cookie' | 'path' | 'querystring';
   readonly name: string;
   readonly value: unknown;
 }
 
-const UNDECLARED_LOCATIONS = new Set(['header', 'query', 'cookie', 'path']);
+const UNDECLARED_LOCATIONS = new Set(['header', 'query', 'cookie', 'path', 'querystring']);
 
 // the header parameters OpenAPI 3 says SHALL be ignored, which buildRequest drops
 const IGNORED_HEADERS = new Set(['accept', 'authorization', 'content-type']);
@@ -471,7 +471,7 @@ class OpenAPIOperationExecutor {
 
     const undeclared = this.#undeclaredParameters(buildOptions.parameters, normalizedOperation);
     const spec = assembled.toJSON() as AssembledSpec;
-    this.#declareQueryAndPathParameters(
+    this.#declareURLParameters(
       spec,
       undeclared,
       toValue(operation.meta.get('path')) as string,
@@ -575,7 +575,7 @@ class OpenAPIOperationExecutor {
 
   /**
    * The `{in}.{name}`-keyed parameters (see {@link ParameterDelivery}) in a
-   * header, query, cookie or path location that the operation does not
+   * header, query, cookie, path or querystring location that the operation does not
    * declare. `buildRequest` delivers only what the operation declares, yet a
    * step's parameters are what its author asked to send — an `Authorization`
    * header carrying a token from an earlier step most of all, which OpenAPI 3
@@ -618,14 +618,15 @@ class OpenAPIOperationExecutor {
   }
 
   /**
-   * Declares the undeclared query and path parameters on the assembled
-   * operation, so `buildRequest` serializes and encodes them as it does
-   * declared ones. A path parameter is declared only when the path has its
-   * `{name}` template expression; otherwise there is nowhere to put it, and
+   * Declares the undeclared query, path and querystring parameters on the
+   * assembled operation, so `buildRequest` serializes and encodes them as it
+   * does declared ones. A path parameter is declared only when the path has
+   * its `{name}` template expression; otherwise there is nowhere to put it, and
    * that authoring error throws {@link ClientError} rather than sending a
-   * request without it.
+   * request without it. A querystring parameter is declared without `content`,
+   * so only a string, taken as an already serialized query string, can be sent.
    */
-  #declareQueryAndPathParameters(
+  #declareURLParameters(
     spec: AssembledSpec,
     undeclared: readonly UndeclaredParameter[],
     path: string,
@@ -637,6 +638,10 @@ class OpenAPIOperationExecutor {
     const operation = isAdditional ? pathItem.additionalOperations![method]! : pathItem[method]!;
     const isSwagger = isSwaggerElement(locator.document.parseResult.api);
     for (const { location, name } of undeclared) {
+      if (location === 'querystring') {
+        (operation.parameters ??= []).push({ name, in: location });
+        continue;
+      }
       if (location !== 'query' && location !== 'path') continue;
       if (location === 'path' && !path.includes(`{${name}}`)) {
         throw new ClientError(
@@ -866,8 +871,7 @@ class OpenAPIOperationExecutor {
    * would silently outrank the payload at the client's bare-first lookup —
    * both wrong for somebody, so the ambiguity is reported instead. Such an
    * entry can come from a direct caller mixing bare parameters with a request
-   * body, or from the runner's own pipeline: the parameter resolver keeps a
-   * `querystring` parameter under its bare name.
+   * body.
    */
   #adaptRequestBody(
     buildOptions: Record<string, unknown>,

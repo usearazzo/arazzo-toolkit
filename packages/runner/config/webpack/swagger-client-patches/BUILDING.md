@@ -1,0 +1,25 @@
+# swagger-client patches
+
+`src/vendor/swagger-client.{mjs,cjs}` is built by `npm run build:swagger-client` from the installed
+[swagger-client](https://github.com/swagger-api/swagger-js) (`3.39.0`) with the patches in this directory applied, in
+order:
+
+| Patch | Source | Fixes |
+|---|---|---|
+| `0001-querystring-parameter.patch` | — | OpenAPI 3.2 `in: querystring` parameters being dropped: no parameter builder serializes them. Adds one, encoding a `application/x-www-form-urlencoded` value like a form request body (honoring its Encoding Objects, with an array property sent one item at a time by default) and percent-encoding any other media type as one value, and appends the result to the URL after the query is merged. |
+
+The installed package is never modified. `config/webpack/swagger-client.config.js` copies the files the patches touch
+into a scratch directory, applies the patches there with `git apply`, and `swagger-client-patch-loader.cjs` hands webpack
+the patched text in place of each installed file, at the installed file's path, so its imports resolve as installed.
+
+Patches are against the package as published (`es/`), with paths relative to its root. To change one, copy the files it
+touches from `node_modules/swagger-client` into `a/` and `b/`, edit `b/`, and regenerate it:
+
+```sh
+ $ git diff --no-index a b > 0001-querystring-parameter.patch
+```
+
+then strip the extra `a/` and `b/` directory from the paths in its header lines.
+
+When bumping swagger-client, run `npm run build:swagger-client`: a patch that no longer applies fails the build with
+`git apply`'s error. Once a fix ships upstream, delete its patch.

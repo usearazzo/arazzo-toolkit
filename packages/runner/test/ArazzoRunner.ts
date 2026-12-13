@@ -204,6 +204,19 @@ describe('ArazzoRunner', function () {
       },
     );
 
+    specify('should send an OpenAPI 3.2 querystring step parameter', async function () {
+      const calls: OpenAPIOperationRequest[] = [];
+      const runner = await ArazzoRunner.load(
+        path.join(fixturesPath, 'openapi-3-2', 'workflow.arazzo.yaml'),
+        { httpClient: makeHTTPClient(calls) },
+      );
+
+      const result = await runner.execute('filterPets');
+
+      assert.strictEqual(result.status, 'completed');
+      assert.strictEqual(calls[0].url, 'https://api.example.com/v1/form?species=dog&tags=a&tags=b');
+    });
+
     specify('should run the first workflow of a duplicated workflowId', async function () {
       const calls: OpenAPIOperationRequest[] = [];
       const runner = await ArazzoRunner.load(duplicatePath, { httpClient: makeHTTPClient(calls) });

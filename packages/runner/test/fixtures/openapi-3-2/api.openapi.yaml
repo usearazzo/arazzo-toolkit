@@ -39,7 +39,59 @@ paths:
             description: ok
   /pets/{petId}:
     $ref: '#/components/pathItems/Pet'
+  /form:
+    get:
+      operationId: formQuerystring
+      parameters:
+        - name: filter
+          in: querystring
+          content:
+            application/x-www-form-urlencoded:
+              schema:
+                type: object
+              encoding:
+                piped:
+                  style: pipeDelimited
+                  explode: false
+                joined:
+                  explode: false
+      responses:
+        '200':
+          description: ok
+  /json:
+    get:
+      operationId: jsonQuerystring
+      security:
+        - key: []
+      parameters:
+        - name: q
+          in: querystring
+          content:
+            application/json:
+              schema:
+                type: object
+      responses:
+        '200':
+          description: ok
+  /jsonpath:
+    get:
+      operationId: jsonPathQuerystring
+      parameters:
+        - name: selector
+          in: querystring
+          content:
+            application/jsonpath:
+              schema:
+                type: string
+      responses:
+        '200':
+          description: ok
 components:
+  securitySchemes:
+    key:
+      type: apiKey
+      in: query
+      name: api_key
   pathItems:
     Pet:
       get:

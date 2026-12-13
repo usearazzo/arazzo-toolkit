@@ -1,19 +1,9 @@
 /**
- * A key starting with an `in` value the client builds qualified keys from —
- * the OpenAPI locations, including OpenAPI 2.0's `formData` and `body`. The
- * client qualifies whatever `in` an operation declares, so a non-standard one
- * is not covered.
- */
-const QUALIFIED_KEY = /^(?:path|query|header|cookie|formData|body)\./;
-
-/**
- * The outcome of claiming a delivery key: `claimed` for a first claim,
- * `duplicate` when the same `(name, in)` parameter claims its key again,
- * `collision` when a *different* parameter produces an already-claimed key,
- * and `misaddressed` when a bare key has the shape of a qualified one.
+ * The outcome of claiming a delivery key: `claimed` for a first claim, and
+ * `duplicate` when the same `(name, in)` parameter claims its key again.
  * @internal
  */
-export type ParameterClaimOutcome = 'claimed' | 'duplicate' | 'collision' | 'misaddressed';
+export type ParameterClaimOutcome = 'claimed' | 'duplicate';
 
 /**
  * A parameter claim: the delivery key the `(location, name)` pair encodes to,
@@ -32,81 +22,43 @@ export interface ParameterClaim {
  * The client accepts two key shapes in its `parameters` map and, for each
  * parameter the operation declares, consults the bare `name` *before* the
  * qualified `'{in}.{name}'` key (deminified from the vendored bundle:
- * `r = m[e.name]; if (r === undefined) r = m[`${e.in}.${e.name}`]`). Two
- * consequences shape everything that feeds the map:
+ * `r = m[e.name]; if (r === undefined) r = m[`${e.in}.${e.name}`]`). A bare
+ * key silently outranks the qualified keys of every declared parameter
+ * bearing that name, so every location is delivered under its qualified key —
+ * which is also what lets parameters differing only in their location coexist:
+ * the client builds the same key from the declared parameter and matches it
+ * verbatim, never splitting it, so dots in a name are safe. Arazzo's
+ * `querystring` is OpenAPI 3.2's `in: querystring`, which the vendored client
+ * addresses through a local patch (see
+ * `config/webpack/swagger-client-patches/BUILDING.md`).
  *
- * - qualified keys are what let parameters differing only in their location
- *   coexist — the client builds the same key from the declared parameter and
- *   matches it verbatim, never splitting it, so dots in a name are safe;
- * - a bare key silently outranks the qualified keys of every declared
- *   parameter bearing that name, so nothing may emit one for a location the
- *   client can address.
- *
- * Arazzo's `querystring` is the one location the client cannot address — it
- * names no OpenAPI location — so it keeps the bare name, which can still
- * reach a same-named declared parameter. Every other location is qualified,
- * including an unrecognized one: an unmatched qualified key is inert, where a
- * bare one would capture.
- *
- * Keys are claimed first-wins. The scheme is not injective, so the map also
- * discriminates a genuine duplicate from a collision of two different
- * parameters on one key: given a key, the claimant's name is determined by
- * its location (the key embeds the name, or is the name), so the location
- * alone identifies the claimant. A bare key and a qualified key sharing one
- * name are a collision too, even though the keys differ — the client consults
- * the bare name first for every declared parameter bearing it, so the bare
- * entry would silently capture the qualified one.
- *
- * A bare key that starts with a location the client qualifies keys with
- * (`querystring` named `header.X-Foo`) is misaddressed even when it claims
- * alone: the client matches it as the qualified key of every declared
- * parameter that location and the rest of the name identify, so the value
- * would reach the header `X-Foo` — and `OpenAPIOperationExecutor` reads such
- * a key the same way when it delivers undeclared parameters. What to do about
- * a collision or a misaddressed key is the caller's policy — the map only
- * reports it.
+ * Keys are claimed first-wins. No location contains a dot, so a key names
+ * exactly one `(location, name)` pair, and a second claim on it is always the
+ * same parameter again.
  *
  * Diff this against the vendored bundle's lookup when bumping swagger-client.
  * @internal
  */
 class ParameterDelivery {
   /**
-   * The key a `(location, name)` pair is delivered under — `'{in}.{name}'`,
-   * or the bare name for `querystring`. See the class doc for why.
+   * The key a `(location, name)` pair is delivered under: `'{in}.{name}'`.
    */
   static keyFor(location: string, name: string): string {
-    return location === 'querystring' ? name : `${location}.${name}`;
+    return `${location}.${name}`;
   }
 
   readonly #values: Record<string, unknown> = {};
-  readonly #claimedBy = new Map<string, string>();
-  readonly #bareNames = new Set<string>();
-  readonly #qualifiedNames = new Set<string>();
+  readonly #claimed = new Set<string>();
 
   /**
    * Claims the delivery key for a `(location, name)` pair, first-wins.
    * Only a `claimed` outcome entitles the caller to {@link ParameterDelivery.set}
-   * the key; a `duplicate` means the same parameter already holds it, and a
-   * `collision` means a different parameter does — on the same key, or across
-   * a bare/qualified pair sharing the name (see the class doc). A
-   * `misaddressed` bare key is never claimed.
+   * the key; a `duplicate` means the same parameter already holds it.
    */
   claim(location: string, name: string): ParameterClaim {
     const key = ParameterDelivery.keyFor(location, name);
-    const bare = key === name;
-    if (bare && QUALIFIED_KEY.test(name)) return { key, outcome: 'misaddressed' };
-
-    const claimant = this.#claimedBy.get(key);
-    if (claimant !== undefined) {
-      return { key, outcome: claimant === location ? 'duplicate' : 'collision' };
-    }
-
-    if (bare ? this.#qualifiedNames.has(name) : this.#bareNames.has(name)) {
-      return { key, outcome: 'collision' };
-    }
-
-    (bare ? this.#bareNames : this.#qualifiedNames).add(name);
-    this.#claimedBy.set(key, location);
+    if (this.#claimed.has(key)) return { key, outcome: 'duplicate' };
+    this.#claimed.add(key);
     return { key, outcome: 'claimed' };
   }
 

@@ -475,7 +475,7 @@ describe('OpenAPIOperationExecutor', function () {
     });
   });
 
-  context('OpenAPI 3.2 methods', function () {
+  context('OpenAPI 3.2', function () {
     let document: OpenAPIDocument;
     const locate = (jsonPointer: string): OpenAPIOperationLocator => ({ document, jsonPointer });
 
@@ -542,6 +542,86 @@ describe('OpenAPIOperationExecutor', function () {
 
       assert.strictEqual(requests[0].method, 'PURGE');
       assert.strictEqual(requests[0].url, 'https://api.example.com/v1/pets/7');
+    });
+
+    specify('should encode a form querystring by its Encoding Objects', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locate(document.operationIndex.get('formQuerystring')!), {
+        parameters: {
+          'querystring.filter': {
+            species: 'dog',
+            tags: ['a', 'b'],
+            piped: ['x', 'y'],
+            joined: [1, 2],
+            nested: { age: 3 },
+          },
+        },
+      });
+
+      assert.strictEqual(
+        requests[0].url,
+        'https://api.example.com/v1/form?species=dog&tags=a&tags=b&piped=x|y&joined=1,2' +
+          '&nested=%7B%22age%22%3A3%7D',
+      );
+    });
+
+    specify('should send a form querystring string as written', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locate(document.operationIndex.get('formQuerystring')!), {
+        parameters: { 'querystring.filter': 'foo=a+%2B+b&bar=true' },
+      });
+
+      assert.strictEqual(requests[0].url, 'https://api.example.com/v1/form?foo=a+%2B+b&bar=true');
+    });
+
+    specify('should percent-encode a JSON querystring next to a query API key', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locate(document.operationIndex.get('jsonQuerystring')!), {
+        parameters: { 'querystring.q': { numbers: [1, 2], flag: null } },
+        securities: { authorized: { key: 'K' } },
+      });
+
+      assert.strictEqual(
+        requests[0].url,
+        'https://api.example.com/v1/json?api_key=K&%7B%22numbers%22%3A%5B1%2C2%5D%2C%22flag%22%3Anull%7D',
+      );
+    });
+
+    specify('should percent-encode a querystring of another media type', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locate(document.operationIndex.get('jsonPathQuerystring')!), {
+        parameters: { 'querystring.selector': '$.a.b[1:1]' },
+      });
+
+      assert.strictEqual(requests[0].url, 'https://api.example.com/v1/jsonpath?%24.a.b%5B1%3A1%5D');
+    });
+
+    specify('should send an undeclared querystring string as written', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locate(document.operationIndex.get('listPets')!), {
+        parameters: { 'querystring.raw': 'a=1&b=2' },
+      });
+
+      assert.strictEqual(requests[0].url, 'https://api.example.com/v1/pets?a=1&b=2');
+    });
+
+    specify('should throw ClientError for an undeclared querystring object', async function () {
+      const { executor, requests } = makeExecutor();
+
+      const thrown = await rejects(
+        executor.execute(locate(document.operationIndex.get('listPets')!), {
+          parameters: { 'querystring.raw': { a: 1 } },
+        }),
+        ClientError,
+      );
+
+      assert.match(((thrown as ClientError).cause as Error).message, /must be a string/);
+      assert.strictEqual(requests.length, 0);
     });
   });
 
