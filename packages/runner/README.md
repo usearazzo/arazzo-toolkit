@@ -153,15 +153,16 @@ The example above is the happy path. Everything else is on [usearazzo.com](https
 
 Arazzo documents:
 
-- [Arazzo 1.0.0](https://spec.openapis.org/arazzo/v1.0.0)
-- [Arazzo 1.0.1](https://spec.openapis.org/arazzo/v1.0.1)
 - [Arazzo 1.1.0](https://spec.openapis.org/arazzo/v1.1.0)
+- [Arazzo 1.0.1](https://spec.openapis.org/arazzo/v1.0.1)
+- [Arazzo 1.0.0](https://spec.openapis.org/arazzo/v1.0.0)
 
 OpenAPI documents, as source descriptions:
 
-- [OpenAPI 2.0](https://spec.openapis.org/oas/v2.0)
-- [OpenAPI 3.0.x](https://spec.openapis.org/oas/v3.0.4)
+- [OpenAPI 3.2.x](https://spec.openapis.org/oas/v3.2.0)
 - [OpenAPI 3.1.x](https://spec.openapis.org/oas/v3.1.2)
+- [OpenAPI 3.0.x](https://spec.openapis.org/oas/v3.0.4)
+- [OpenAPI 2.0](https://spec.openapis.org/oas/v2.0)
 
 ## Part of the Arazzo Toolkit
 

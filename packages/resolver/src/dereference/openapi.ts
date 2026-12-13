@@ -72,7 +72,7 @@ export const defaultOptions: Options = {
  *
  * This function resolves all JSON References ($ref) in the OpenAPI Document.
  *
- * Supports OpenAPI 2.0 (Swagger), OpenAPI 3.0.x, OpenAPI 3.1.x, and OpenAPI 3.2.x.
+ * Supports OpenAPI 3.2.x, OpenAPI 3.1.x, OpenAPI 3.0.x, and OpenAPI 2.0 (Swagger).
  *
  * @param uri - A file system path or HTTP(S) URL to the OpenAPI Document
  * @param options - Reference options (uses defaultOptions when not provided)

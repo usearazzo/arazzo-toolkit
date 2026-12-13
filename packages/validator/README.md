@@ -136,9 +136,9 @@ The examples above are the happy path. Everything else is on [usearazzo.com](htt
 
 ## Supported versions
 
-- [Arazzo 1.0.0](https://spec.openapis.org/arazzo/v1.0.0)
-- [Arazzo 1.0.1](https://spec.openapis.org/arazzo/v1.0.1)
 - [Arazzo 1.1.0](https://spec.openapis.org/arazzo/v1.1.0)
+- [Arazzo 1.0.1](https://spec.openapis.org/arazzo/v1.0.1)
+- [Arazzo 1.0.0](https://spec.openapis.org/arazzo/v1.0.0)
 
 ## Part of the Arazzo Toolkit
 
