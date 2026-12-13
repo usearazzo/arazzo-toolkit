@@ -684,6 +684,53 @@ describe('OpenAPIOperationExecutor', function () {
       },
     );
 
+    context('given a sequential media type response', function () {
+      const respondWith = (body: string, contentType: string) => () =>
+        new Response(body, { status: 200, headers: { 'content-type': contentType } });
+
+      specify('should read application/jsonl as an array of its lines', async function () {
+        const { executor } = makeExecutor({
+          respond: respondWith('{"id":1}\n{"id":2}\n', 'application/jsonl'),
+        });
+
+        const response = await executor.execute(
+          locate(document.operationIndex.get('streamItems')!),
+        );
+
+        assert.deepEqual(response.body, [{ id: 1 }, { id: 2 }]);
+      });
+
+      specify('should read application/json-seq as an array of its records', async function () {
+        const { executor } = makeExecutor({
+          respond: respondWith('\u001e{"id":1}\n\u001e{"id":2}\n', 'application/json-seq'),
+        });
+
+        const response = await executor.execute(
+          locate(document.operationIndex.get('streamRecords')!),
+        );
+
+        assert.deepEqual(response.body, [{ id: 1 }, { id: 2 }]);
+      });
+
+      specify('should read text/event-stream as an array of its parsed events', async function () {
+        const { executor } = makeExecutor({
+          respond: respondWith(
+            ': comment\nevent: update\nid: 7\ndata: first\ndata: second\n\nretry: 3000\ndata: {"done":true}\n\n',
+            'text/event-stream',
+          ),
+        });
+
+        const response = await executor.execute(
+          locate(document.operationIndex.get('streamEvents')!),
+        );
+
+        assert.deepEqual(response.body, [
+          { event: 'update', id: '7', data: 'first\nsecond' },
+          { retry: 3000, data: '{"done":true}' },
+        ]);
+      });
+    });
+
     specify('should send an undeclared querystring string as written', async function () {
       const { executor, requests } = makeExecutor();
 

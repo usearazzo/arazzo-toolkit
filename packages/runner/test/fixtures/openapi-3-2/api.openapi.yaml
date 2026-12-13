@@ -126,6 +126,36 @@ paths:
       responses:
         '200':
           description: ok
+  /items:
+    get:
+      operationId: streamItems
+      responses:
+        '200':
+          description: one JSON value per line
+          content:
+            application/jsonl:
+              itemSchema:
+                type: object
+  /records:
+    get:
+      operationId: streamRecords
+      responses:
+        '200':
+          description: RFC 7464 JSON text sequence
+          content:
+            application/json-seq:
+              itemSchema:
+                type: object
+  /events:
+    get:
+      operationId: streamEvents
+      responses:
+        '200':
+          description: Server-Sent Events
+          content:
+            text/event-stream:
+              itemSchema:
+                type: object
 components:
   securitySchemes:
     key:
