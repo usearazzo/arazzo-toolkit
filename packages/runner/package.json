@@ -121,7 +121,7 @@
     "@swaggerexpert/arazzo-runtime-expression": "^3.4.0",
     "@swaggerexpert/cookie": "^2.2.0",
     "@swaggerexpert/json-pointer": "^3.0.3",
-    "@swaggerexpert/jsonpath": "^4.1.0",
+    "@swaggerexpert/jsonpath": "^5.0.0",
     "@swaggerexpert/media-types": "^1.0.3",
     "@usearazzo/parser": "1.0.1-alpha.47",
     "@usearazzo/resolver": "1.0.1-alpha.47",
