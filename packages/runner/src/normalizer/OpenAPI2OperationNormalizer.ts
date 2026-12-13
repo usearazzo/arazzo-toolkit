@@ -1,5 +1,5 @@
 import { toValue } from '@speclynx/apidom-core';
-import { isArrayElement } from '@speclynx/apidom-datamodel';
+import { cloneShallow, isArrayElement } from '@speclynx/apidom-datamodel';
 import { dereferenceOpenAPIElement, defaultDereferenceOpenAPIOptions } from '@usearazzo/resolver';
 import {
   mergeOptions,
@@ -108,7 +108,12 @@ class OpenAPI2OperationNormalizer {
 
     // preparing data for normalization by lazy dereferencing
     const entry = document.parseResult.api as SwaggerElement;
-    const operationDeref = await this.#dereferenceOperation(operation, document);
+    // security inherited from the root joins the operation before it is
+    // dereferenced, so one pass attaches `securityScheme` meta to every key;
+    // the shallow clone leaves the parsed document's operation as written
+    const effective = cloneShallow(operation);
+    refractorPluginNormalizeSecurityRequirements.inheritSecurityToOperation(effective, entry);
+    const operationDeref = await this.#dereferenceOperation(effective, document);
 
     // dereferencing Path Item Parameter Object references
     if (isArrayElement(pathItem.parameters)) {
@@ -117,14 +122,6 @@ class OpenAPI2OperationNormalizer {
 
     // normalization (mutable) — no servers in OpenAPI 2.0
     refractorPluginNormalizeParameters.inheritParametersToOperation(operationDeref, pathItem);
-    // security inherited from the root is copied as written, so it is
-    // dereferenced on its own for its keys to carry `securityScheme` meta too
-    const ownSecurity = operationDeref.security;
-    refractorPluginNormalizeSecurityRequirements.inheritSecurityToOperation(operationDeref, entry);
-    if (ownSecurity === undefined && isArrayElement(operationDeref.security)) {
-      operationDeref.security = await this.#dereferenceSecurity(operationDeref.security, document);
-    }
-
     return operationDeref;
   }
 
@@ -150,32 +147,6 @@ class OpenAPI2OperationNormalizer {
       throw new NormalizationError(
         `Failed to dereference Operation("${toValue(operation.operationId)}") in OpenAPI 2.0 document at "${document.uri}"`,
         { cause: error, operationId: toValue(operation.operationId), uri: document.uri },
-      );
-    }
-  }
-
-  async #dereferenceSecurity(
-    security: NonNullable<OperationElement['security']>,
-    document: OpenAPIDocument,
-  ): Promise<OperationElement['security']> {
-    try {
-      return (await dereferenceOpenAPIElement(
-        security,
-        mergeOptions(
-          defaultDereferenceOpenAPIOptions as ApiDOMReferenceOptions,
-          mergeOptions(this.#options, {
-            resolve: { baseURI: document.uri },
-            dereference: {
-              strategyOpts: { parseResult: document.parseResult },
-              continueOnError: skipUnresolvableSecurityRequirement,
-            },
-          }),
-        ),
-      )) as OperationElement['security'];
-    } catch (error: unknown) {
-      throw new NormalizationError(
-        `Failed to dereference security requirements in OpenAPI 2.0 document at "${document.uri}"`,
-        { cause: error, uri: document.uri },
       );
     }
   }
