@@ -1,5 +1,5 @@
 diff --git a/es/execute/oas3/parameter-builders.js b/es/execute/oas3/parameter-builders.js
-index 53dca66..96235b0 100644
+index 53dca66..2a17678 100644
 --- a/es/execute/oas3/parameter-builders.js
 +++ b/es/execute/oas3/parameter-builders.js
 @@ -2,6 +2,8 @@ import { resolve as resolvePathTemplate } from 'openapi-path-templating';
@@ -11,7 +11,7 @@ index 53dca66..96235b0 100644
  export function path({
    req,
    value,
-@@ -138,4 +140,61 @@ export function cookie({
+@@ -138,4 +140,64 @@ export function cookie({
        [cookieName]: cookieValue
      });
    }
@@ -55,8 +55,11 @@ index 53dca66..96235b0 100644
 +    const encodings = parameter.content[mediaType].encoding || {};
 +    const pairs = [];
 +    Object.keys(value).forEach(key => {
++      // an undefined value is left out, as for any parameter
++      const property = Array.isArray(value[key]) ? value[key].filter(item => item !== undefined) : value[key];
++      if (property === undefined) return;
 +      const encoding = encodings[key] || {};
-+      const items = Array.isArray(value[key]) && !isRFC6570(encoding) ? value[key] : [value[key]];
++      const items = Array.isArray(property) && !isRFC6570(encoding) ? property : [property];
 +      items.forEach(item => {
 +        pairs.push(encodeFormOrQuery({
 +          [key]: {

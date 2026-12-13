@@ -11,7 +11,8 @@
  * is also what lets parameters differing only in their location coexist: the
  * client builds the same key from the declared parameter and matches it
  * verbatim, never splitting it, so dots in a name are safe, even a name that
- * spells another parameter's key (`header.X-Foo` next to the header `X-Foo`).
+ * spells another parameter's key (`header.X-Foo` next to the header `X-Foo`):
+ * such a name never falls back to the bare lookup.
  * Arazzo's `querystring` is OpenAPI 3.2's `in: querystring`, which the
  * vendored client addresses through a local patch as well.
  *

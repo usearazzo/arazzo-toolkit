@@ -530,6 +530,20 @@ describe('OpenAPIOperationExecutor', function () {
       assert.strictEqual(requests[0].url, 'https://api.example.com/declared?id=7');
       assert.strictEqual(requests[0].headers['query.id'], 'h');
     });
+
+    specify(
+      'should not hand a declared header named like a query key its value',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(locatorFor(document, 'declared'), {
+          parameters: { 'query.id': '7' },
+        });
+
+        assert.strictEqual(requests[0].url, 'https://api.example.com/declared?id=7');
+        assert.notProperty(requests[0].headers, 'query.id');
+      },
+    );
   });
 
   context('security schemes', function () {
@@ -695,6 +709,18 @@ describe('OpenAPIOperationExecutor', function () {
         'https://api.example.com/v1/form?species=dog&tags=a&tags=b&piped=x|y&joined=1,2' +
           '&nested=%7B%22age%22%3A3%7D&items=%7B%22id%22%3A1%7D&items=%7B%22id%22%3A2%7D',
       );
+    });
+
+    specify('should leave undefined values out of a form querystring', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'formQuerystring'), {
+        parameters: {
+          'querystring.filter': { species: 'dog', page: undefined, tags: ['a', undefined] },
+        },
+      });
+
+      assert.strictEqual(requests[0].url, 'https://api.example.com/v1/form?species=dog&tags=a');
     });
 
     specify('should send a form querystring string as written', async function () {
