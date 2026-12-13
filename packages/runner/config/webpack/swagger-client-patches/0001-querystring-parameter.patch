@@ -1,5 +1,5 @@
 diff --git a/es/execute/oas3/parameter-builders.js b/es/execute/oas3/parameter-builders.js
-index 53dca66..df8d630 100644
+index 53dca66..b8f21e0 100644
 --- a/es/execute/oas3/parameter-builders.js
 +++ b/es/execute/oas3/parameter-builders.js
 @@ -2,6 +2,7 @@ import { resolve as resolvePathTemplate } from 'openapi-path-templating';
@@ -10,7 +10,7 @@ index 53dca66..df8d630 100644
  export function path({
    req,
    value,
-@@ -138,4 +139,51 @@ export function cookie({
+@@ -138,4 +139,55 @@ export function cookie({
        [cookieName]: cookieValue
      });
    }
@@ -19,14 +19,12 @@ index 53dca66..df8d630 100644
 +}
 +const FORM_MEDIA_TYPE = /^application\/x-www-form-urlencoded\s*(?:;|$)/i;
 +
-+// An Encoding Object with none of its fields set serializes an array property
-+// one item at a time (OpenAPI 3.2 "Encoding By Name"): `tags=a&tags=b`.
-+const encodingFor = (value, encoding = {}) => {
-+  const isDefault = ['style', 'explode', 'allowReserved', 'contentType'].every(
-+    field => typeof encoding[field] === 'undefined'
-+  );
-+  return isDefault && Array.isArray(value) ? { style: 'form', explode: true } : encoding;
-+};
++// An Encoding Object without RFC6570 fields (`style`, `explode`,
++// `allowReserved`) applies to each item of an array property one at a time
++// (OpenAPI 3.2 "Encoding By Name"): `tags=a&tags=b`.
++const isRFC6570 = encoding => ['style', 'explode', 'allowReserved'].some(
++  field => typeof encoding[field] !== 'undefined'
++);
 +
 +// OpenAPI 3.2 `in: querystring`: the value is the entire query string. A
 +// form-urlencoded value is encoded like a form request body, honoring its
@@ -51,15 +49,21 @@ index 53dca66..df8d630 100644
 +    if (mediaType === undefined || value === null || typeof value !== 'object' || Array.isArray(value)) {
 +      throw new Error(`Querystring parameter ${parameter.name} must be a string${mediaType === undefined ? '' : ' or an object'}`);
 +    }
-+    const encoding = parameter.content[mediaType].encoding || {};
-+    const form = {};
++    const encodings = parameter.content[mediaType].encoding || {};
++    const pairs = [];
 +    Object.keys(value).forEach(key => {
-+      form[key] = {
-+        value: value[key],
-+        encoding: encodingFor(value[key], encoding[key])
-+      };
++      const encoding = encodings[key] || {};
++      const items = Array.isArray(value[key]) && !isRFC6570(encoding) ? value[key] : [value[key]];
++      items.forEach(item => {
++        pairs.push(encodeFormOrQuery({
++          [key]: {
++            value: item,
++            encoding
++          }
++        }));
++      });
 +    });
-+    req.querystring = encodeFormOrQuery(form);
++    req.querystring = pairs.filter(Boolean).join('&');
 +    return;
 +  }
 +  req.querystring = encodeURIComponent(serialize(value, mediaType));

@@ -6,7 +6,7 @@ order:
 
 | Patch | Source | Fixes |
 |---|---|---|
-| `0001-querystring-parameter.patch` | — | OpenAPI 3.2 `in: querystring` parameters being dropped: no parameter builder serializes them. Adds one, encoding a `application/x-www-form-urlencoded` value like a form request body (honoring its Encoding Objects, with an array property sent one item at a time by default) and percent-encoding any other media type as one value, and appends the result to the URL after the query is merged. |
+| `0001-querystring-parameter.patch` | — | OpenAPI 3.2 `in: querystring` parameters being dropped: no parameter builder serializes them. Adds one, encoding an `application/x-www-form-urlencoded` value like a form request body (honoring its Encoding Objects, with an array property encoded one item at a time unless `style`, `explode` or `allowReserved` is set) and percent-encoding any other media type as one value, and appends the result to the URL after the query is merged. |
 
 The installed package is never modified. `config/webpack/swagger-client.config.js` copies the files the patches touch
 into a scratch directory, applies the patches there with `git apply`, and `swagger-client-patch-loader.cjs` hands webpack
@@ -16,10 +16,8 @@ Patches are against the package as published (`es/`), with paths relative to its
 touches from `node_modules/swagger-client` into `a/` and `b/`, edit `b/`, and regenerate it:
 
 ```sh
- $ git diff --no-index a b > 0001-querystring-parameter.patch
+ $ git diff --no-index a b | sed -E 's#^(diff --git )a/a/(.*) b/b/#\1a/\2 b/#; s#^--- a/a/#--- a/#; s#^\+\+\+ b/b/#+++ b/#' > 0001-querystring-parameter.patch
 ```
-
-then strip the extra `a/` and `b/` directory from the paths in its header lines.
 
 When bumping swagger-client, run `npm run build:swagger-client`: a patch that no longer applies fails the build with
 `git apply`'s error. Once a fix ships upstream, delete its patch.

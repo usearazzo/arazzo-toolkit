@@ -32,7 +32,7 @@ export interface OpenAPIOperationNormalizerOptions {
  * Facade for normalizing OpenAPI operations across all supported versions.
  *
  * Detects the OpenAPI version from the document and delegates to the
- * appropriate version-specific normalizer (3.1, which also serves 3.2, 3.0, or 2.0).
+ * appropriate version-specific normalizer (one for 3.2 and 3.1, one for 3.0, one for 2.0).
  *
  * Custom normalizer instances can be provided via constructor options.
  * @public

@@ -567,15 +567,16 @@ class OpenAPIOperationExecutor {
 
   /**
    * The `{in}.{name}`-keyed parameters (see {@link ParameterDelivery}) in a
-   * header, query, cookie, path or querystring location that the operation does not
-   * declare. `buildRequest` delivers only what the operation declares, yet a
+   * header, query, cookie, path or querystring location that the operation
+   * does not declare. `buildRequest` delivers only what the operation declares, yet a
    * step's parameters are what its author asked to send — an `Authorization`
    * header carrying a token from an earlier step most of all, which OpenAPI 3
    * cannot even declare. A declared `Accept`, `Authorization` or
    * `Content-Type` header parameter counts as undeclared too: `buildRequest`
    * drops it for OpenAPI 3, as that specification requires, and for 2.0
-   * delivering it here sends the same value. Bare keys are left to
-   * `buildRequest`: they name no location to deliver to.
+   * delivering it here sends the same value. A key without a location — a
+   * direct caller's bare name — is left to `buildRequest`: it names no
+   * location to deliver to.
    */
   #undeclaredParameters(
     parameters: unknown,

@@ -555,6 +555,7 @@ describe('OpenAPIOperationExecutor', function () {
             piped: ['x', 'y'],
             joined: [1, 2],
             nested: { age: 3 },
+            items: [{ id: 1 }, { id: 2 }],
           },
         },
       });
@@ -562,7 +563,7 @@ describe('OpenAPIOperationExecutor', function () {
       assert.strictEqual(
         requests[0].url,
         'https://api.example.com/v1/form?species=dog&tags=a&tags=b&piped=x|y&joined=1,2' +
-          '&nested=%7B%22age%22%3A3%7D',
+          '&nested=%7B%22age%22%3A3%7D&items=%7B%22id%22%3A1%7D&items=%7B%22id%22%3A2%7D',
       );
     });
 

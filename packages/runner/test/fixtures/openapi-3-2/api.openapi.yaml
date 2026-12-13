@@ -55,6 +55,8 @@ paths:
                   explode: false
                 joined:
                   explode: false
+                items:
+                  contentType: application/json
       responses:
         '200':
           description: ok
