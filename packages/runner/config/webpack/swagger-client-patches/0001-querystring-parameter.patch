@@ -1,5 +1,5 @@
 diff --git a/es/execute/oas3/parameter-builders.js b/es/execute/oas3/parameter-builders.js
-index 53dca66..2a17678 100644
+index 53dca66..8535774 100644
 --- a/es/execute/oas3/parameter-builders.js
 +++ b/es/execute/oas3/parameter-builders.js
 @@ -2,6 +2,8 @@ import { resolve as resolvePathTemplate } from 'openapi-path-templating';
@@ -11,7 +11,7 @@ index 53dca66..2a17678 100644
  export function path({
    req,
    value,
-@@ -138,4 +140,64 @@ export function cookie({
+@@ -138,4 +140,60 @@ export function cookie({
        [cookieName]: cookieValue
      });
    }
@@ -72,11 +72,7 @@ index 53dca66..2a17678 100644
 +    req.querystring = pairs.filter(Boolean).join('&');
 +    return;
 +  }
-+  // `serialize` JSON-encodes only for a media type naming `application/json`,
-+  // which misses structured syntax suffixes such as `application/vnd.api+json`
-+  const isJSON = tree?.subtype === 'json' || tree?.suffix === 'json';
-+  const serialized = isJSON && typeof value !== 'string' ? JSON.stringify(value) : serialize(value, mediaType);
-+  req.querystring = encodeURIComponent(serialized);
++  req.querystring = encodeURIComponent(serialize(value, mediaType));
 +}
 diff --git a/es/execute/swagger2/parameter-builders.js b/es/execute/swagger2/parameter-builders.js
 index 7cd984c..ad57307 100644

@@ -1,0 +1,28 @@
+diff --git a/es/execute/oas3/content-serializer.js b/es/execute/oas3/content-serializer.js
+index b347c41..87e0619 100644
+--- a/es/execute/oas3/content-serializer.js
++++ b/es/execute/oas3/content-serializer.js
+@@ -1,11 +1,22 @@
+ import _includesInstanceProperty from "@babel/runtime-corejs3/core-js-stable/instance/includes";
++import { parse } from '@swaggerexpert/media-types';
+ /*
+   Serializer that serializes according to a media type instead of OpenAPI's
+   `style` + `explode` constructs.
+ */
+ 
++// a structured syntax suffix (`application/vnd.api+json`) names JSON too
++const hasJSONSuffix = mediaType => {
++  try {
++    return parse(mediaType, {
++      type: 'media-type'
++    }).tree?.suffix === 'json';
++  } catch {
++    return false;
++  }
++};
+ export default function serialize(value, mediaType) {
+-  if (_includesInstanceProperty(mediaType).call(mediaType, 'application/json')) {
++  if (_includesInstanceProperty(mediaType).call(mediaType, 'application/json') || hasJSONSuffix(mediaType)) {
+     if (typeof value === 'string') {
+       // Assume the user has a JSON string
+       return value;

@@ -1,8 +1,8 @@
 diff --git a/es/http/serializers/response/index.js b/es/http/serializers/response/index.js
-index 1168c7d..4dd8afe 100644
+index 1168c7d..9eb3d73 100644
 --- a/es/http/serializers/response/index.js
 +++ b/es/http/serializers/response/index.js
-@@ -1,7 +1,67 @@
+@@ -1,7 +1,75 @@
  import _includesInstanceProperty from "@babel/runtime-corejs3/core-js-stable/instance/includes";
  import jsYaml from 'js-yaml';
 +import { parse as parseMediaType } from '@swaggerexpert/media-types';
@@ -62,7 +62,15 @@ index 1168c7d..4dd8afe 100644
 +function parseSequence(body, kind) {
 +  if (kind === 'event-stream') return parseEventStream(body);
 +  const items = kind === 'json-lines' ? body.split(/\r?\n/) : body.split('\u001e');
-+  return items.filter(item => item.trim() !== '').map(item => JSON.parse(item));
++  // a record that does not parse is skipped rather than failing the whole
++  // body, as RFC 7464 asks of JSON text sequence parsers (section 2.3)
++  return items.filter(item => item.trim() !== '').flatMap(item => {
++    try {
++      return [JSON.parse(item)];
++    } catch {
++      return [];
++    }
++  });
 +}
  export const shouldDownloadAsText = (contentType = '') => /(json|xml|yaml|text)\b/.test(contentType);
 -function parseBody(body, contentType) {
@@ -71,7 +79,7 @@ index 1168c7d..4dd8afe 100644
    if (contentType) {
      if (contentType.indexOf('application/json') === 0 || contentType.indexOf('+json') > 0) {
        return JSON.parse(body);
-@@ -42,14 +102,15 @@ export function serializeResponse(oriRes, url, {
+@@ -42,14 +110,15 @@ export function serializeResponse(oriRes, url, {
      headers: serializeHeaders(oriRes.headers)
    };
    const contentType = res.headers['content-type'];

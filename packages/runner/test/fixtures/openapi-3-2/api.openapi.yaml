@@ -101,6 +101,19 @@ paths:
       responses:
         '200':
           description: ok
+  /vnd-query:
+    get:
+      operationId: vndJSONQuery
+      parameters:
+        - name: filter
+          in: query
+          content:
+            application/vnd.api+json:
+              schema:
+                type: object
+      responses:
+        '200':
+          description: ok
   /secured:
     get:
       operationId: securedByURI

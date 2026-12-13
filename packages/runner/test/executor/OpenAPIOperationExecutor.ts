@@ -770,6 +770,19 @@ describe('OpenAPIOperationExecutor', function () {
       );
     });
 
+    specify('should JSON-encode a query parameter of a +json media type', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'vndJSONQuery'), {
+        parameters: { 'query.filter': { status: 'active' } },
+      });
+
+      assert.strictEqual(
+        requests[0].url,
+        'https://api.example.com/v1/vnd-query?filter=%7B%22status%22%3A%22active%22%7D',
+      );
+    });
+
     specify(
       'should deliver a querystring to the declared one whatever its name',
       async function () {
@@ -857,6 +870,29 @@ describe('OpenAPIOperationExecutor', function () {
       specify('should read application/json-seq as an array of its records', async function () {
         const { executor } = makeExecutor({
           respond: respondWith('\u001e{"id":1}\n\u001e{"id":2}\n', 'application/json-seq'),
+        });
+
+        const response = await executor.execute(locatorFor(document, 'streamRecords'));
+
+        assert.deepEqual(response.body, [{ id: 1 }, { id: 2 }]);
+      });
+
+      specify('should skip a JSON Lines line that is not valid JSON', async function () {
+        const { executor } = makeExecutor({
+          respond: respondWith('{"id":1}\nnot json\n{"id":2}\n', 'application/jsonl'),
+        });
+
+        const response = await executor.execute(locatorFor(document, 'streamItems'));
+
+        assert.deepEqual(response.body, [{ id: 1 }, { id: 2 }]);
+      });
+
+      specify('should skip a truncated JSON text sequence record', async function () {
+        const { executor } = makeExecutor({
+          respond: respondWith(
+            '\u001e{"id":1}\n\u001e{"id":\n\u001e{"id":2}\n',
+            'application/json-seq',
+          ),
         });
 
         const response = await executor.execute(locatorFor(document, 'streamRecords'));
