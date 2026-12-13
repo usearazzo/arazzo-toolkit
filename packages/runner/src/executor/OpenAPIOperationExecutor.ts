@@ -455,12 +455,13 @@ class OpenAPIOperationExecutor {
       locator.document,
       locator.jsonPointer,
     );
-    const buildOptions = this.#adaptRequestContentType(
+    const withContentType = this.#adaptRequestContentType(
       withBody,
       normalizedOperation,
       locator.document,
       locator.jsonPointer,
     );
+    const buildOptions = this.#addressQuerystring(withContentType, normalizedOperation);
 
     const undeclared = this.#undeclaredParameters(buildOptions.parameters, normalizedOperation);
     const spec = assembled.toJSON();
@@ -608,6 +609,32 @@ class OpenAPIOperationExecutor {
         ? []
         : [{ location, name, value } as UndeclaredParameter];
     });
+  }
+
+  /**
+   * Delivers the one `querystring` parameter a caller passes to the one the
+   * operation declares, whatever their names. OpenAPI 3.2 allows at most one
+   * per operation and does not serialize its name, so Arazzo names it freely
+   * (`searchParams`, `filterParams`); matching by name would send the value
+   * as a second, undeclared querystring that bypasses the declared `content`.
+   */
+  #addressQuerystring(
+    buildOptions: Record<string, unknown>,
+    operation: OpenAPIOperationElement,
+  ): Record<string, unknown> {
+    const { parameters } = buildOptions;
+    if (!isPlainObject(parameters)) return buildOptions;
+    const declared = (isArrayElement(operation.parameters) ? [...operation.parameters] : [])
+      .filter(isObjectElement)
+      .find((parameter) => toValue(parameter.get('in')) === 'querystring');
+    if (declared === undefined) return buildOptions;
+
+    const target = ParameterDelivery.keyFor('querystring', toValue(declared.get('name')) as string);
+    const given = Object.keys(parameters).filter((key) => key.startsWith('querystring.'));
+    if (given.length !== 1 || given[0] === target) return buildOptions;
+
+    const { [given[0]!]: value, ...rest } = parameters as Record<string, unknown>;
+    return { ...buildOptions, parameters: { ...rest, [target]: value } };
   }
 
   /**

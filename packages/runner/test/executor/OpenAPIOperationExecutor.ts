@@ -13,6 +13,7 @@ import {
   OpenAPIOperationLocatorNormalizer,
   ExtractionError,
   ClientError,
+  AssemblerError,
   type HTTPClient,
   type OpenAPIOperationRequest,
   type OpenAPIOperationExecutorOptions,
@@ -600,6 +601,57 @@ describe('OpenAPIOperationExecutor', function () {
 
       assert.strictEqual(requests[0].url, 'https://api.example.com/v1/jsonpath?%24.a.b%5B1%3A1%5D');
     });
+
+    specify('should JSON-encode a querystring of a +json media type', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locate(document.operationIndex.get('vndJSONQuerystring')!), {
+        parameters: { 'querystring.filter': { status: 'active' } },
+      });
+
+      assert.strictEqual(
+        requests[0].url,
+        'https://api.example.com/v1/vnd?%7B%22status%22%3A%22active%22%7D',
+      );
+    });
+
+    specify(
+      'should deliver a querystring to the declared one whatever its name',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(locate(document.operationIndex.get('jsonQuerystring')!), {
+          parameters: { 'querystring.filterParams': '{"a":1}' },
+        });
+
+        assert.strictEqual(requests[0].url, 'https://api.example.com/v1/json?%7B%22a%22%3A1%7D');
+      },
+    );
+
+    specify('should apply a security scheme a requirement names by URI', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locate(document.operationIndex.get('securedByURI')!), {
+        securities: { authorized: { '#/components/securitySchemes/key': 'K' } },
+      });
+
+      assert.strictEqual(requests[0].url, 'https://api.example.com/v1/secured?api_key=K');
+    });
+
+    specify(
+      'should throw AssemblerError for a security scheme in another document',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        const thrown = await rejects(
+          executor.execute(locate(document.operationIndex.get('securedElsewhere')!)),
+        );
+
+        assert.instanceOf(thrown, AssemblerError);
+        assert.match((thrown as Error).message, /is in another document/);
+        assert.strictEqual(requests.length, 0);
+      },
+    );
 
     specify('should send an undeclared querystring string as written', async function () {
       const { executor, requests } = makeExecutor();

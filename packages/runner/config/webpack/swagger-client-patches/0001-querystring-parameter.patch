@@ -1,23 +1,36 @@
 diff --git a/es/execute/oas3/parameter-builders.js b/es/execute/oas3/parameter-builders.js
-index 53dca66..b8f21e0 100644
+index 53dca66..da3960b 100644
 --- a/es/execute/oas3/parameter-builders.js
 +++ b/es/execute/oas3/parameter-builders.js
-@@ -2,6 +2,7 @@ import { resolve as resolvePathTemplate } from 'openapi-path-templating';
+@@ -2,6 +2,8 @@ import { resolve as resolvePathTemplate } from 'openapi-path-templating';
  import stylize, { encodeCharacters } from './style-serializer.js';
  import serialize from './content-serializer.js';
  import { serialize as serializeCookie } from '../../helpers/cookie.js';
 +import { encodeFormOrQuery } from '../../http/serializers/request/index.js';
++import { parse } from '@swaggerexpert/media-types';
  export function path({
    req,
    value,
-@@ -138,4 +139,55 @@ export function cookie({
+@@ -138,4 +140,68 @@ export function cookie({
        [cookieName]: cookieValue
      });
    }
 -}
 \ No newline at end of file
 +}
-+const FORM_MEDIA_TYPE = /^application\/x-www-form-urlencoded\s*(?:;|$)/i;
++const parseMediaType = mediaType => parse(mediaType, {
++  type: 'media-type'
++}).tree;
++const isForm = mediaType => {
++  const tree = parseMediaType(mediaType);
++  return tree?.type === 'application' && tree.subtype === 'x-www-form-urlencoded';
++};
++// `serialize` JSON-encodes only for a media type naming `application/json`,
++// which misses structured syntax suffixes such as `application/vnd.api+json`
++const isJSON = mediaType => {
++  const tree = parseMediaType(mediaType);
++  return tree?.subtype === 'json' || tree?.suffix === 'json';
++};
 +
 +// An Encoding Object without RFC6570 fields (`style`, `explode`,
 +// `allowReserved`) applies to each item of an array property one at a time
@@ -41,7 +54,7 @@ index 53dca66..b8f21e0 100644
 +    throw new Error(`Querystring parameter ${parameter.name} cannot be sent: an operation has at most one querystring parameter`);
 +  }
 +  const mediaType = parameter.content ? Object.keys(parameter.content)[0] : undefined;
-+  if (mediaType === undefined || FORM_MEDIA_TYPE.test(mediaType)) {
++  if (mediaType === undefined || isForm(mediaType)) {
 +    if (typeof value === 'string') {
 +      req.querystring = value;
 +      return;
@@ -66,7 +79,8 @@ index 53dca66..b8f21e0 100644
 +    req.querystring = pairs.filter(Boolean).join('&');
 +    return;
 +  }
-+  req.querystring = encodeURIComponent(serialize(value, mediaType));
++  const serialized = isJSON(mediaType) && typeof value !== 'string' ? JSON.stringify(value) : serialize(value, mediaType);
++  req.querystring = encodeURIComponent(serialized);
 +}
 diff --git a/es/execute/swagger2/parameter-builders.js b/es/execute/swagger2/parameter-builders.js
 index 7cd984c..ad57307 100644

@@ -88,6 +88,35 @@ paths:
       responses:
         '200':
           description: ok
+  /vnd:
+    get:
+      operationId: vndJSONQuerystring
+      parameters:
+        - name: filter
+          in: querystring
+          content:
+            application/vnd.api+json:
+              schema:
+                type: object
+      responses:
+        '200':
+          description: ok
+  /secured:
+    get:
+      operationId: securedByURI
+      security:
+        - '#/components/securitySchemes/key': []
+      responses:
+        '200':
+          description: ok
+  /secured-elsewhere:
+    get:
+      operationId: securedElsewhere
+      security:
+        - 'other.yaml#/components/securitySchemes/key': []
+      responses:
+        '200':
+          description: ok
 components:
   securitySchemes:
     key:
