@@ -18,8 +18,6 @@ class ResolverError extends ArazzoRunnerError {
    * before the workflow's first request.
    */
   static readonly ActionParameterLocation = 'action-parameter-location' as const;
-  /** A parameter cannot be delivered unambiguously at its location. */
-  static readonly AmbiguousDelivery = 'ambiguous-delivery' as const;
   /** An output or a request body payload holds a value that is not a valid runtime expression. */
   static readonly InvalidExpression = 'invalid-expression' as const;
   /** A parameter's location (`in`) is not one of the known locations. */
