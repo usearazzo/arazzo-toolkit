@@ -42,9 +42,14 @@ const patchSwaggerClient = () => {
 
 const patchedFiles = patchSwaggerClient();
 
-// externalize SpecLynx ApiDOM — resolved at runtime by the consumer. Externals
-// match the request as written, before resolve.alias, so redirects happen here.
-const externalizeSpecLynx = (type) => {
+// packages the runner itself depends on, at versions swagger-client accepts:
+// resolved at runtime from the runner's dependencies instead of bundled twice
+const sharedWithRunner = new Set(['@swaggerexpert/cookie', '@swaggerexpert/media-types']);
+
+// externalize SpecLynx ApiDOM and the packages shared with the runner — resolved
+// at runtime by the consumer. Externals match the request as written, before
+// resolve.alias, so redirects happen here.
+const externalizeShared = (type) => {
   // redirect swagger-api ApiDOM to SpecLynx ApiDOM at build time
   const apidomRedirects = {
     '@swagger-api/apidom-error': '@speclynx/apidom-error',
@@ -54,7 +59,7 @@ const externalizeSpecLynx = (type) => {
 
   return function ({ request }, callback) {
     const target = apidomRedirects[request] ?? request;
-    if (target && target.startsWith('@speclynx/')) {
+    if (target && (target.startsWith('@speclynx/') || sharedWithRunner.has(target))) {
       return callback(null, `${type} ${target}`);
     }
     callback();
@@ -87,7 +92,7 @@ const swaggerClientExecuteES = {
       module: false,
     },
   },
-  externals: [externalizeSpecLynx('module')],
+  externals: [externalizeShared('module')],
   module: {
     rules: [
       {
@@ -132,7 +137,7 @@ const swaggerClientExecuteCJS = {
   externalsPresets: {
     node: true,
   },
-  externals: [externalizeSpecLynx('commonjs')],
+  externals: [externalizeShared('commonjs')],
 };
 
 export default [swaggerClientExecuteES, swaggerClientExecuteCJS];
