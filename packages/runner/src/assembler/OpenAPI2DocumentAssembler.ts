@@ -96,9 +96,9 @@ class OpenAPI2DocumentAssembler {
    * security requirements, each under the requirement's own key, which is
    * what the request builder looks a scheme up by. Dereferencing attaches the
    * scheme a key names as `securityScheme` meta, resolving a Reference Object
-   * in the entry document's `securityDefinitions`; a key without it falls back to that
-   * map by name. A key naming no scheme is left out: another alternative may
-   * still apply.
+   * in the entry document's `securityDefinitions`; a key without it is looked
+   * up there by name. A key naming no scheme is left out: another alternative
+   * may still apply.
    */
   #extractReferencedSecurityDefinitions(
     operation: OperationElement,

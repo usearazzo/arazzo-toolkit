@@ -39,6 +39,7 @@ const skipUnresolvableSecurityRequirement = (error: UnresolvableReferenceError):
     (error as { type?: unknown }).type === 'securityRequirement';
   if (!isSecurityRequirement) throw error;
 };
+
 /**
  * Options for normalizing an OpenAPI 2.0 operation.
  * @public

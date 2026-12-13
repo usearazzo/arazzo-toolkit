@@ -75,8 +75,7 @@ describe('OpenAPIOperationParameterResolver', function () {
     specify('should carry a dotted parameter name into the qualified key', async function () {
       // a query parameter genuinely named `filter.name` — the client looks the
       // key up verbatim (it builds '{in}.{name}' from the declared parameter
-      // rather than splitting the key), and the ambiguity guard below rejects
-      // the rare collision the dots make possible.
+      // rather than splitting the key), so the dots in a name are safe.
       const result = await resolver.resolve(
         parameters({ name: 'filter.name', in: 'query', value: 'rex' }),
         resolve,
