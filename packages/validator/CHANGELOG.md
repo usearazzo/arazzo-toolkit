@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.48](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.47...v1.0.1-alpha.48) (2026-12-13)
+
+### Features
+
+- support OpenAPI 3.2 source descriptions ([#463](https://github.com/usearazzo/arazzo-toolkit/issues/463)), closes [#293](https://github.com/usearazzo/arazzo-toolkit/issues/293)
+
+### BREAKING CHANGES
+
+- ResolverError.AmbiguousDelivery ('ambiguous-delivery')
+  is removed, as no parameter can be delivered ambiguously any more.
+
 ## [1.0.1-alpha.47](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.46...v1.0.1-alpha.47) (2026-12-09)
 
 **Note:** Version bump only for package @usearazzo/validator
