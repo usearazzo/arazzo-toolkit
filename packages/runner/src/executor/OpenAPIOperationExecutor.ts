@@ -1,6 +1,6 @@
 import { omit } from 'ramda';
 import { toValue } from '@speclynx/apidom-core';
-import { isArrayElement, isObjectElement } from '@speclynx/apidom-datamodel';
+import { isArrayElement, isObjectElement, type ObjectElement } from '@speclynx/apidom-datamodel';
 import { url as urlUtils } from '@speclynx/apidom-reference/configuration/empty';
 import {
   isSwaggerElement,
@@ -14,10 +14,12 @@ import {
 } from '@swaggerexpert/cookie';
 import { identify, matches, parse, selectBestMatch } from '@swaggerexpert/media-types';
 import { isPlainObject } from 'ramda-adjunct';
+import { evaluate as evaluateJSONPointer } from '@swaggerexpert/json-pointer';
 
 // @ts-expect-error vendored swagger-client bundle has no type declarations
 import { buildRequest, idFromPathMethodLegacy } from '../vendor/swagger-client.mjs';
 import ParameterDelivery from '../client/ParameterDelivery.ts';
+import ParameterIdentity from '../document/ParameterIdentity.ts';
 import type HTTPClient from '../client/HTTPClient.ts';
 import httpClientFetch from '../client/HTTPClientFetch.ts';
 import type { OpenAPIOperationElement } from '../document/openapi-types.ts';
@@ -96,11 +98,11 @@ export type RequestInterceptor = (
 ) => OpenAPIOperationRequest | void | Promise<OpenAPIOperationRequest | void>;
 
 /**
- * The plain-JSON shape of the assembled document, as far as declaring a
- * parameter on its one operation needs it.
+ * The plain-JSON shape of the assembled document's one operation, as far as
+ * declaring a parameter on it needs it.
  */
-interface AssembledSpec {
-  paths: Record<string, Record<string, { parameters?: unknown[] }>>;
+interface AssembledOperation {
+  parameters?: unknown[];
 }
 
 /**
@@ -108,12 +110,12 @@ interface AssembledSpec {
  * it can still be delivered to.
  */
 interface UndeclaredParameter {
-  readonly location: 'header' | 'query' | 'cookie' | 'path';
+  readonly location: (typeof ParameterIdentity.LOCATIONS)[number];
   readonly name: string;
   readonly value: unknown;
 }
 
-const UNDECLARED_LOCATIONS = new Set(['header', 'query', 'cookie', 'path']);
+const UNDECLARED_LOCATIONS = new Set<string>(ParameterIdentity.LOCATIONS);
 
 // the header parameters OpenAPI 3 says SHALL be ignored, which buildRequest drops
 const IGNORED_HEADERS = new Set(['accept', 'authorization', 'content-type']);
@@ -453,20 +455,27 @@ class OpenAPIOperationExecutor {
       locator.document,
       locator.jsonPointer,
     );
-    const buildOptions = this.#adaptRequestContentType(
+    const withContentType = this.#adaptRequestContentType(
       withBody,
       normalizedOperation,
       locator.document,
       locator.jsonPointer,
     );
+    const buildOptions = this.#adaptQuerystring(withContentType, normalizedOperation);
 
     const undeclared = this.#undeclaredParameters(buildOptions.parameters, normalizedOperation);
-    const spec = assembled.toJSON() as AssembledSpec;
-    this.#declareQueryAndPathParameters(
+    const spec = assembled.toJSON();
+    this.#declareURLParameters(
       spec,
       undeclared,
       toValue(operation.meta.get('path')) as string,
-      toValue(operation.meta.get('http-method')) as string,
+      toValue(operation.meta.get('pointer')) as string,
+      locator,
+    );
+    this.#rejectCredentialsWithoutScheme(
+      spec,
+      normalizedOperation,
+      buildOptions.securities as OpenAPIOperationSecurities | undefined,
       locator,
     );
 
@@ -565,15 +574,16 @@ class OpenAPIOperationExecutor {
 
   /**
    * The `{in}.{name}`-keyed parameters (see {@link ParameterDelivery}) in a
-   * header, query, cookie or path location that the operation does not
-   * declare. `buildRequest` delivers only what the operation declares, yet a
+   * header, query, cookie, path or querystring location that the operation
+   * does not declare. `buildRequest` delivers only what the operation declares, yet a
    * step's parameters are what its author asked to send — an `Authorization`
    * header carrying a token from an earlier step most of all, which OpenAPI 3
    * cannot even declare. A declared `Accept`, `Authorization` or
    * `Content-Type` header parameter counts as undeclared too: `buildRequest`
    * drops it for OpenAPI 3, as that specification requires, and for 2.0
-   * delivering it here sends the same value. Bare keys are left to
-   * `buildRequest`: they name no location to deliver to.
+   * delivering it here sends the same value. A key without a location — a
+   * direct caller's bare name — is left to `buildRequest`: it names no
+   * location to deliver to.
    */
   #undeclaredParameters(
     parameters: unknown,
@@ -581,9 +591,12 @@ class OpenAPIOperationExecutor {
   ): UndeclaredParameter[] {
     if (!isPlainObject(parameters)) return [];
     const declared = new Set(
-      (isArrayElement(operation.parameters) ? [...operation.parameters] : [])
-        .filter(isObjectElement)
-        .map((parameter) => `${toValue(parameter.get('in'))}.${toValue(parameter.get('name'))}`),
+      this.#declaredParameters(operation).map((parameter) =>
+        ParameterDelivery.keyFor(
+          toValue(parameter.get('in')) as string,
+          toValue(parameter.get('name')) as string,
+        ),
+      ),
     );
 
     return Object.entries(parameters as Record<string, unknown>).flatMap(([key, value]) => {
@@ -608,23 +621,99 @@ class OpenAPIOperationExecutor {
   }
 
   /**
-   * Declares the undeclared query and path parameters on the assembled
-   * operation, so `buildRequest` serializes and encodes them as it does
-   * declared ones. A path parameter is declared only when the path has its
-   * `{name}` template expression; otherwise there is nowhere to put it, and
-   * that authoring error throws {@link ClientError} rather than sending a
-   * request without it.
+   * The Parameter Objects the operation declares, its path item's included.
    */
-  #declareQueryAndPathParameters(
-    spec: AssembledSpec,
-    undeclared: readonly UndeclaredParameter[],
-    path: string,
-    method: string,
+  #declaredParameters(operation: OpenAPIOperationElement): ObjectElement[] {
+    return (isArrayElement(operation.parameters) ? [...operation.parameters] : []).filter(
+      isObjectElement,
+    );
+  }
+
+  /**
+   * Rejects credentials given for a security requirement whose scheme the
+   * assembled document lacks: a component name the entry document does not
+   * declare, or an OpenAPI 3.2 URI that resolves to no Security Scheme
+   * Object. `buildRequest` would otherwise fail on the missing definition with
+   * an internal error. A requirement without credentials is left alone, as
+   * `security` lists alternatives and another one may apply.
+   */
+  #rejectCredentialsWithoutScheme(
+    spec: unknown,
+    operation: OpenAPIOperationElement,
+    securities: OpenAPIOperationSecurities | undefined,
     locator: OpenAPIOperationLocator,
   ): void {
-    const operation = spec.paths[path]![method]!;
+    const authorized = securities?.authorized ?? {};
+    const { components, securityDefinitions } = spec as {
+      components?: { securitySchemes?: Record<string, unknown> };
+      securityDefinitions?: Record<string, unknown>;
+    };
+    const schemes = components?.securitySchemes ?? securityDefinitions ?? {};
+    const requirements = (toValue(operation.security) ?? []) as Record<string, unknown>[];
+
+    const key = requirements
+      .flatMap((requirement) => Object.keys(requirement))
+      .find((name) => Object.hasOwn(authorized, name) && !Object.hasOwn(schemes, name));
+    if (key === undefined) return;
+
+    throw new ClientError(
+      `Credentials were given for security scheme "${key}", which resolves to no ` +
+        `Security Scheme Object in the OpenAPI document at "${locator.document.uri}"`,
+      { operationPath: locator.jsonPointer },
+    );
+  }
+
+  /**
+   * Delivers the one `querystring` parameter a caller passes to the one the
+   * operation declares, whatever their names. OpenAPI 3.2 allows at most one
+   * per operation and does not serialize its name, so Arazzo names it freely
+   * (`searchParams`, `filterParams`); matching by name would send the value
+   * as a second, undeclared querystring that bypasses the declared `content`.
+   */
+  #adaptQuerystring(
+    buildOptions: Record<string, unknown>,
+    operation: OpenAPIOperationElement,
+  ): Record<string, unknown> {
+    const { parameters } = buildOptions;
+    if (!isPlainObject(parameters)) return buildOptions;
+    const declared = this.#declaredParameters(operation).find(
+      (parameter) => toValue(parameter.get('in')) === 'querystring',
+    );
+    if (declared === undefined) return buildOptions;
+
+    const target = ParameterDelivery.keyFor('querystring', toValue(declared.get('name')) as string);
+    const prefix = ParameterDelivery.keyFor('querystring', '');
+    const given = Object.keys(parameters).filter((key) => key.startsWith(prefix));
+    if (given.length !== 1 || given[0] === target) return buildOptions;
+
+    const { [given[0]!]: value, ...rest } = parameters as Record<string, unknown>;
+    return { ...buildOptions, parameters: { ...rest, [target]: value } };
+  }
+
+  /**
+   * Declares the undeclared query, path and querystring parameters on the
+   * assembled operation, so `buildRequest` serializes and encodes them as it
+   * does declared ones. A path parameter is declared only when the path has
+   * its `{name}` template expression; otherwise there is nowhere to put it, and
+   * that authoring error throws {@link ClientError} rather than sending a
+   * request without it. A querystring parameter is declared without `content`,
+   * so only a string, taken as an already serialized query string, can be sent.
+   */
+  #declareURLParameters(
+    spec: unknown,
+    undeclared: readonly UndeclaredParameter[],
+    path: string,
+    pointer: string,
+    locator: OpenAPIOperationLocator,
+  ): void {
+    // the assembled document keeps the operation where its pointer says
+    const operation = evaluateJSONPointer<AssembledOperation>(spec, pointer);
     const isSwagger = isSwaggerElement(locator.document.parseResult.api);
     for (const { location, name } of undeclared) {
+      if (location === 'querystring') {
+        (operation.parameters ??= []).push({ name, in: location });
+        continue;
+      }
       if (location !== 'query' && location !== 'path') continue;
       if (location === 'path' && !path.includes(`{${name}}`)) {
         throw new ClientError(
@@ -850,12 +939,11 @@ class OpenAPIOperationExecutor {
    *
    * A *bare* `parameters` entry bearing a payload target's name is rejected
    * with {@link ClientError} rather than resolved either way: before the
-   * qualified keys the payload silently overwrote it, after them the bare key
-   * would silently outrank the payload at the client's bare-first lookup —
-   * both wrong for somebody, so the ambiguity is reported instead. Such an
+   * qualified keys the payload silently overwrote it, with them the payload's
+   * qualified key silently outranks it at the client's lookup — both wrong
+   * for somebody, so the ambiguity is reported instead. Such an
    * entry can come from a direct caller mixing bare parameters with a request
-   * body, or from the runner's own pipeline: the parameter resolver keeps a
-   * `querystring` parameter under its bare name.
+   * body.
    */
   #adaptRequestBody(
     buildOptions: Record<string, unknown>,
@@ -920,8 +1008,8 @@ class OpenAPIOperationExecutor {
 
   /**
    * Rejects bare `parameters` entries bearing the names the payload is about
-   * to be delivered under — the client consults bare names before qualified
-   * keys, so such an entry would silently displace the request body (see
+   * to be delivered under — the client would silently drop such an entry in
+   * favor of the payload's qualified key (see
    * {@link OpenAPIOperationExecutor.#adaptRequestBody}).
    */
   #rejectBarePayloadConflicts(

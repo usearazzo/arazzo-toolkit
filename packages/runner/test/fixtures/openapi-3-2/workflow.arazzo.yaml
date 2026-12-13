@@ -1,0 +1,51 @@
+arazzo: 1.1.0
+info:
+  title: OpenAPI 3.2 methods
+  version: 1.0.0
+sourceDescriptions:
+  - name: api
+    url: ./api.openapi.yaml
+    type: openapi
+workflows:
+  - workflowId: purgePet
+    steps:
+      - stepId: purge
+        operationId: purgePet
+        parameters:
+          - name: petId
+            in: path
+            value: 7
+        successCriteria:
+          - condition: $statusCode == 200
+  - workflowId: filterPets
+    steps:
+      - stepId: filter
+        operationId: formQuerystring
+        parameters:
+          - name: filter
+            in: querystring
+            value:
+              species: dog
+              tags: [a, b]
+        successCriteria:
+          - condition: $statusCode == 200
+  - workflowId: readStreams
+    steps:
+      - stepId: items
+        operationId: streamItems
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/1/id == 2
+        outputs:
+          lastId: $response.body#/1/id
+      - stepId: events
+        operationId: streamEvents
+        successCriteria:
+          - context: $response.body
+            condition: $[?@.event == 'update']
+            type: jsonpath
+        outputs:
+          firstData: $response.body#/0/data
+    outputs:
+      lastId: $steps.items.outputs.lastId
+      firstData: $steps.events.outputs.firstData

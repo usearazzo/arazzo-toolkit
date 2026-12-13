@@ -165,8 +165,9 @@ describe('ArazzoWorkflowNormalizer', function () {
       async function () {
         // a parameter without `in` is a workflow-input mapping; it names no
         // request location, and planting it bare in an operation step's map
-        // would let it outrank the step's own qualified values (the client
-        // consults bare names first). The `in`-carrying sibling still arrives.
+        // would let it reach every declared parameter of that name the step
+        // does not address (the client falls back to bare names). The
+        // `in`-carrying sibling still arrives.
         const [step] = await inherit(
           [
             { name: 'petId', value: '7' },

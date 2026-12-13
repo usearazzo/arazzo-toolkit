@@ -1,0 +1,42 @@
+diff --git a/es/execute/index.js b/es/execute/index.js
+index 22c88e1..f92e3dd 100755
+--- a/es/execute/index.js
++++ b/es/execute/index.js
+@@ -155,6 +155,8 @@ export function execute({
+ }
+ 
+ // Build a request, which can be handled by the `http.js` implementation.
++// the shape of an `in.name` key, for every location a parameter can be in
++const QUALIFIED_KEY = /^(?:path|query|querystring|header|cookie|formData|body)\./;
+ export function buildRequest(options) {
+   const {
+     spec,
+@@ -264,15 +266,19 @@ export function buildRequest(options) {
+     if (parameter.in === 'body' && parameter.schema && parameter.schema.properties) {
+       value = parameters;
+     }
+-    value = parameter && parameter.name && parameters[parameter.name];
+-    if (typeof value === 'undefined') {
+-      // check for `name-in` formatted key
+-      value = parameter && parameter.name && parameters[`${parameter.in}.${parameter.name}`];
+-    } else if (findParametersWithName(parameter.name, combinedParameters).length > 1) {
+-      // value came from `parameters[parameter.name]`
+-      // check to see if this is an ambiguous parameter
+-      // eslint-disable-next-line no-console
+-      console.warn(`Parameter '${parameter.name}' is ambiguous because the defined spec has more than one parameter with the name: '${parameter.name}' and the passed-in parameter values did not define an 'in' value.`);
++    // the `in.name` key first: a bare name can equal another parameter's
++    // `in.name` key (a parameter named `header.X-Foo` next to the header
++    // `X-Foo`), and would then be handed that parameter's value. For the same
++    // reason a name shaped like an `in.name` key never falls back to itself.
++    value = parameter && parameter.name && parameters[`${parameter.in}.${parameter.name}`];
++    if (typeof value === 'undefined' && !QUALIFIED_KEY.test(parameter.name)) {
++      value = parameter && parameter.name && parameters[parameter.name];
++      if (typeof value !== 'undefined' && findParametersWithName(parameter.name, combinedParameters).length > 1) {
++        // value came from `parameters[parameter.name]`
++        // check to see if this is an ambiguous parameter
++        // eslint-disable-next-line no-console
++        console.warn(`Parameter '${parameter.name}' is ambiguous because the defined spec has more than one parameter with the name: '${parameter.name}' and the passed-in parameter values did not define an 'in' value.`);
++      }
+     }
+     if (value === null) {
+       return;

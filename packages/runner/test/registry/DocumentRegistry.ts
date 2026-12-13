@@ -16,6 +16,7 @@ import {
   DocumentLoadError,
   DocumentRegistryProvider,
   ArazzoDocumentRegistryProvider,
+  OpenAPIOperationExtractor,
   type APIDocument,
 } from '../../src/index.ts';
 import InvalidEntryDocumentError from '../../src/errors/InvalidEntryDocumentError.ts';
@@ -285,6 +286,23 @@ describe('DocumentRegistry', function () {
           deleteUser: '/paths/~1user~1{username}/delete',
         });
       });
+    });
+  });
+
+  context('operation locations', function () {
+    specify('should escape OpenAPI 3.2 method tokens in the JSON Pointer', async function () {
+      const document = (await new DocumentRegistry().acquire(
+        path.join(__dirname, '..', 'fixtures', 'openapi-3-2', 'escaped-methods.openapi.yaml'),
+      )) as OpenAPIDocument;
+      const extractor = new OpenAPIOperationExtractor();
+      const locate = (operationId: string) =>
+        document.locationOf(extractor.extract(document, operationId)).jsonPointer;
+
+      assert.strictEqual(locate('syncNextToRef'), '/paths/~1a/additionalOperations/SYNC~01');
+      assert.strictEqual(
+        locate('moveInDefinition'),
+        '/components/pathItems/B/additionalOperations/MOVE~02',
+      );
     });
   });
 

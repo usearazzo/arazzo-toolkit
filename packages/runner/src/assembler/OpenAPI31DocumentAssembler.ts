@@ -3,14 +3,16 @@ import {
   isArrayElement,
   isElement,
   ObjectElement,
+  type Element,
   ParseResultElement,
 } from '@speclynx/apidom-datamodel';
-import { compile } from '@speclynx/apidom-json-pointer';
+import { parse } from '@speclynx/apidom-json-pointer';
 import {
   OpenApi3_1Element,
   ComponentsElement,
   PathsElement,
   PathItemElement,
+  PathItemAdditionalOperationsElement,
   isOpenApi3_1Element,
   isSecurityRequirementElement,
   isSecuritySchemeElement,
@@ -66,7 +68,16 @@ class OpenAPI31DocumentAssembler {
     // build paths with single operation
     const pathItem = new PathItemElement();
     const paths = new PathsElement();
-    pathItem.set(method, operation);
+    // the operation goes back where its pointer says it was written: a 3.2
+    // method outside the fixed fields under `additionalOperations`, where
+    // the request builder looks for it
+    const pointer = toValue(operation.meta.get('pointer')) as string;
+    if (parse(pointer).tree?.[2] === 'additionalOperations') {
+      pathItem.additionalOperations = new PathItemAdditionalOperationsElement();
+      pathItem.additionalOperations.set(method, operation);
+    } else {
+      pathItem.set(method, operation);
+    }
     paths.set(path, pathItem);
     openapi.paths = paths;
 
@@ -83,7 +94,7 @@ class OpenAPI31DocumentAssembler {
     const operationIndex = new OpenAPIOperationIndex();
     const operationId = toValue(operation.operationId);
     if (typeof operationId === 'string' && operationId.length > 0) {
-      operationIndex.set(operationId, compile(['paths', path, method]));
+      operationIndex.set(operationId, pointer);
     }
 
     return new OpenAPIDocument(document.uri, parseResult, operationIndex);
@@ -91,34 +102,30 @@ class OpenAPI31DocumentAssembler {
 
   /**
    * Extracts only the security schemes referenced by the operation's
-   * security requirements.
+   * security requirements, each under the requirement's own key, which is
+   * what the request builder looks a scheme up by. Dereferencing attaches the
+   * scheme a key names as `securityScheme` meta (a component of the entry
+   * document, or in OpenAPI 3.2 the Security Scheme Object a URI key names);
+   * a key without it falls back to the entry document's components. A key
+   * naming no scheme is left out: another alternative may still apply.
    */
   #extractReferencedSecuritySchemes(
     operation: OperationElement,
     entry: OpenApi3_1Element,
   ): ObjectElement {
     const securitySchemes = new ObjectElement();
-
     if (!isArrayElement(operation.security)) return securitySchemes;
-    if (entry.components === undefined) return securitySchemes;
-    if (entry.components.securitySchemes === undefined) return securitySchemes;
 
-    // collect referenced names of security schemes
-    const referencedNames = new Set<string>();
     for (const securityRequirement of operation.security) {
       if (!isSecurityRequirementElement(securityRequirement)) continue;
 
       securityRequirement.forEach((_value: unknown, keyElement: unknown) => {
-        referencedNames.add(toValue(keyElement) as string);
+        const key = keyElement as Element;
+        const name = toValue(key) as string;
+        const securityScheme =
+          key.meta.get('securityScheme') ?? entry.components?.securitySchemes?.get(name);
+        if (isSecuritySchemeElement(securityScheme)) securitySchemes.set(name, securityScheme);
       });
-    }
-
-    if (referencedNames.size === 0) return securitySchemes;
-
-    for (const name of referencedNames) {
-      const securityScheme = entry.components.securitySchemes.get(name);
-      if (!isSecuritySchemeElement(securityScheme)) continue;
-      securitySchemes.set(name, securityScheme);
     }
 
     return securitySchemes;

@@ -32,7 +32,8 @@ export interface OpenAPIDocumentAssemblerOptions {
  * Facade for assembling standalone OpenAPI documents across all supported versions.
  *
  * Detects the OpenAPI version from the source document and delegates to the
- * appropriate version-specific assembler (2.0, 3.0, or 3.1).
+ * appropriate version-specific assembler: one for OpenAPI 3.1 and 3.2, one for
+ * 3.0, and one for 2.0.
  *
  * Custom assembler instances can be provided via constructor options.
  * @public

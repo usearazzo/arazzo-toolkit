@@ -204,6 +204,39 @@ describe('ArazzoRunner', function () {
       },
     );
 
+    specify('should send an OpenAPI 3.2 querystring step parameter', async function () {
+      const calls: OpenAPIOperationRequest[] = [];
+      const runner = await ArazzoRunner.load(
+        path.join(fixturesPath, 'openapi-3-2', 'workflow.arazzo.yaml'),
+        { httpClient: makeHTTPClient(calls) },
+      );
+
+      const result = await runner.execute('filterPets');
+
+      assert.strictEqual(result.status, 'completed');
+      assert.strictEqual(calls[0].url, 'https://api.example.com/v1/form?species=dog&tags=a&tags=b');
+    });
+
+    specify('should reach into OpenAPI 3.2 sequential media type responses', async function () {
+      const streams: Record<string, [string, string]> = {
+        '/v1/items': ['{"id":1}\n{"id":2}\n', 'application/jsonl'],
+        '/v1/events': ['event: update\ndata: first\n\n', 'text/event-stream'],
+      };
+      const httpClient: HTTPClient = async (request) => {
+        const [body, contentType] = streams[new URL(request.url).pathname]!;
+        return new Response(body, { status: 200, headers: { 'content-type': contentType } });
+      };
+      const runner = await ArazzoRunner.load(
+        path.join(fixturesPath, 'openapi-3-2', 'workflow.arazzo.yaml'),
+        { httpClient },
+      );
+
+      const result = await runner.execute('readStreams');
+
+      assert.strictEqual(result.status, 'completed');
+      assert.deepEqual(result.outputs, { lastId: 2, firstData: 'first' });
+    });
+
     specify('should run the first workflow of a duplicated workflowId', async function () {
       const calls: OpenAPIOperationRequest[] = [];
       const runner = await ArazzoRunner.load(duplicatePath, { httpClient: makeHTTPClient(calls) });

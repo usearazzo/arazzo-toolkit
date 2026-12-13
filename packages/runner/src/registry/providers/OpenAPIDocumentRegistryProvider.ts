@@ -1,7 +1,7 @@
 import type { ParseResultElement } from '@usearazzo/parser';
 import { parseOpenAPI, defaultParseOpenAPIOptions } from '@usearazzo/parser';
 import { dereferenceOpenAPIElement, defaultDereferenceOpenAPIOptions } from '@usearazzo/resolver';
-import { isStringElement, type Element, type MemberElement } from '@speclynx/apidom-datamodel';
+import { isObjectElement, isStringElement, type Element } from '@speclynx/apidom-datamodel';
 import {
   readFile,
   File,
@@ -11,6 +11,7 @@ import {
 import { UnmatchedResolverError } from '@speclynx/apidom-reference/configuration/empty';
 import { traverseAsync, type Path } from '@speclynx/apidom-traverse';
 import { toValue } from '@speclynx/apidom-core';
+import { compile, parse } from '@speclynx/apidom-json-pointer';
 
 import type {
   OpenAPIPathItemElement,
@@ -110,11 +111,16 @@ class OpenAPIDocumentRegistryProvider extends DocumentRegistryProvider {
         if (!isStringElement(pathItem.$ref)) return;
 
         // an operation written next to the `$ref` stays where it is written
-        const pointer = path.formatPath('jsonpointer');
-        pathItem.forEach((value, key) => {
-          if (value.element !== 'operation') return;
-          value.meta.set('json-pointer', `${pointer}/${toValue(key) as string}`);
-        });
+        const keys = path.getPathKeys().map(String);
+        const locate = (map: Element | undefined, prefix: string[]): void => {
+          if (!isObjectElement(map)) return;
+          map.forEach((value, key) => {
+            if (value.element !== 'operation') return;
+            value.meta.set('json-pointer', compile([...prefix, toValue(key) as string]));
+          });
+        };
+        locate(pathItem, keys);
+        locate(pathItem.get('additionalOperations'), [...keys, 'additionalOperations']);
         path.replaceWith(await dereferenceOpenAPIElement(pathItem, dereferenceOptions));
       },
 
@@ -126,12 +132,18 @@ class OpenAPIDocumentRegistryProvider extends DocumentRegistryProvider {
         // operation of a `$ref` path item is written where that path item is,
         // unless it was written next to the `$ref` and so already located
         if (!operation.hasMetaProperty('json-pointer')) {
-          const member = path.parentPath?.node as MemberElement;
-          const pathItem = path.parentPath?.parentPath?.node as Element;
+          // the nearest path item, whatever the depth: an OpenAPI 3.2
+          // operation under `additionalOperations` sits one map deeper
+          const pathItemPath = path.findParent((ancestor) => ancestor.node.element === 'pathItem');
+          const pathItem = pathItemPath!.node as Element;
           const definition = toValue(pathItem.meta.get('ref-origin-pointer'));
           if (typeof definition === 'string') {
+            const relative = path.getPathKeys().slice(pathItemPath!.getPathKeys().length);
             operation.meta.set('ref-origin', toValue(pathItem.meta.get('ref-origin')));
-            operation.meta.set('json-pointer', `${definition}/${toValue(member.key) as string}`);
+            operation.meta.set(
+              'json-pointer',
+              compile([...parse(definition).tree!, ...relative.map(String)]),
+            );
           } else {
             operation.meta.set('json-pointer', pointer);
           }

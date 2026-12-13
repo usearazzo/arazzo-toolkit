@@ -1,5 +1,10 @@
 import { toValue } from '@speclynx/apidom-core';
-import { isArrayElement, isElement, ParseResultElement } from '@speclynx/apidom-datamodel';
+import {
+  isArrayElement,
+  isElement,
+  ParseResultElement,
+  type Element,
+} from '@speclynx/apidom-datamodel';
 import { compile } from '@speclynx/apidom-json-pointer';
 import {
   SwaggerElement,
@@ -88,33 +93,33 @@ class OpenAPI2DocumentAssembler {
 
   /**
    * Extracts only the security definitions referenced by the operation's
-   * security requirements.
+   * security requirements, each under the requirement's own key, which is
+   * what the request builder looks a scheme up by. Dereferencing attaches the
+   * scheme a key names as `securityScheme` meta, resolving a Reference Object
+   * in the entry document's `securityDefinitions`; a key without it is looked
+   * up there by name. A key naming no scheme is left out: another alternative
+   * may still apply.
    */
   #extractReferencedSecurityDefinitions(
     operation: OperationElement,
     entry: SwaggerElement,
   ): SecurityDefinitionsElement {
     const securityDefinitions = new SecurityDefinitionsElement();
-
     if (!isArrayElement(operation.security)) return securityDefinitions;
-    if (!isSecurityDefinitionsElement(entry.securityDefinitions)) return securityDefinitions;
 
-    // collect referenced names of Security Definitions
-    const referencedNames = new Set<string>();
     for (const securityRequirement of operation.security) {
       if (!isSecurityRequirementElement(securityRequirement)) continue;
 
       securityRequirement.forEach((_value: unknown, keyElement: unknown) => {
-        referencedNames.add(toValue(keyElement) as string);
+        const key = keyElement as Element;
+        const name = toValue(key) as string;
+        const securityScheme =
+          key.meta.get('securityScheme') ??
+          (isSecurityDefinitionsElement(entry.securityDefinitions)
+            ? entry.securityDefinitions.get(name)
+            : undefined);
+        if (isSecuritySchemeElement(securityScheme)) securityDefinitions.set(name, securityScheme);
       });
-    }
-
-    if (referencedNames.size === 0) return securityDefinitions;
-
-    for (const name of referencedNames) {
-      const securityScheme = entry.securityDefinitions.get(name);
-      if (!isSecuritySchemeElement(securityScheme)) continue;
-      securityDefinitions.set(name, securityScheme);
     }
 
     return securityDefinitions;

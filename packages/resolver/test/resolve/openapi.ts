@@ -205,6 +205,24 @@ describe('resolveOpenAPI', function () {
       }
     });
   });
+
+  context('given OpenAPI 3.2 document', function () {
+    const fixtures32 = path.join(__dirname, 'fixtures', 'resolve-openapi-3-2');
+
+    specify('should resolve references under additionalOperations', async function () {
+      const rootFilePath = path.join(fixtures32, 'root.yaml');
+      const result = await resolveOpenAPI(rootFilePath);
+
+      assert.strictEqual(result.size, 2);
+      assert.isTrue(result.has(path.join(fixtures32, 'schemas', 'filter.yaml')));
+    });
+
+    specify('should resolve relative references against $self', async function () {
+      const result = await resolveOpenAPI(path.join(fixtures32, 'root-self.yaml'));
+
+      assert.isTrue(result.has(path.join(fixtures32, 'nested', 'schemas', 'filter.yaml')));
+    });
+  });
 });
 
 /**

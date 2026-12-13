@@ -1,0 +1,99 @@
+diff --git a/es/http/serializers/response/index.js b/es/http/serializers/response/index.js
+index 1168c7d..9eb3d73 100644
+--- a/es/http/serializers/response/index.js
++++ b/es/http/serializers/response/index.js
+@@ -1,7 +1,75 @@
+ import _includesInstanceProperty from "@babel/runtime-corejs3/core-js-stable/instance/includes";
+ import jsYaml from 'js-yaml';
++import { parse as parseMediaType } from '@swaggerexpert/media-types';
++import { createParser } from 'eventsource-parser';
++
++// OpenAPI 3.2 sequential media types: a repeating structure with no envelope,
++// mapped into the JSON data model as the array of its items
++const sequentialKind = (contentType = '') => {
++  let tree;
++  try {
++    tree = parseMediaType(contentType, {
++      type: 'media-type'
++    }).tree;
++  } catch {
++    return undefined;
++  }
++  if (!tree) return undefined;
++  const essence = `${tree.type}/${tree.subtype}`.toLowerCase();
++  if (essence === 'text/event-stream') return 'event-stream';
++  if (essence === 'application/jsonl' || essence === 'application/x-ndjson') return 'json-lines';
++  if (tree.subtype.toLowerCase() === 'json-seq' || tree.suffix?.toLowerCase() === 'json-seq') return 'json-seq';
++  return undefined;
++};
++
++// Server-Sent Events, parsed per the HTML specification; `retry` is a
++// connection setting there, but OpenAPI 3.2 models it on the event
++function parseEventStream(body) {
++  const events = [];
++  let retry;
++  const parser = createParser({
++    onRetry: value => {
++      retry = value;
++    },
++    onEvent: ({
++      event,
++      id,
++      data
++    }) => {
++      events.push({
++        ...(event === undefined ? {} : {
++          event
++        }),
++        ...(id === undefined ? {} : {
++          id
++        }),
++        ...(retry === undefined ? {} : {
++          retry
++        }),
++        data
++      });
++      retry = undefined;
++    }
++  });
++  parser.feed(body);
++  return events;
++}
++function parseSequence(body, kind) {
++  if (kind === 'event-stream') return parseEventStream(body);
++  const items = kind === 'json-lines' ? body.split(/\r?\n/) : body.split('\u001e');
++  // a record that does not parse is skipped rather than failing the whole
++  // body, as RFC 7464 asks of JSON text sequence parsers (section 2.3)
++  return items.filter(item => item.trim() !== '').flatMap(item => {
++    try {
++      return [JSON.parse(item)];
++    } catch {
++      return [];
++    }
++  });
++}
+ export const shouldDownloadAsText = (contentType = '') => /(json|xml|yaml|text)\b/.test(contentType);
+-function parseBody(body, contentType) {
++function parseBody(body, contentType, kind) {
++  if (kind !== undefined) return parseSequence(body, kind);
+   if (contentType) {
+     if (contentType.indexOf('application/json') === 0 || contentType.indexOf('+json') > 0) {
+       return JSON.parse(body);
+@@ -42,14 +110,15 @@ export function serializeResponse(oriRes, url, {
+     headers: serializeHeaders(oriRes.headers)
+   };
+   const contentType = res.headers['content-type'];
+-  const useText = loadSpec || shouldDownloadAsText(contentType);
++  const kind = sequentialKind(contentType);
++  const useText = loadSpec || shouldDownloadAsText(contentType) || kind !== undefined;
+   const getBody = useText ? oriRes.text : oriRes.blob || oriRes.buffer;
+   return getBody.call(oriRes).then(body => {
+     res.text = body;
+     res.data = body;
+     if (useText) {
+       try {
+-        const obj = parseBody(body, contentType);
++        const obj = parseBody(body, contentType, kind);
+         res.body = obj;
+         res.obj = obj;
+       } catch (e) {

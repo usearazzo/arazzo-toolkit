@@ -74,6 +74,14 @@ const rejects = async (
   return assert.fail('expected promise to reject, but it resolved');
 };
 
+/**
+ * The locator of the operation an OpenAPI document indexes under `operationId`.
+ */
+const locatorFor = (document: OpenAPIDocument, operationId: string): OpenAPIOperationLocator => ({
+  document,
+  jsonPointer: document.operationIndex.get(operationId)!,
+});
+
 describe('OpenAPIOperationExecutor', function () {
   let registry: DocumentRegistry;
   let entry: ArazzoDocument;
@@ -471,6 +479,500 @@ describe('OpenAPIOperationExecutor', function () {
       // request is sent.
       const thrown = await rejects(executor.execute(locator), ClientError);
       assert.match(((thrown as ClientError).cause as Error).message, /Required parameter/);
+      assert.strictEqual(requests.length, 0);
+    });
+  });
+
+  context('parameter names that spell another parameter key', function () {
+    let document: OpenAPIDocument;
+
+    before(async function () {
+      document = (await new DocumentRegistry().acquire(
+        path.join(fixturesPath, 'key-shaped-names.openapi.yaml'),
+      )) as OpenAPIDocument;
+    });
+
+    specify(
+      'should keep an undeclared querystring named like a header key apart',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(locatorFor(document, 'plain'), {
+          parameters: { 'querystring.header.X-Foo': 'q=1', 'header.X-Foo': 'h' },
+        });
+
+        assert.strictEqual(requests[0].url, 'https://api.example.com/plain?q=1');
+        assert.strictEqual(requests[0].headers['X-Foo'], 'h');
+      },
+    );
+
+    specify(
+      'should keep an undeclared query parameter named like a header key apart',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(locatorFor(document, 'plain'), {
+          parameters: { 'query.header.X-Foo': 'q', 'header.X-Foo': 'h' },
+        });
+
+        assert.strictEqual(requests[0].url, 'https://api.example.com/plain?header.X-Foo=q');
+        assert.strictEqual(requests[0].headers['X-Foo'], 'h');
+      },
+    );
+
+    specify('should keep a declared header named like a query key apart', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'declared'), {
+        parameters: { 'header.query.id': 'h', 'query.id': '7' },
+      });
+
+      assert.strictEqual(requests[0].url, 'https://api.example.com/declared?id=7');
+      assert.strictEqual(requests[0].headers['query.id'], 'h');
+    });
+
+    specify(
+      'should not hand a declared header named like a query key its value',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(locatorFor(document, 'declared'), {
+          parameters: { 'query.id': '7' },
+        });
+
+        assert.strictEqual(requests[0].url, 'https://api.example.com/declared?id=7');
+        assert.notProperty(requests[0].headers, 'query.id');
+      },
+    );
+  });
+
+  context('security schemes', function () {
+    let document: OpenAPIDocument;
+
+    before(async function () {
+      document = (await new DocumentRegistry().acquire(
+        path.join(fixturesPath, 'security-scheme-ref.openapi-3-0.yaml'),
+      )) as OpenAPIDocument;
+    });
+
+    specify(
+      'should apply a Security Scheme component given as a Reference Object',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(locatorFor(document, 'refd'), {
+          securities: { authorized: { key: 'K' } },
+        });
+
+        assert.strictEqual(requests[0].headers['X-Key'], 'K');
+      },
+    );
+
+    context('given root-level security an operation inherits', function () {
+      let inheriting: OpenAPIDocument;
+
+      before(async function () {
+        inheriting = (await new DocumentRegistry().acquire(
+          path.join(fixturesPath, 'openapi-3-2', 'inherited-security.openapi.yaml'),
+        )) as OpenAPIDocument;
+      });
+
+      specify(
+        'should apply an inherited Security Scheme given as a Reference Object',
+        async function () {
+          const { executor, requests } = makeExecutor();
+
+          await executor.execute(locatorFor(inheriting, 'inheritedSecurity'), {
+            securities: { authorized: { refKey: 'R' } },
+          });
+
+          assert.strictEqual(requests[0].headers['X-Ref-Key'], 'R');
+        },
+      );
+
+      specify('should apply an inherited security scheme a URI key names', async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(locatorFor(inheriting, 'inheritedSecurity'), {
+          securities: {
+            authorized: { 'auth.openapi.yaml#/components/securitySchemes/apiKey': 'SECRET' },
+          },
+        });
+
+        assert.strictEqual(requests[0].headers['X-API-Key'], 'SECRET');
+      });
+    });
+
+    specify('should apply a security scheme inherited from the document root', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'inherited'), {
+        securities: { authorized: { rootKey: 'R' } },
+      });
+
+      assert.strictEqual(requests[0].url, 'https://api.example.com/inherited?root_key=R');
+    });
+  });
+
+  context('given an undeclared querystring on OpenAPI 2.0 and 3.0', function () {
+    // neither version has an `in: querystring` location, so an Arazzo
+    // querystring parameter is always undeclared there and sent as written
+
+    specify('should send it on an OpenAPI 2.0 operation', async function () {
+      const document = (await new DocumentRegistry().acquire(
+        path.join(fixturesPath, 'petstore.openapi-2-0.json'),
+      )) as OpenAPIDocument;
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'getPetById'), {
+        parameters: { 'path.petId': 7, 'querystring.raw': 'a=1&b=2' },
+      });
+
+      assert.strictEqual(requests[0].url, 'https://petstore.swagger.io/v2/pet/7?a=1&b=2');
+    });
+
+    specify('should send it on an OpenAPI 3.0 operation', async function () {
+      const document = (await new DocumentRegistry().acquire(
+        path.join(fixturesPath, 'petstore.openapi.json'),
+      )) as OpenAPIDocument;
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'getInventory'), {
+        parameters: { 'querystring.raw': 'a=1&b=2' },
+        contextUrl: 'https://petstore3.swagger.io',
+      });
+
+      assert.strictEqual(
+        requests[0].url,
+        'https://petstore3.swagger.io/api/v3/store/inventory?a=1&b=2',
+      );
+    });
+  });
+
+  context('OpenAPI 3.2', function () {
+    let document: OpenAPIDocument;
+
+    before(async function () {
+      document = (await new DocumentRegistry().acquire(
+        path.join(fixturesPath, 'openapi-3-2', 'api.openapi.yaml'),
+      )) as OpenAPIDocument;
+    });
+
+    specify('should send the query method field as QUERY', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'queryPets'), {
+        requestBody: { species: 'dog' },
+        requestContentType: 'application/json',
+      });
+
+      assert.strictEqual(requests[0].method, 'QUERY');
+      assert.strictEqual(requests[0].url, 'https://api.example.com/v1/pets');
+      assert.deepEqual(JSON.parse(requests[0].body as string), { species: 'dog' });
+    });
+
+    specify('should send an additionalOperations method found by operationId', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'searchPets'), {
+        parameters: { 'query.limit': 5 },
+        requestBody: { species: 'cat' },
+        requestContentType: 'application/json',
+      });
+
+      assert.strictEqual(requests[0].method, 'SEARCH');
+      assert.strictEqual(requests[0].url, 'https://api.example.com/v1/pets?limit=5');
+      assert.deepEqual(JSON.parse(requests[0].body as string), { species: 'cat' });
+    });
+
+    specify('should send an additionalOperations method found by pointer', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute({
+        document,
+        jsonPointer: '/paths/~1pets/additionalOperations/SEARCH',
+      });
+
+      assert.strictEqual(requests[0].method, 'SEARCH');
+    });
+
+    specify(
+      'should declare an undeclared query parameter on an additional method',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(
+          { document, jsonPointer: '/paths/~1pets/additionalOperations/SEARCH' },
+          {
+            parameters: { 'query.sort': 'name' },
+          },
+        );
+
+        assert.strictEqual(requests[0].url, 'https://api.example.com/v1/pets?sort=name');
+      },
+    );
+
+    specify('should send an additional method of a $ref path item', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'purgePet'), {
+        parameters: { 'path.petId': 7 },
+      });
+
+      assert.strictEqual(requests[0].method, 'PURGE');
+      assert.strictEqual(requests[0].url, 'https://api.example.com/v1/pets/7');
+    });
+
+    specify('should encode a form querystring by its Encoding Objects', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'formQuerystring'), {
+        parameters: {
+          'querystring.filter': {
+            species: 'dog',
+            tags: ['a', 'b'],
+            piped: ['x', 'y'],
+            joined: [1, 2],
+            nested: { age: 3 },
+            items: [{ id: 1 }, { id: 2 }],
+          },
+        },
+      });
+
+      assert.strictEqual(
+        requests[0].url,
+        'https://api.example.com/v1/form?species=dog&tags=a&tags=b&piped=x|y&joined=1,2' +
+          '&nested=%7B%22age%22%3A3%7D&items=%7B%22id%22%3A1%7D&items=%7B%22id%22%3A2%7D',
+      );
+    });
+
+    specify('should leave undefined values out of a form querystring', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'formQuerystring'), {
+        parameters: {
+          'querystring.filter': { species: 'dog', page: undefined, tags: ['a', undefined] },
+        },
+      });
+
+      assert.strictEqual(requests[0].url, 'https://api.example.com/v1/form?species=dog&tags=a');
+    });
+
+    specify('should send a form querystring string as written', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'formQuerystring'), {
+        parameters: { 'querystring.filter': 'foo=a+%2B+b&bar=true' },
+      });
+
+      assert.strictEqual(requests[0].url, 'https://api.example.com/v1/form?foo=a+%2B+b&bar=true');
+    });
+
+    specify('should percent-encode a JSON querystring next to a query API key', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'jsonQuerystring'), {
+        parameters: { 'querystring.q': { numbers: [1, 2], flag: null } },
+        securities: { authorized: { key: 'K' } },
+      });
+
+      assert.strictEqual(
+        requests[0].url,
+        'https://api.example.com/v1/json?api_key=K&%7B%22numbers%22%3A%5B1%2C2%5D%2C%22flag%22%3Anull%7D',
+      );
+    });
+
+    specify('should percent-encode a querystring of another media type', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'jsonPathQuerystring'), {
+        parameters: { 'querystring.selector': '$.a.b[1:1]' },
+      });
+
+      assert.strictEqual(requests[0].url, 'https://api.example.com/v1/jsonpath?%24.a.b%5B1%3A1%5D');
+    });
+
+    specify('should JSON-encode a querystring of a +json media type', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'vndJSONQuerystring'), {
+        parameters: { 'querystring.filter': { status: 'active' } },
+      });
+
+      assert.strictEqual(
+        requests[0].url,
+        'https://api.example.com/v1/vnd?%7B%22status%22%3A%22active%22%7D',
+      );
+    });
+
+    specify('should JSON-encode a query parameter of a +json media type', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'vndJSONQuery'), {
+        parameters: { 'query.filter': { status: 'active' } },
+      });
+
+      assert.strictEqual(
+        requests[0].url,
+        'https://api.example.com/v1/vnd-query?filter=%7B%22status%22%3A%22active%22%7D',
+      );
+    });
+
+    specify(
+      'should deliver a querystring to the declared one whatever its name',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(locatorFor(document, 'jsonQuerystring'), {
+          parameters: { 'querystring.filterParams': '{"a":1}' },
+        });
+
+        assert.strictEqual(requests[0].url, 'https://api.example.com/v1/json?%7B%22a%22%3A1%7D');
+      },
+    );
+
+    specify('should apply a security scheme a requirement names by URI', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'securedByURI'), {
+        securities: { authorized: { '#/components/securitySchemes/key': 'K' } },
+      });
+
+      assert.strictEqual(requests[0].url, 'https://api.example.com/v1/secured?api_key=K');
+    });
+
+    specify(
+      'should apply a security scheme a URI key names in another document',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(locatorFor(document, 'securedElsewhere'), {
+          securities: {
+            authorized: { 'auth.openapi.yaml#/components/securitySchemes/apiKey': 'SECRET' },
+          },
+        });
+
+        assert.strictEqual(requests[0].headers['X-API-Key'], 'SECRET');
+      },
+    );
+
+    specify(
+      'should skip an unresolvable security scheme for another alternative',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(locatorFor(document, 'securedMissing'), {
+          securities: { authorized: { key: 'K' } },
+        });
+
+        assert.strictEqual(requests[0].url, 'https://api.example.com/v1/secured-missing?api_key=K');
+      },
+    );
+
+    specify(
+      'should throw ClientError for credentials of an unresolvable scheme',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        const thrown = await rejects(
+          executor.execute(locatorFor(document, 'securedMissing'), {
+            securities: {
+              authorized: { 'missing.openapi.yaml#/components/securitySchemes/apiKey': 'SECRET' },
+            },
+          }),
+          ClientError,
+        );
+
+        assert.match((thrown as Error).message, /resolves to no Security Scheme Object/);
+        assert.strictEqual(requests.length, 0);
+      },
+    );
+
+    context('given a sequential media type response', function () {
+      const respondWith = (body: string, contentType: string) => () =>
+        new Response(body, { status: 200, headers: { 'content-type': contentType } });
+
+      specify('should read application/jsonl as an array of its lines', async function () {
+        const { executor } = makeExecutor({
+          respond: respondWith('{"id":1}\n{"id":2}\n', 'application/jsonl'),
+        });
+
+        const response = await executor.execute(locatorFor(document, 'streamItems'));
+
+        assert.deepEqual(response.body, [{ id: 1 }, { id: 2 }]);
+      });
+
+      specify('should read application/json-seq as an array of its records', async function () {
+        const { executor } = makeExecutor({
+          respond: respondWith('\u001e{"id":1}\n\u001e{"id":2}\n', 'application/json-seq'),
+        });
+
+        const response = await executor.execute(locatorFor(document, 'streamRecords'));
+
+        assert.deepEqual(response.body, [{ id: 1 }, { id: 2 }]);
+      });
+
+      specify('should skip a JSON Lines line that is not valid JSON', async function () {
+        const { executor } = makeExecutor({
+          respond: respondWith('{"id":1}\nnot json\n{"id":2}\n', 'application/jsonl'),
+        });
+
+        const response = await executor.execute(locatorFor(document, 'streamItems'));
+
+        assert.deepEqual(response.body, [{ id: 1 }, { id: 2 }]);
+      });
+
+      specify('should skip a truncated JSON text sequence record', async function () {
+        const { executor } = makeExecutor({
+          respond: respondWith(
+            '\u001e{"id":1}\n\u001e{"id":\n\u001e{"id":2}\n',
+            'application/json-seq',
+          ),
+        });
+
+        const response = await executor.execute(locatorFor(document, 'streamRecords'));
+
+        assert.deepEqual(response.body, [{ id: 1 }, { id: 2 }]);
+      });
+
+      specify('should read text/event-stream as an array of its parsed events', async function () {
+        const { executor } = makeExecutor({
+          respond: respondWith(
+            ': comment\nevent: update\nid: 7\ndata: first\ndata: second\n\nretry: 3000\ndata: {"done":true}\n\n',
+            'text/event-stream',
+          ),
+        });
+
+        const response = await executor.execute(locatorFor(document, 'streamEvents'));
+
+        assert.deepEqual(response.body, [
+          { event: 'update', id: '7', data: 'first\nsecond' },
+          { retry: 3000, data: '{"done":true}' },
+        ]);
+      });
+    });
+
+    specify('should send an undeclared querystring string as written', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locatorFor(document, 'listPets'), {
+        parameters: { 'querystring.raw': 'a=1&b=2' },
+      });
+
+      assert.strictEqual(requests[0].url, 'https://api.example.com/v1/pets?a=1&b=2');
+    });
+
+    specify('should throw ClientError for an undeclared querystring object', async function () {
+      const { executor, requests } = makeExecutor();
+
+      const thrown = await rejects(
+        executor.execute(locatorFor(document, 'listPets'), {
+          parameters: { 'querystring.raw': { a: 1 } },
+        }),
+        ClientError,
+      );
+
+      assert.match(((thrown as ClientError).cause as Error).message, /must be a string/);
       assert.strictEqual(requests.length, 0);
     });
   });
@@ -1231,9 +1733,8 @@ describe('OpenAPIOperationExecutor', function () {
 
     specify('should reject a bare caller entry that would displace the payload', async function () {
       // a bare `orderId` entry occupies the name the body payload is
-      // delivered under; the client consults bare names first, so it would
-      // silently displace the requestBody — reported instead of resolved
-      // either way.
+      // delivered under; the client would silently drop it in favor of the
+      // payload's qualified key — reported instead of resolved either way.
       const orderLocator = await locatorNormalizer2.normalizeOperationId('updateOrder', entry2);
       const { executor, requests } = makeExecutor();
 

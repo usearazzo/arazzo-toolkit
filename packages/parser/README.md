@@ -31,7 +31,7 @@ The expression and condition parsers are pure syntax parsers: a string in, an AS
 | Function | Takes | Returns |
 |---|---|---|
 | `parseArazzo` | Arazzo document: path, URL, JSON or YAML string, or object | `ParseResultElement` with a typed `api` tree, `errors`, `warnings` |
-| `parseOpenAPI` | OpenAPI document, same inputs | `ParseResultElement` for OpenAPI 2.0, 3.0.x, or 3.1.x |
+| `parseOpenAPI` | OpenAPI document, same inputs | `ParseResultElement` for OpenAPI 3.2.x, 3.1.x, 3.0.x, or 2.0 |
 | `parseRuntimeExpression` | Bare expression such as `$steps.findPet.outputs.petId` | `{ result, tree }`, never throws on invalid syntax |
 | `parseCriterionCondition` | `simple` condition such as `$statusCode == 200` | `{ result, tree }`, with each embedded expression parsed too |
 
@@ -84,15 +84,16 @@ The examples above are the happy path. Everything else is in the docs at [useara
 
 Arazzo documents:
 
-- [Arazzo 1.0.0](https://spec.openapis.org/arazzo/v1.0.0)
-- [Arazzo 1.0.1](https://spec.openapis.org/arazzo/v1.0.1)
 - [Arazzo 1.1.0](https://spec.openapis.org/arazzo/v1.1.0)
+- [Arazzo 1.0.1](https://spec.openapis.org/arazzo/v1.0.1)
+- [Arazzo 1.0.0](https://spec.openapis.org/arazzo/v1.0.0)
 
 OpenAPI documents, as source descriptions or on their own:
 
-- [OpenAPI 2.0](https://spec.openapis.org/oas/v2.0)
-- [OpenAPI 3.0.x](https://spec.openapis.org/oas/v3.0.4)
+- [OpenAPI 3.2.x](https://spec.openapis.org/oas/v3.2.0)
 - [OpenAPI 3.1.x](https://spec.openapis.org/oas/v3.1.2)
+- [OpenAPI 3.0.x](https://spec.openapis.org/oas/v3.0.4)
+- [OpenAPI 2.0](https://spec.openapis.org/oas/v2.0)
 
 ## Part of the Arazzo Toolkit
 

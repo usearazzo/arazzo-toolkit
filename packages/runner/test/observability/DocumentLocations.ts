@@ -134,6 +134,16 @@ describe('Document locations', function () {
     },
   );
 
+  specify('should locate an additional operation of a $ref path item', async function () {
+    const events = await run('openapi-3-2/workflow.arazzo.yaml', 'purgePet');
+
+    const [location] = locationsOf(events, 'openapi:operation:request:start');
+    assert.deepEqual(placeOf(location), {
+      uri: fixture('openapi-3-2/api.openapi.yaml'),
+      jsonPointer: '/components/pathItems/Pet/additionalOperations/PURGE',
+    });
+  });
+
   specify('should follow a chain of $ref path items to the operation', async function () {
     const events = await run('chained-pathitem/workflow.arazzo.yaml', 'testWorkflow', {
       sourceMap: true,

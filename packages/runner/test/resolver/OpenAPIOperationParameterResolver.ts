@@ -75,8 +75,7 @@ describe('OpenAPIOperationParameterResolver', function () {
     specify('should carry a dotted parameter name into the qualified key', async function () {
       // a query parameter genuinely named `filter.name` — the client looks the
       // key up verbatim (it builds '{in}.{name}' from the declared parameter
-      // rather than splitting the key), and the ambiguity guard below rejects
-      // the rare collision the dots make possible.
+      // rather than splitting the key), so the dots in a name are safe.
       const result = await resolver.resolve(
         parameters({ name: 'filter.name', in: 'query', value: 'rex' }),
         resolve,
@@ -86,23 +85,22 @@ describe('OpenAPIOperationParameterResolver', function () {
       assert.deepEqual(result, { 'query.filter.name': 'rex' });
     });
 
-    specify('should keep the bare name for the querystring location', async function () {
-      // legal in Arazzo, but no OpenAPI location — there is nothing to qualify
-      // against, and the bare name can still reach a same-named declared
-      // parameter, as it did before delivery was qualified.
+    specify('should qualify the querystring location like every other', async function () {
+      // OpenAPI 3.2 declares `in: querystring`, which the patched client
+      // addresses by its qualified key.
       const result = await resolver.resolve(
         parameters({ name: 'filter', in: 'querystring', value: 'x' }),
         resolve,
         scope,
       );
 
-      assert.deepEqual(result, { filter: 'x' });
+      assert.deepEqual(result, { 'querystring.filter': 'x' });
     });
 
     specify('should throw ResolverError for a parameter without a location', async function () {
       // a step targeting an operation requires `in`; delivering the value bare
-      // instead would let it capture every declared location of that name,
-      // since the client consults bare names before qualified ones.
+      // instead would let it reach every declared location of that name, since
+      // the client falls back to the bare name for each of them.
       const error = await captureRejection(
         resolver.resolve(parameters({ name: 'token', value: 'wf' }), resolve, scope),
       );
@@ -169,45 +167,25 @@ describe('OpenAPIOperationParameterResolver', function () {
         'query.q': 2,
         'header.h': 3,
         'cookie.c': 4,
-        qs: 5,
+        'querystring.qs': 5,
       });
     });
 
-    specify('should throw when a querystring parameter shadows a qualified one', async function () {
-      // the two produce different keys ('token' and 'header.token'), so this
-      // is not a key collision — but the client consults the bare name first
-      // for every declared parameter bearing it, so the querystring entry
-      // would silently capture the header's value.
-      const error = await captureRejection(
-        resolver.resolve(
+    specify(
+      'should keep a querystring and a header parameter sharing a name apart',
+      async function () {
+        const result = await resolver.resolve(
           parameters(
             { name: 'token', in: 'querystring', value: 'qs' },
             { name: 'token', in: 'header', value: 'secret' },
           ),
           resolve,
           scope,
-        ),
-      );
+        );
 
-      assert.instanceOf(error, ResolverError);
-      assert.match(error.message, /cannot be delivered unambiguously/);
-    });
-
-    specify('should throw for the shadowing pair in either order', async function () {
-      const error = await captureRejection(
-        resolver.resolve(
-          parameters(
-            { name: 'token', in: 'header', value: 'secret' },
-            { name: 'token', in: 'querystring', value: 'qs' },
-          ),
-          resolve,
-          scope,
-        ),
-      );
-
-      assert.instanceOf(error, ResolverError);
-      assert.match(error.message, /cannot be delivered unambiguously/);
-    });
+        assert.deepEqual(result, { 'querystring.token': 'qs', 'header.token': 'secret' });
+      },
+    );
 
     specify('should throw ResolverError for a missing or non-string name', async function () {
       // as loud as a malformed location: a silently dropped parameter would
@@ -225,77 +203,33 @@ describe('OpenAPIOperationParameterResolver', function () {
       assert.match(error.message, /missing or non-string name/);
     });
 
-    specify('should store a bare parameter named __proto__ as an own property', async function () {
-      // bracket assignment would hit the __proto__ accessor and never create
-      // an own property — silently losing the parameter, whatever its value.
+    specify('should store a parameter named __proto__ under its qualified key', async function () {
       const result = await resolver.resolve(
         parameters({ name: '__proto__', in: 'querystring', value: 'x' }),
         resolve,
         scope,
       );
 
-      assert.isTrue(Object.hasOwn(result, '__proto__'));
-      assert.strictEqual(Object.getPrototypeOf(result), Object.prototype);
-    });
-
-    specify('should throw ResolverError for two parameters producing one key', async function () {
-      // the '{in}.{name}' scheme is the client's and is not injective: a
-      // querystring parameter named `query.id` and a query parameter named
-      // `id` both produce the key `query.id`. The querystring one is
-      // misaddressed on its own, so it is rejected whichever claims first.
-      const entries = [
-        { name: 'query.id', in: 'querystring', value: 'a' },
-        { name: 'id', in: 'query', value: 'b' },
-      ];
-      for (const ordered of [entries, [...entries].reverse()]) {
-        const error = await captureRejection(
-          resolver.resolve(parameters(...ordered), resolve, scope),
-        );
-
-        assert.instanceOf(error, ResolverError);
-        assert.match(error.message, /reads as the delivery key of another location/);
-        assert.strictEqual(error.target, 'query.id');
-      }
+      assert.deepEqual(result, { 'querystring.__proto__': 'x' });
     });
 
     specify(
-      'should throw for a lone querystring parameter named like a location prefix',
+      'should keep a querystring parameter named like a location prefix apart',
       async function () {
-        // the client matches the bare key `header.X-Foo` as the qualified key of
-        // a declared header `X-Foo`, so the value would be sent as that header.
-        for (const name of [
-          'header.X-Foo',
-          'query.id',
-          'cookie.c',
-          'path.id',
-          'formData.f',
-          'body.b',
-        ]) {
-          const error = await captureRejection(
-            resolver.resolve(parameters({ name, in: 'querystring', value: 'q=1' }), resolve, scope),
-          );
+        // no location contains a dot, so `querystring.header.X-Foo` cannot be
+        // read as the key of the header `X-Foo`
+        const result = await resolver.resolve(
+          parameters(
+            { name: 'header.X-Foo', in: 'querystring', value: 'q=1' },
+            { name: 'X-Foo', in: 'header', value: 'h' },
+          ),
+          resolve,
+          scope,
+        );
 
-          assert.instanceOf(error, ResolverError);
-          assert.match(error.message, /cannot be delivered unambiguously/);
-          assert.strictEqual(error.reason, 'ambiguous-delivery');
-          assert.strictEqual(error.target, name);
-        }
+        assert.deepEqual(result, { 'querystring.header.X-Foo': 'q=1', 'header.X-Foo': 'h' });
       },
     );
-
-    specify('should keep a querystring name whose prefix is not a location', async function () {
-      const result = await resolver.resolve(
-        parameters(
-          { name: 'filter.name', in: 'querystring', value: 'a' },
-          { name: 'headers', in: 'querystring', value: 'b' },
-          { name: 'Header.X', in: 'querystring', value: 'c' },
-        ),
-        resolve,
-        scope,
-      );
-
-      assert.deepEqual(result, { 'filter.name': 'a', headers: 'b', 'Header.X': 'c' });
-    });
 
     specify('should throw ResolverError for a present but non-list parameters', async function () {
       // walking it would fail as a bare `TypeError: parameters is not iterable`

@@ -1,0 +1,115 @@
+diff --git a/es/execute/oas3/parameter-builders.js b/es/execute/oas3/parameter-builders.js
+index 53dca66..8535774 100644
+--- a/es/execute/oas3/parameter-builders.js
++++ b/es/execute/oas3/parameter-builders.js
+@@ -2,6 +2,8 @@ import { resolve as resolvePathTemplate } from 'openapi-path-templating';
+ import stylize, { encodeCharacters } from './style-serializer.js';
+ import serialize from './content-serializer.js';
+ import { serialize as serializeCookie } from '../../helpers/cookie.js';
++import { encodeFormOrQuery } from '../../http/serializers/request/index.js';
++import { parse } from '@swaggerexpert/media-types';
+ export function path({
+   req,
+   value,
+@@ -138,4 +140,60 @@ export function cookie({
+       [cookieName]: cookieValue
+     });
+   }
+-}
+\ No newline at end of file
++}
++// An Encoding Object without RFC6570 fields (`style`, `explode`,
++// `allowReserved`) applies to each item of an array property one at a time
++// (OpenAPI 3.2 "Encoding By Name"): `tags=a&tags=b`.
++const isRFC6570 = encoding => ['style', 'explode', 'allowReserved'].some(
++  field => typeof encoding[field] !== 'undefined'
++);
++
++// OpenAPI 3.2 `in: querystring`: the value is the entire query string. A
++// form-urlencoded value is encoded like a form request body, honoring its
++// Encoding Objects; any other media type is serialized and percent-encoded as
++// one value. A string for the form media type, or for a parameter without
++// `content`, is taken as an already serialized query string.
++export function querystring({
++  req,
++  value,
++  parameter
++}) {
++  if (value === undefined) return;
++  if (typeof req.querystring !== 'undefined') {
++    throw new Error(`Querystring parameter ${parameter.name} cannot be sent: an operation has at most one querystring parameter`);
++  }
++  const mediaType = parameter.content ? Object.keys(parameter.content)[0] : undefined;
++  const tree = mediaType === undefined ? undefined : parse(mediaType, {
++    type: 'media-type'
++  }).tree;
++  const isForm = tree?.type === 'application' && tree.subtype === 'x-www-form-urlencoded';
++  if (mediaType === undefined || isForm) {
++    if (typeof value === 'string') {
++      req.querystring = value;
++      return;
++    }
++    if (mediaType === undefined || value === null || typeof value !== 'object' || Array.isArray(value)) {
++      throw new Error(`Querystring parameter ${parameter.name} must be a string${mediaType === undefined ? '' : ' or an object'}`);
++    }
++    const encodings = parameter.content[mediaType].encoding || {};
++    const pairs = [];
++    Object.keys(value).forEach(key => {
++      // an undefined value is left out, as for any parameter
++      const property = Array.isArray(value[key]) ? value[key].filter(item => item !== undefined) : value[key];
++      if (property === undefined) return;
++      const encoding = encodings[key] || {};
++      const items = Array.isArray(property) && !isRFC6570(encoding) ? property : [property];
++      items.forEach(item => {
++        pairs.push(encodeFormOrQuery({
++          [key]: {
++            value: item,
++            encoding
++          }
++        }));
++      });
++    });
++    req.querystring = pairs.filter(Boolean).join('&');
++    return;
++  }
++  req.querystring = encodeURIComponent(serialize(value, mediaType));
++}
+diff --git a/es/execute/swagger2/parameter-builders.js b/es/execute/swagger2/parameter-builders.js
+index 7cd984c..ad57307 100644
+--- a/es/execute/swagger2/parameter-builders.js
++++ b/es/execute/swagger2/parameter-builders.js
+@@ -1,4 +1,5 @@
+ import { resolve as resolvePathTemplate } from 'openapi-path-templating';
++import { querystring as querystringBuilder } from '../oas3/parameter-builders.js';
+ 
+ // These functions will update the request.
+ // They'll be given {req, value, paramter, spec, operation}.
+@@ -8,7 +9,8 @@ export default {
+   header: headerBuilder,
+   query: queryBuilder,
+   path: pathBuilder,
+-  formData: formDataBuilder
++  formData: formDataBuilder,
++  querystring: querystringBuilder
+ };
+ 
+ // Add the body to the request
+diff --git a/es/http/serializers/request/index.js b/es/http/serializers/request/index.js
+index 504dfdb..d96ce34 100644
+--- a/es/http/serializers/request/index.js
++++ b/es/http/serializers/request/index.js
+@@ -122,5 +122,13 @@ export function serializeRequest(req = {}) {
+     req.url = baseUrl + finalStr;
+     delete req.query;
+   }
++  if (typeof req.querystring !== 'undefined') {
++    // kept out of `query`: re-parsing a query string that is not form data
++    // (JSON, JSONPath) as search params would rewrite it
++    if (req.querystring) {
++      req.url += (req.url.includes('?') ? '&' : '?') + req.querystring;
++    }
++    delete req.querystring;
++  }
+   return req;
+ }
+\ No newline at end of file

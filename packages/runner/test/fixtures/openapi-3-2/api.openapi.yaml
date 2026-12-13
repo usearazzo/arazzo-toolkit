@@ -1,0 +1,202 @@
+openapi: 3.2.0
+info:
+  title: OpenAPI 3.2 methods
+  version: 1.0.0
+servers:
+  - url: https://api.example.com/v1
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      responses:
+        '200':
+          description: ok
+    query:
+      operationId: queryPets
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: ok
+    additionalOperations:
+      SEARCH:
+        operationId: searchPets
+        parameters:
+          - name: limit
+            in: query
+            schema:
+              type: integer
+        requestBody:
+          content:
+            application/json:
+              schema:
+                type: object
+        responses:
+          '200':
+            description: ok
+  /pets/{petId}:
+    $ref: '#/components/pathItems/Pet'
+  /form:
+    get:
+      operationId: formQuerystring
+      parameters:
+        - name: filter
+          in: querystring
+          content:
+            application/x-www-form-urlencoded:
+              schema:
+                type: object
+              encoding:
+                piped:
+                  style: pipeDelimited
+                  explode: false
+                joined:
+                  explode: false
+                items:
+                  contentType: application/json
+      responses:
+        '200':
+          description: ok
+  /json:
+    get:
+      operationId: jsonQuerystring
+      security:
+        - key: []
+      parameters:
+        - name: q
+          in: querystring
+          content:
+            application/json:
+              schema:
+                type: object
+      responses:
+        '200':
+          description: ok
+  /jsonpath:
+    get:
+      operationId: jsonPathQuerystring
+      parameters:
+        - name: selector
+          in: querystring
+          content:
+            application/jsonpath:
+              schema:
+                type: string
+      responses:
+        '200':
+          description: ok
+  /vnd:
+    get:
+      operationId: vndJSONQuerystring
+      parameters:
+        - name: filter
+          in: querystring
+          content:
+            application/vnd.api+json:
+              schema:
+                type: object
+      responses:
+        '200':
+          description: ok
+  /vnd-query:
+    get:
+      operationId: vndJSONQuery
+      parameters:
+        - name: filter
+          in: query
+          content:
+            application/vnd.api+json:
+              schema:
+                type: object
+      responses:
+        '200':
+          description: ok
+  /secured:
+    get:
+      operationId: securedByURI
+      security:
+        - '#/components/securitySchemes/key': []
+      responses:
+        '200':
+          description: ok
+  /secured-elsewhere:
+    get:
+      operationId: securedElsewhere
+      security:
+        - 'auth.openapi.yaml#/components/securitySchemes/apiKey': []
+      responses:
+        '200':
+          description: ok
+  /secured-missing:
+    get:
+      operationId: securedMissing
+      security:
+        - 'missing.openapi.yaml#/components/securitySchemes/apiKey': []
+        - key: []
+      responses:
+        '200':
+          description: ok
+  /items:
+    get:
+      operationId: streamItems
+      responses:
+        '200':
+          description: one JSON value per line
+          content:
+            application/jsonl:
+              itemSchema:
+                type: object
+  /records:
+    get:
+      operationId: streamRecords
+      responses:
+        '200':
+          description: RFC 7464 JSON text sequence
+          content:
+            application/json-seq:
+              itemSchema:
+                type: object
+  /events:
+    get:
+      operationId: streamEvents
+      responses:
+        '200':
+          description: Server-Sent Events
+          content:
+            text/event-stream:
+              itemSchema:
+                type: object
+components:
+  securitySchemes:
+    key:
+      type: apiKey
+      in: query
+      name: api_key
+  pathItems:
+    Pet:
+      get:
+        operationId: getPet
+        parameters:
+          - name: petId
+            in: path
+            required: true
+            schema:
+              type: integer
+        responses:
+          '200':
+            description: ok
+      additionalOperations:
+        PURGE:
+          operationId: purgePet
+          parameters:
+            - name: petId
+              in: path
+              required: true
+              schema:
+                type: integer
+          responses:
+            '200':
+              description: ok

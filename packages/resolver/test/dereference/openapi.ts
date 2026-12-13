@@ -159,6 +159,45 @@ describe('dereferenceOpenAPI', function () {
       }
     });
   });
+
+  context('given OpenAPI 3.2 document', function () {
+    const fixtures32 = path.join(__dirname, 'fixtures', 'dereference-openapi-3-2');
+    // the querystring parameter's schema under additionalOperations
+    const filterOf = (api: unknown): unknown => {
+      const { paths } = toValue(api) as {
+        paths: Record<
+          string,
+          {
+            additionalOperations: Record<
+              string,
+              { parameters: { content: Record<string, { schema: unknown }> }[] }
+            >;
+          }
+        >;
+      };
+      const [parameter] = paths['/pets'].additionalOperations.SEARCH.parameters;
+      return parameter.content['application/x-www-form-urlencoded'].schema;
+    };
+
+    specify('should dereference references under additionalOperations', async function () {
+      const result = await dereferenceOpenAPI(path.join(fixtures32, 'root.yaml'));
+
+      assert.isTrue(isOpenApi3_1Element(result.api));
+      assert.deepEqual(filterOf(result.api), {
+        type: 'object',
+        description: 'next to the root document',
+      });
+    });
+
+    specify('should resolve relative references against $self', async function () {
+      const result = await dereferenceOpenAPI(path.join(fixtures32, 'root-self.yaml'));
+
+      assert.deepEqual(filterOf(result.api), {
+        type: 'object',
+        description: 'next to the $self URI',
+      });
+    });
+  });
 });
 
 describe('dereferenceOpenAPIElement', function () {
