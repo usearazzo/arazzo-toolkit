@@ -42,9 +42,17 @@ const patchSwaggerClient = () => {
 
 const patchedFiles = patchSwaggerClient();
 
-// packages the runner itself depends on, at versions swagger-client accepts:
-// resolved at runtime from the runner's dependencies instead of bundled twice
-const sharedWithRunner = new Set(['@swaggerexpert/cookie', '@swaggerexpert/media-types']);
+// packages the runner itself depends on: resolved at runtime from the runner's
+// dependencies instead of bundled twice. ramda and ramda-adjunct are newer than
+// swagger-client declares (0.32 vs ^0.30, 6 vs ^5); the bundled code only calls
+// has, identity, mergeDeepRight and uniqWith, and isNonEmptyString and
+// isPlainObject, which behave the same in both
+const sharedWithRunner = new Set([
+  '@swaggerexpert/cookie',
+  '@swaggerexpert/media-types',
+  'ramda',
+  'ramda-adjunct',
+]);
 
 // externalize SpecLynx ApiDOM and the packages shared with the runner — resolved
 // at runtime by the consumer. Externals match the request as written, before
