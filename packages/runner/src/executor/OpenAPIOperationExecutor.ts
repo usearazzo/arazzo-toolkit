@@ -461,7 +461,7 @@ class OpenAPIOperationExecutor {
       locator.document,
       locator.jsonPointer,
     );
-    const buildOptions = this.#addressQuerystring(withContentType, normalizedOperation);
+    const buildOptions = this.#adaptQuerystring(withContentType, normalizedOperation);
 
     const undeclared = this.#undeclaredParameters(buildOptions.parameters, normalizedOperation);
     const spec = assembled.toJSON();
@@ -658,7 +658,7 @@ class OpenAPIOperationExecutor {
    * (`searchParams`, `filterParams`); matching by name would send the value
    * as a second, undeclared querystring that bypasses the declared `content`.
    */
-  #addressQuerystring(
+  #adaptQuerystring(
     buildOptions: Record<string, unknown>,
     operation: OpenAPIOperationElement,
   ): Record<string, unknown> {
