@@ -5,12 +5,13 @@ import {
   ObjectElement,
   ParseResultElement,
 } from '@speclynx/apidom-datamodel';
-import { compile } from '@speclynx/apidom-json-pointer';
+import { parse } from '@speclynx/apidom-json-pointer';
 import {
   OpenApi3_1Element,
   ComponentsElement,
   PathsElement,
   PathItemElement,
+  PathItemAdditionalOperationsElement,
   isOpenApi3_1Element,
   isSecurityRequirementElement,
   isSecuritySchemeElement,
@@ -66,16 +67,13 @@ class OpenAPI31DocumentAssembler {
     // build paths with single operation
     const pathItem = new PathItemElement();
     const paths = new PathsElement();
-    // a 3.2 method outside the fixed fields goes back under
-    // `additionalOperations`, where the request builder looks for it
-    const isAdditional = toValue(operation.meta.get('additional-operation')) === true;
-    const pointerTokens = isAdditional
-      ? ['paths', path, 'additionalOperations', method]
-      : ['paths', path, method];
-    if (isAdditional) {
-      const additionalOperations = new ObjectElement();
-      additionalOperations.set(method, operation);
-      pathItem.additionalOperations = additionalOperations;
+    // the operation goes back where its pointer says it was written: a 3.2
+    // method outside the fixed fields under `additionalOperations`, where
+    // the request builder looks for it
+    const pointer = toValue(operation.meta.get('pointer')) as string;
+    if (parse(pointer).tree?.[2] === 'additionalOperations') {
+      pathItem.additionalOperations = new PathItemAdditionalOperationsElement();
+      pathItem.additionalOperations.set(method, operation);
     } else {
       pathItem.set(method, operation);
     }
@@ -95,7 +93,7 @@ class OpenAPI31DocumentAssembler {
     const operationIndex = new OpenAPIOperationIndex();
     const operationId = toValue(operation.operationId);
     if (typeof operationId === 'string' && operationId.length > 0) {
-      operationIndex.set(operationId, compile(pointerTokens));
+      operationIndex.set(operationId, pointer);
     }
 
     return new OpenAPIDocument(document.uri, parseResult, operationIndex);

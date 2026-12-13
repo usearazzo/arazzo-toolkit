@@ -9,9 +9,7 @@ import ExtractionError from '../errors/ExtractionError.ts';
  * Extracts an operation from an OpenAPI document.
  *
  * Locates the operation by operationId or operationPath (JSON Pointer)
- * and attaches metadata (pointer, method, path) to the element. An OpenAPI
- * 3.2 operation under a path item's `additionalOperations` also carries
- * `additional-operation`, so it is assembled back where it was written.
+ * and attaches metadata (pointer, method, path) to the element.
  * The extracted operation is not dereferenced or normalized.
  * @public
  */
@@ -86,7 +84,6 @@ class OpenAPIOperationExtractor {
     operation.meta.set('pointer', pointer);
     operation.meta.set('http-method', tokens[tokens.length - 1]);
     operation.meta.set('path', tokens[1]);
-    if (isAdditional) operation.meta.set('additional-operation', true);
 
     return operation;
   }

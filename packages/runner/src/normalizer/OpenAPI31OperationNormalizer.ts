@@ -7,7 +7,6 @@ import {
 } from '@speclynx/apidom-reference/configuration/empty';
 import {
   evaluate,
-  parse,
   compile,
   testJSONPointer,
   type JSONPointer,
@@ -69,10 +68,7 @@ class OpenAPI31OperationNormalizer {
       );
     }
 
-    const tokens = parse(operationPointer).tree!;
-    // `/paths/{path}`, whether the operation is a fixed field or one of 3.2's
-    // `additionalOperations`
-    const pathItemPointer = compile(tokens.slice(0, 2));
+    const pathItemPointer = compile(['paths', toValue(operation.meta.get('path')) as string]);
 
     let pathItem: PathItemElement;
     try {

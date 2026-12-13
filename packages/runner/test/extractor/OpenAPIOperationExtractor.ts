@@ -119,7 +119,10 @@ describe('OpenAPIOperationExtractor', function () {
         assert.strictEqual(toValue(operation.operationId), 'searchPets');
         assert.strictEqual(toValue(operation.meta.get('http-method')), 'SEARCH');
         assert.strictEqual(toValue(operation.meta.get('path')), '/pets');
-        assert.isTrue(toValue(operation.meta.get('additional-operation')));
+        assert.strictEqual(
+          toValue(operation.meta.get('pointer')),
+          '/paths/~1pets/additionalOperations/SEARCH',
+        );
       },
     );
 

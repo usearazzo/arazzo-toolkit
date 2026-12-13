@@ -24,18 +24,17 @@ import type { StepScope } from './ResolverScope.ts';
  * leaves it once a step's own parameters have been merged with the ones it
  * inherits.
  *
- * A parameter without a location
- * throws {@link ResolverError}: a step targeting an operation requires one
- * (the normalizer does not inherit input-shaped workflow parameters into such
- * steps, so this is the step's own authoring error), and delivering it bare
- * instead would let it capture *every* declared location of that name — see
- * `ParameterDelivery` for the lookup order that makes it so. A
- * non-string location throws for the same reason it deduplicates with nothing
- * in the normalizer: it names no location. So does a location outside
- * `path`, `query`, `header`, `cookie` and `querystring`: Arazzo 1.0.1 removed
- * `in: body`, and forwarding one would let it still deliver a request body
- * against an OpenAPI 2.0 operation, bypassing the step's `requestBody`, while
- * an unknown location reaches nothing at all.
+ * A parameter without a location throws {@link ResolverError}: a step
+ * targeting an operation requires one (the normalizer does not inherit
+ * input-shaped workflow parameters into such steps, so this is the step's own
+ * authoring error), and delivering it bare instead would let it capture
+ * *every* declared location of that name — see `ParameterDelivery` for the
+ * lookup order that makes it so. A non-string location throws for the same
+ * reason it deduplicates with nothing in the normalizer: it names no location.
+ * So does a location outside `path`, `query`, `header`, `cookie` and
+ * `querystring`: Arazzo 1.0.1 removed `in: body`, and forwarding one would let
+ * it still deliver a request body against an OpenAPI 2.0 operation, bypassing
+ * the step's `requestBody`, while an unknown location reaches nothing at all.
  * @public
  */
 class OpenAPIOperationParameterResolver extends StepParameterResolver {
@@ -99,9 +98,9 @@ class OpenAPIOperationParameterResolver extends StepParameterResolver {
         );
       }
 
-      const { key, outcome } = delivery.claim(location, name);
+      const key = delivery.claim(location, name);
       // the same parameter declared again: the earlier, more specific one won
-      if (outcome === 'duplicate') continue;
+      if (key === undefined) continue;
 
       delivery.set(key, await this.resolveValue(parameter.value, resolve));
     }

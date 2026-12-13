@@ -14,10 +14,12 @@ import {
 } from '@swaggerexpert/cookie';
 import { identify, matches, parse, selectBestMatch } from '@swaggerexpert/media-types';
 import { isPlainObject } from 'ramda-adjunct';
+import { evaluate as evaluateJSONPointer } from '@swaggerexpert/json-pointer';
 
 // @ts-expect-error vendored swagger-client bundle has no type declarations
 import { buildRequest, idFromPathMethodLegacy } from '../vendor/swagger-client.mjs';
 import ParameterDelivery from '../client/ParameterDelivery.ts';
+import ParameterIdentity from '../document/ParameterIdentity.ts';
 import type HTTPClient from '../client/HTTPClient.ts';
 import httpClientFetch from '../client/HTTPClientFetch.ts';
 import type { OpenAPIOperationElement } from '../document/openapi-types.ts';
@@ -96,20 +98,11 @@ export type RequestInterceptor = (
 ) => OpenAPIOperationRequest | void | Promise<OpenAPIOperationRequest | void>;
 
 /**
- * The plain-JSON shape of the assembled document, as far as declaring a
- * parameter on its one operation needs it.
+ * The plain-JSON shape of the assembled document's one operation, as far as
+ * declaring a parameter on it needs it.
  */
 interface AssembledOperation {
   parameters?: unknown[];
-}
-
-interface AssembledSpec {
-  paths: Record<
-    string,
-    Record<string, AssembledOperation> & {
-      additionalOperations?: Record<string, AssembledOperation>;
-    }
-  >;
 }
 
 /**
@@ -117,12 +110,12 @@ interface AssembledSpec {
  * it can still be delivered to.
  */
 interface UndeclaredParameter {
-  readonly location: 'header' | 'query' | 'cookie' | 'path' | 'querystring';
+  readonly location: (typeof ParameterIdentity.LOCATIONS)[number];
   readonly name: string;
   readonly value: unknown;
 }
 
-const UNDECLARED_LOCATIONS = new Set(['header', 'query', 'cookie', 'path', 'querystring']);
+const UNDECLARED_LOCATIONS = new Set<string>(ParameterIdentity.LOCATIONS);
 
 // the header parameters OpenAPI 3 says SHALL be ignored, which buildRequest drops
 const IGNORED_HEADERS = new Set(['accept', 'authorization', 'content-type']);
@@ -470,13 +463,12 @@ class OpenAPIOperationExecutor {
     );
 
     const undeclared = this.#undeclaredParameters(buildOptions.parameters, normalizedOperation);
-    const spec = assembled.toJSON() as AssembledSpec;
+    const spec = assembled.toJSON();
     this.#declareURLParameters(
       spec,
       undeclared,
       toValue(operation.meta.get('path')) as string,
-      toValue(operation.meta.get('http-method')) as string,
-      toValue(operation.meta.get('additional-operation')) === true,
+      toValue(operation.meta.get('pointer')) as string,
       locator,
     );
 
@@ -627,15 +619,14 @@ class OpenAPIOperationExecutor {
    * so only a string, taken as an already serialized query string, can be sent.
    */
   #declareURLParameters(
-    spec: AssembledSpec,
+    spec: unknown,
     undeclared: readonly UndeclaredParameter[],
     path: string,
-    method: string,
-    isAdditional: boolean,
+    pointer: string,
     locator: OpenAPIOperationLocator,
   ): void {
-    const pathItem = spec.paths[path]!;
-    const operation = isAdditional ? pathItem.additionalOperations![method]! : pathItem[method]!;
+    // the assembled document keeps the operation where its pointer says
+    const operation = evaluateJSONPointer<AssembledOperation>(spec, pointer);
     const isSwagger = isSwaggerElement(locator.document.parseResult.api);
     for (const { location, name } of undeclared) {
       if (location === 'querystring') {

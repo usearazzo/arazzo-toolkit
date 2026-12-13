@@ -1,12 +1,7 @@
 import type { ParseResultElement } from '@usearazzo/parser';
 import { parseOpenAPI, defaultParseOpenAPIOptions } from '@usearazzo/parser';
 import { dereferenceOpenAPIElement, defaultDereferenceOpenAPIOptions } from '@usearazzo/resolver';
-import {
-  isObjectElement,
-  isStringElement,
-  type Element,
-  type MemberElement,
-} from '@speclynx/apidom-datamodel';
+import { isObjectElement, isStringElement, type Element } from '@speclynx/apidom-datamodel';
 import {
   readFile,
   File,
@@ -136,20 +131,18 @@ class OpenAPIDocumentRegistryProvider extends DocumentRegistryProvider {
         // operation of a `$ref` path item is written where that path item is,
         // unless it was written next to the `$ref` and so already located
         if (!operation.hasMetaProperty('json-pointer')) {
-          const member = path.parentPath?.node as MemberElement;
-          const method = toValue(member.key) as string;
-          // an OpenAPI 3.2 operation under `additionalOperations` sits one map
-          // deeper below its path item
-          const container = path.parentPath?.parentPath;
-          const isAdditional = container?.node.element !== 'pathItem';
-          const pathItem = (
-            isAdditional ? container?.parentPath?.parentPath?.node : container?.node
-          ) as Element;
+          // the nearest path item, whatever the depth: an OpenAPI 3.2
+          // operation under `additionalOperations` sits one map deeper
+          let pathItemPath = path.parentPath;
+          while (pathItemPath && pathItemPath.node.element !== 'pathItem') {
+            pathItemPath = pathItemPath.parentPath;
+          }
+          const pathItem = pathItemPath!.node as Element;
           const definition = toValue(pathItem.meta.get('ref-origin-pointer'));
           if (typeof definition === 'string') {
-            const relative = isAdditional ? `additionalOperations/${method}` : method;
+            const relative = pointer.slice(pathItemPath!.formatPath('jsonpointer').length);
             operation.meta.set('ref-origin', toValue(pathItem.meta.get('ref-origin')));
-            operation.meta.set('json-pointer', `${definition}/${relative}`);
+            operation.meta.set('json-pointer', `${definition}${relative}`);
           } else {
             operation.meta.set('json-pointer', pointer);
           }
