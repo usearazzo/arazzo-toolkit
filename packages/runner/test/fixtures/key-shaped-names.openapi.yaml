@@ -1,0 +1,28 @@
+openapi: 3.2.0
+info:
+  title: Parameter names that spell another parameter's key
+  version: 1.0.0
+servers:
+  - url: https://api.example.com
+paths:
+  /plain:
+    get:
+      operationId: plain
+      responses:
+        '200':
+          description: ok
+  /declared:
+    get:
+      operationId: declared
+      parameters:
+        - name: query.id
+          in: header
+          schema:
+            type: string
+        - name: id
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ok

@@ -475,6 +475,59 @@ describe('OpenAPIOperationExecutor', function () {
     });
   });
 
+  context('parameter names that spell another parameter key', function () {
+    let document: OpenAPIDocument;
+    const locate = (operationId: string): OpenAPIOperationLocator => ({
+      document,
+      jsonPointer: document.operationIndex.get(operationId)!,
+    });
+
+    before(async function () {
+      document = (await new DocumentRegistry().acquire(
+        path.join(fixturesPath, 'key-shaped-names.openapi.yaml'),
+      )) as OpenAPIDocument;
+    });
+
+    specify(
+      'should keep an undeclared querystring named like a header key apart',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(locate('plain'), {
+          parameters: { 'querystring.header.X-Foo': 'q=1', 'header.X-Foo': 'h' },
+        });
+
+        assert.strictEqual(requests[0].url, 'https://api.example.com/plain?q=1');
+        assert.strictEqual(requests[0].headers['X-Foo'], 'h');
+      },
+    );
+
+    specify(
+      'should keep an undeclared query parameter named like a header key apart',
+      async function () {
+        const { executor, requests } = makeExecutor();
+
+        await executor.execute(locate('plain'), {
+          parameters: { 'query.header.X-Foo': 'q', 'header.X-Foo': 'h' },
+        });
+
+        assert.strictEqual(requests[0].url, 'https://api.example.com/plain?header.X-Foo=q');
+        assert.strictEqual(requests[0].headers['X-Foo'], 'h');
+      },
+    );
+
+    specify('should keep a declared header named like a query key apart', async function () {
+      const { executor, requests } = makeExecutor();
+
+      await executor.execute(locate('declared'), {
+        parameters: { 'header.query.id': 'h', 'query.id': '7' },
+      });
+
+      assert.strictEqual(requests[0].url, 'https://api.example.com/declared?id=7');
+      assert.strictEqual(requests[0].headers['query.id'], 'h');
+    });
+  });
+
   context('security schemes', function () {
     let document: OpenAPIDocument;
     const locate = (operationId: string): OpenAPIOperationLocator => ({

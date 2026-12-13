@@ -1,0 +1,31 @@
+diff --git a/es/execute/index.js b/es/execute/index.js
+index 22c88e1..8688b6a 100755
+--- a/es/execute/index.js
++++ b/es/execute/index.js
+@@ -264,15 +264,18 @@ export function buildRequest(options) {
+     if (parameter.in === 'body' && parameter.schema && parameter.schema.properties) {
+       value = parameters;
+     }
+-    value = parameter && parameter.name && parameters[parameter.name];
++    // the `in.name` key first: a bare name can equal another parameter's
++    // `in.name` key (a parameter named `header.X-Foo` next to the header
++    // `X-Foo`), and would then be handed that parameter's value
++    value = parameter && parameter.name && parameters[`${parameter.in}.${parameter.name}`];
+     if (typeof value === 'undefined') {
+-      // check for `name-in` formatted key
+-      value = parameter && parameter.name && parameters[`${parameter.in}.${parameter.name}`];
+-    } else if (findParametersWithName(parameter.name, combinedParameters).length > 1) {
+-      // value came from `parameters[parameter.name]`
+-      // check to see if this is an ambiguous parameter
+-      // eslint-disable-next-line no-console
+-      console.warn(`Parameter '${parameter.name}' is ambiguous because the defined spec has more than one parameter with the name: '${parameter.name}' and the passed-in parameter values did not define an 'in' value.`);
++      value = parameter && parameter.name && parameters[parameter.name];
++      if (typeof value !== 'undefined' && findParametersWithName(parameter.name, combinedParameters).length > 1) {
++        // value came from `parameters[parameter.name]`
++        // check to see if this is an ambiguous parameter
++        // eslint-disable-next-line no-console
++        console.warn(`Parameter '${parameter.name}' is ambiguous because the defined spec has more than one parameter with the name: '${parameter.name}' and the passed-in parameter values did not define an 'in' value.`);
++      }
+     }
+     if (value === null) {
+       return;

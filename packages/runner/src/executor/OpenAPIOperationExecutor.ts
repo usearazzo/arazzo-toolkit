@@ -926,9 +926,9 @@ class OpenAPIOperationExecutor {
    *
    * A *bare* `parameters` entry bearing a payload target's name is rejected
    * with {@link ClientError} rather than resolved either way: before the
-   * qualified keys the payload silently overwrote it, after them the bare key
-   * would silently outrank the payload at the client's bare-first lookup —
-   * both wrong for somebody, so the ambiguity is reported instead. Such an
+   * qualified keys the payload silently overwrote it, with them the payload's
+   * qualified key silently outranks it at the client's lookup — both wrong
+   * for somebody, so the ambiguity is reported instead. Such an
    * entry can come from a direct caller mixing bare parameters with a request
    * body.
    */
@@ -995,8 +995,8 @@ class OpenAPIOperationExecutor {
 
   /**
    * Rejects bare `parameters` entries bearing the names the payload is about
-   * to be delivered under — the client consults bare names before qualified
-   * keys, so such an entry would silently displace the request body (see
+   * to be delivered under — the client would silently drop such an entry in
+   * favor of the payload's qualified key (see
    * {@link OpenAPIOperationExecutor.#adaptRequestBody}).
    */
   #rejectBarePayloadConflicts(
