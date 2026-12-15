@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.49](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.48...v1.0.1-alpha.49) (2026-12-15)
+
+### Bug Fixes
+
+- **validator:** accept called workflows and any reusable value ([#469](https://github.com/usearazzo/arazzo-toolkit/issues/469)) ([479b431](https://github.com/usearazzo/arazzo-toolkit/commit/479b431270a83c8e915ab18e4f9f66f66e4eb453)), closes [#327](https://github.com/usearazzo/arazzo-toolkit/issues/327)
+
 ## [1.0.1-alpha.48](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.47...v1.0.1-alpha.48) (2026-12-13)
 
 ### Features
