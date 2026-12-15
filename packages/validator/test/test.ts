@@ -23,6 +23,10 @@ const specArazzoFullInvalid = fs
   .readFileSync(path.join(__dirname, 'fixtures', 'arazzo-full-invalid.yaml'))
   .toString();
 
+const specPetCoupons = fs
+  .readFileSync(path.join(__dirname, 'fixtures', 'pet-coupons.arazzo.yaml'))
+  .toString();
+
 describe('validate', function () {
   this.timeout(10000);
 
@@ -269,6 +273,98 @@ describe('validate', function () {
       const textDocument = createTextDocument('memory://arazzo.yaml', withReusables);
       const diagnostics = await validate(textDocument);
       assert.deepEqual(diagnostics, []);
+    });
+  });
+
+  context('given the pet-coupons example of the Arazzo Specification', function () {
+    // steps calling another workflow, and Reusable Objects overriding a
+    // parameter with a number. requires @speclynx/api-languageservice >= 3.0.9.
+    specify('should return no errors', async function () {
+      const diagnostics = await validate(
+        createTextDocument('memory://arazzo.yaml', specPetCoupons),
+      );
+      const errors = diagnostics.filter((d) => d.severity === DiagnosticSeverity.Error);
+      assert.deepEqual(errors, []);
+    });
+  });
+
+  context('given Arazzo document with a goto action to another workflow', function () {
+    const withGoto = (targetWorkflowId: string) => dedent`
+      arazzo: '1.1.0'
+      info:
+        title: My Workflow
+        version: '1.0.0'
+      sourceDescriptions:
+        - name: myApi
+          type: openapi
+          url: https://example.com/openapi.json
+      workflows:
+        - workflowId: main
+          steps:
+            - stepId: step1
+              operationId: getUsers
+              onSuccess:
+                - name: transfer
+                  type: goto
+                  workflowId: target
+        - workflowId: target
+          steps:
+            - stepId: step1
+              operationId: getUsers
+        - workflowId: ${targetWorkflowId}
+          steps:
+            - stepId: step1
+              operationId: getUsers
+    `;
+    const validateGoto = async (targetWorkflowId: string) => {
+      const textDocument = createTextDocument('memory://arazzo.yaml', withGoto(targetWorkflowId));
+      const diagnostics = await validate(textDocument);
+      return diagnostics.filter((d) => d.severity === DiagnosticSeverity.Error).map((d) => d.code);
+    };
+
+    specify('should not count the reference as a duplicate workflowId', async function () {
+      assert.deepEqual(await validateGoto('other'), []);
+    });
+
+    specify('should still report two workflows sharing a workflowId', async function () {
+      assert.deepEqual(await validateGoto('target'), [9040103, 9040103]);
+    });
+  });
+
+  context('given a Reusable Object among the reusable parameters', function () {
+    specify('should return an error', async function () {
+      const textDocument = createTextDocument(
+        'memory://arazzo.yaml',
+        dedent`
+          arazzo: '1.0.1'
+          info:
+            title: My Workflow
+            version: '1.0.0'
+          sourceDescriptions:
+            - name: myApi
+              type: openapi
+              url: https://example.com/openapi.json
+          workflows:
+            - workflowId: myWorkflow
+              steps:
+                - stepId: step1
+                  operationId: getUsers
+          components:
+            parameters:
+              page:
+                name: page
+                in: query
+                value: 1
+              alias:
+                reference: $components.parameters.page
+        `,
+      );
+      const diagnostics = await validate(textDocument);
+      const errors = diagnostics.filter((d) => d.severity === DiagnosticSeverity.Error);
+      assert.deepEqual(
+        errors.map((d) => d.code),
+        [9060400],
+      );
     });
   });
 
