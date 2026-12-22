@@ -21,7 +21,8 @@
 This package checks an Arazzo document and reports every problem it finds as an LSP [Diagnostic](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#diagnostic), ready for an editor, a CI step, or a CLI:
 
 - **Semantic validation.** Required fields, field types, and allowed values, for each Arazzo object.
-- **Semantic linting.** Cross-object rules: step and workflow IDs resolve, runtime expressions parse, `regex` criterion conditions compile, `$sourceDescriptions.` references point at a source of the right `type`.
+- **Semantic linting.** Cross-object rules: step and workflow IDs resolve, runtime expressions parse and the steps and source descriptions they name exist, Reusable Object references resolve, `regex` and `jsonpath` criterion conditions are valid, `$sourceDescriptions.` references point at a source of the right `type`, and a step has only the fields its target allows.
+- **Source description lookup.** An `operationId` names an operation that exists in its OpenAPI or AsyncAPI source description, and an AsyncAPI step's `action` matches the operation's. A source description that cannot be fetched or parsed is skipped without a diagnostic.
 - **Reference validation.** Local `$ref` pointers inside JSON Schema objects (`workflow.inputs`, `components.inputs`) resolve to an existing target.
 - **JSON Schema validation, opt-in.** Structural checks from the Arazzo JSON Schema, such as `oneOf` discrimination for Reusable Objects. Off by default because it reports a second diagnostic for many problems the linting rules already catch.
 

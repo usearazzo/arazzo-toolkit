@@ -131,13 +131,13 @@ describe('usearazzo validate', function () {
   describe('--format option', function () {
     it('should default to the stylish formatter', async function () {
       const { stdout } = await runExpectFailure([invalidYAML]);
-      expect(stdout).to.match(/✖ 21 problems \(20 errors, 1 warning\)/);
+      expect(stdout).to.match(/✖ 22 problems \(21 errors, 1 warning\)/);
     });
 
     it('should render diagnostics as JSON with --format json', async function () {
       const { stdout } = await runExpectFailure([invalidYAML, '--format', 'json']);
       const diagnostics = JSON.parse(stdout);
-      expect(diagnostics).to.be.an('array').with.lengthOf(21);
+      expect(diagnostics).to.be.an('array').with.lengthOf(22);
       expect(diagnostics[0]).to.include.keys('message', 'range', 'severity', 'code');
     });
 
@@ -179,7 +179,7 @@ describe('usearazzo validate', function () {
         const { stdout, code } = await runExpectFailure([invalidYAML, '--json', '-o', outFile]);
         expect(code).to.equal(1);
         expect(stdout).to.equal('');
-        expect(JSON.parse(fs.readFileSync(outFile, 'utf-8'))).to.have.lengthOf(21);
+        expect(JSON.parse(fs.readFileSync(outFile, 'utf-8'))).to.have.lengthOf(22);
       });
     });
 
@@ -305,7 +305,7 @@ describe('usearazzo validate', function () {
 
     it('should note the cap in the stylish output', async function () {
       const { stdout } = await runExpectFailure([invalidYAML, '--max-problems', '2']);
-      expect(stdout).to.include('(showing 2 of 21 problems)');
+      expect(stdout).to.include('(showing 2 of 22 problems)');
     });
 
     it('should still exit non-zero when the cap hides every error', async function () {
@@ -864,7 +864,7 @@ describe('usearazzo validate', function () {
       const relative = path.relative(cwd, invalidYAML);
       const { stdout, code } = await runExpectFailure([relative, '--json'], cwd);
       expect(code).to.equal(1);
-      expect(JSON.parse(stdout)).to.have.lengthOf(21);
+      expect(JSON.parse(stdout)).to.have.lengthOf(22);
     });
 
     it('should fetch and validate a document over http', async function () {
