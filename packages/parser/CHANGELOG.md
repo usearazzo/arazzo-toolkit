@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.50](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.49...v1.0.1-alpha.50) (2026-12-22)
+
+### Features
+
+- **validator:** add 13 rules for steps and references ([#481](https://github.com/usearazzo/arazzo-toolkit/issues/481)) ([38bf10e](https://github.com/usearazzo/arazzo-toolkit/commit/38bf10e264bdb223c7fa242369ba96dd37a3d4a8)), closes [#197](https://github.com/usearazzo/arazzo-toolkit/issues/197)
+
 ## [1.0.1-alpha.49](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.48...v1.0.1-alpha.49) (2026-12-15)
 
 **Note:** Version bump only for package @usearazzo/parser
