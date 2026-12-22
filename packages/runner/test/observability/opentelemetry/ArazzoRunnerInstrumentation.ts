@@ -5,11 +5,11 @@ import { assert } from 'chai';
 import { context, trace, SpanStatusCode, type Span } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import {
-  BasicTracerProvider,
   InMemorySpanExporter,
   SimpleSpanProcessor,
+  TracerProvider,
   type ReadableSpan,
-} from '@opentelemetry/sdk-trace-base';
+} from '@opentelemetry/sdk-trace';
 
 import { ArazzoRunner, type HTTPClient } from '../../../src/index.ts';
 import { ArazzoRunnerInstrumentation } from '../../../src/observability/opentelemetry/index.ts';
@@ -46,7 +46,7 @@ const isChild = (child: ReadableSpan, parent: ReadableSpan): boolean =>
 describe('ArazzoRunnerInstrumentation', function () {
   const contextManager = new AsyncLocalStorageContextManager();
   const exporter = new InMemorySpanExporter();
-  const provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+  const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
   let instrumentation: ArazzoRunnerInstrumentation;
 
   before(function () {
