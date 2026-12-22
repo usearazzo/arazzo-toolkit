@@ -60,7 +60,7 @@
   "author": "Vladimir Gorej <vladimir.gorej@gmail.com>",
   "license": "Apache-2.0",
   "dependencies": {
-    "@babel/runtime-corejs3": "^8.1.5",
+    "@babel/runtime-corejs3": "^8.1.8",
     "@speclynx/api-languageservice": "^3.1.0",
     "@speclynx/apidom-error": "^7.6.0",
     "@speclynx/apidom-ns-arazzo-1": "^7.6.0",
