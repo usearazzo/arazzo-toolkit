@@ -1,0 +1,16 @@
+asyncapi: 3.0.0
+info:
+  title: Pet events
+  version: 1.0.0
+channels:
+  petAdopted:
+    address: pets/adopted
+    messages:
+      petAdopted:
+        payload:
+          type: object
+operations:
+  onPetAdopted:
+    action: receive
+    channel:
+      $ref: '#/channels/petAdopted'
