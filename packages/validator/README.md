@@ -46,7 +46,7 @@ A relative path is read from the current working directory, just like with any N
 npm install @usearazzo/validator
 ```
 
-Ships ESM and CommonJS builds with TypeScript declarations. Requires Node.js 22.15 or newer on the 22 line, or 24 and newer (not 23).
+Ships ESM and CommonJS builds with TypeScript declarations. Requires Node.js 22.15.0 or newer, except 23. On an unsupported Node.js version, npm stops with `No matching version found for @usearazzo/validator@*`. Check `node -v`, upgrade Node.js, and run the command again.
 
 ## From the command line
 

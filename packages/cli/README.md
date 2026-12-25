@@ -18,6 +18,8 @@
 
 ## Get started
 
+Requires Node.js 22.15.0 or newer, except 23. On an unsupported Node.js version, npm stops with `No matching version found for @usearazzo/cli@*`. Check `node -v`, upgrade Node.js, and run the command again.
+
 Nothing to install: `npx` runs the CLI.
 
 ```sh
@@ -29,8 +31,6 @@ Or install it globally and run it as `usearazzo`:
 ```sh
 npm install --global @usearazzo/cli
 ```
-
-Requires Node.js 22.15 or newer on the 22 line, or 24 and newer (not 23).
 
 ## Validate a document
 
