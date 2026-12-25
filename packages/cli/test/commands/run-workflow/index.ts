@@ -2291,6 +2291,22 @@ describe('usearazzo run-workflow', function () {
         expect(code).to.equal(2);
       });
 
+      it('should not run when it is already aborted', async function () {
+        await withTmpDir(async (dir) => {
+          fs.writeFileSync(
+            path.join(dir, 'usearazzo.config.mjs'),
+            "const signal = AbortSignal.abort(new Error('enough'));\n" +
+              'export default { runner: { execute: { signal } } };\n',
+          );
+          const { stdout, stderr, code } = await run([document, '-w', 'adoptPet'], dir);
+          expect(stdout).to.equal('');
+          expect(stderr).to.equal(
+            'Error: the signal of the configuration (runner.execute.signal) cancelled the run: enough\n',
+          );
+          expect(code).to.equal(2);
+        });
+      });
+
       it('should still be cancelled by Ctrl-C and --timeout', async function () {
         const interrupted = await runWith("process.kill(process.pid, 'SIGINT')", []);
         expect(interrupted.stderr).to.equal('Error: the run was interrupted\n');

@@ -160,6 +160,14 @@ const addSetIntersection = (): void => {
   });
 };
 
+// aborts the controller with the signal and its reason. By hand, as AbortSignal.any is in
+// Node.js only since 18.17 and 20.3
+const follow = (signal: AbortSignal, controller: AbortController): void => {
+  const abort = (): void => controller.abort(signal.reason);
+  if (signal.aborted) abort();
+  else signal.addEventListener('abort', abort, { once: true });
+};
+
 const action = async (document: string, opts: RunWorkflowActionOptions): Promise<void> => {
   addSetIntersection();
   // stdout has stylish, or the result as JSON at the end; each --reporter adds a file
@@ -179,8 +187,8 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
   const interrupted = new Error('the run was interrupted');
   const interrupt = (): void => controller.abort(interrupted);
   process.once('SIGINT', interrupt);
-  // with the signal of the configuration, once that has loaded
-  let { signal } = controller;
+  // follows the signal of the configuration too, once that has loaded
+  const { signal } = controller;
 
   // the runner is a heavy import, loaded lazily so `--help` does not pay for it
   let runnerModule: typeof import('@usearazzo/runner') | undefined;
@@ -217,7 +225,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     // precedence: the configuration file's `runner` section < command-line options
     const config = await loadConfig({ config: opts.config, allowJsConfig: opts.jsConfig });
     const { load = {}, execute = {} } = config.runner ?? {};
-    if (execute.signal) signal = AbortSignal.any([signal, execute.signal]);
+    if (execute.signal) follow(execute.signal, controller);
     // the signal reaches the runner's execute only: until then, Ctrl-C takes
     // effect between the steps of loading
     signal.throwIfAborted();

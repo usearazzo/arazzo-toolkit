@@ -8,5 +8,10 @@ if (Number.parseInt(process.versions.node, 10) < 18) {
   );
   process.exitCode = 2;
 } else {
-  import('../src/cli.mjs').then(({ program }) => program.parse());
+  import('../src/cli.mjs')
+    .then(({ program }) => program.parse())
+    .catch((error) => {
+      console.error(error);
+      process.exitCode = 1;
+    });
 }
