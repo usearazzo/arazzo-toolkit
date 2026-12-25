@@ -78,7 +78,7 @@ Only four things throw: a document that can't be loaded or run as written, input
 npm install @usearazzo/runner
 ```
 
-Ships ESM and CommonJS builds with TypeScript declarations. Requires Node.js 20.10 or newer; 22.15 or newer is recommended.
+Ships ESM and CommonJS builds with TypeScript declarations. Requires Node.js 18 or newer; 22.15 or newer is recommended. The bundled input validator says why inputs are invalid on Node.js 22 or newer; on an older version it only says that they are.
 
 Input validation with the bundled validator needs two more packages, which you install yourself:
 

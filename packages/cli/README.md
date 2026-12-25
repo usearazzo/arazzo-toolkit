@@ -18,7 +18,11 @@
 
 ## Get started
 
-Requires Node.js 16.14.2 or newer; 22.15 or newer is recommended. `run-workflow` needs 20.10, and a JavaScript configuration file needs 22.15. The CLI says so when you use one of them on an older version.
+Requires Node.js 18 or newer; 22.15 or newer is recommended. Both commands work on Node.js 18, and newer versions add to them:
+
+- 20.10: `run-workflow` shows the line of the step in flight.
+- 22: `run-workflow` says why inputs are invalid, not only that they are.
+- 22.15: a JavaScript configuration file can import `@usearazzo/*` packages the project has not installed.
 
 Nothing to install: `npx` runs the CLI.
 

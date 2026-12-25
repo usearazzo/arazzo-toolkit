@@ -21,7 +21,7 @@
   "type": "module",
   "sideEffects": false,
   "engines": {
-    "node": ">=16.14.2"
+    "node": ">=18.0.0"
   },
   "unpkg": "./dist/arazzo-resolver.browser.min.js",
   "main": "./src/index.cjs",

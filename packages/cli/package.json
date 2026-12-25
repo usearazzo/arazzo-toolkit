@@ -31,9 +31,6 @@
   "bin": {
     "usearazzo": "./bin/usearazzo.mjs"
   },
-  "engines": {
-    "node": ">=16.14.2"
-  },
   "exports": {
     "import": {
       "types": "./types/usearazzo-cli.d.ts",
