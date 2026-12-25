@@ -1,0 +1,33 @@
+diff --git a/es/http/serializers/request/file.js b/es/http/serializers/request/file.js
+index 195acd8..e1e9a4a 100644
+--- a/es/http/serializers/request/file.js
++++ b/es/http/serializers/request/file.js
+@@ -24,6 +24,19 @@ export function isArrayOfFile(obj, navigatorObj) {
+   return Array.isArray(obj) && obj.some(v => isFile(v, navigatorObj));
+ }
+ 
++// Node.js has a global File since 20: before it, a named Blob stands in, so that
++// loading this module does not throw
++const FileBase = typeof File !== 'undefined' ? File : class extends Blob {
++  constructor(parts, name, options) {
++    super(parts, options);
++    this.name = name;
++    this.lastModified = Date.now();
++  }
++  get [Symbol.toStringTag]() {
++    return 'File';
++  }
++};
++
+ /**
+  * Specialized sub-class of File class, that only
+  * accepts string data and retain this data in `data`
+@@ -32,7 +45,7 @@ export function isArrayOfFile(obj, navigatorObj) {
+  * This sub-class is exclusively used only when Encoding Object
+  * is defined within the Media Type Object (OpenAPI 3.x.y).
+  */
+-export class FileWithData extends File {
++export class FileWithData extends FileBase {
+   constructor(data, name = '', options = {}) {
+     super([data], name, options);
+     this.data = data;

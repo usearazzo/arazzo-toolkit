@@ -16,7 +16,7 @@ import { destination, errorMessage, toInputPath, wouldOverwriteInput } from '../
 import { reporters, type ReporterSpec } from './reporters/index.ts';
 import { readInputs } from './inputs.ts';
 import Masking from './masking.ts';
-import LiveProgress, { shouldShowProgress } from './progress.ts';
+import type LiveProgress from './progress.ts';
 import { readServers, uncoveredSources, withServers } from './servers.ts';
 import { sanitize, sanitizeLine } from '../../terminal.ts';
 
@@ -69,7 +69,7 @@ const builtInInputsValidator = async (): Promise<SchemaValidator> => {
     return new HyperjumpSchemaValidator(hyperjump, hyperjumpErrors);
   } catch (error: unknown) {
     throw new Error(
-      `the built-in input validator could not be loaded: ${errorMessage(error)} (check that Node.js is 22.15 or newer on the 22 line, or 24 and newer; then reinstall @usearazzo/cli, or run with --no-validate-inputs)`,
+      `the built-in input validator could not be loaded: ${errorMessage(error)} (reinstall @usearazzo/cli, or run with --no-validate-inputs)`,
       { cause: error },
     );
   }
@@ -140,7 +140,36 @@ const reportersProblem = (
   return undefined;
 };
 
+// ora is parsed by Node.js since 20.10
+const canParseOra = (): boolean => {
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  return major > 20 || (major === 20 && minor >= 10);
+};
+
+// @hyperjump/json-schema-errors words the reasons inputs are invalid with this method, in
+// Node.js since 22. Added to the global Set, as the process is the CLI's own: the runner,
+// a library, does without the reasons instead
+const addSetIntersection = (): void => {
+  if ('intersection' in Set.prototype) return;
+  Object.defineProperty(Set.prototype, 'intersection', {
+    value: function intersection(this: Set<unknown>, other: ReadonlySet<unknown>) {
+      return new Set([...this].filter((item) => other.has(item)));
+    },
+    configurable: true,
+    writable: true,
+  });
+};
+
+// aborts the controller with the signal and its reason. By hand, as AbortSignal.any is in
+// Node.js only since 18.17 and 20.3
+const follow = (signal: AbortSignal, controller: AbortController): void => {
+  const abort = (): void => controller.abort(signal.reason);
+  if (signal.aborted) abort();
+  else signal.addEventListener('abort', abort, { once: true });
+};
+
 const action = async (document: string, opts: RunWorkflowActionOptions): Promise<void> => {
+  addSetIntersection();
   // stdout has stylish, or the result as JSON at the end; each --reporter adds a file
   const files = opts.reporter ?? [];
   const problem = reportersProblem(files, { ...opts, document });
@@ -158,8 +187,8 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
   const interrupted = new Error('the run was interrupted');
   const interrupt = (): void => controller.abort(interrupted);
   process.once('SIGINT', interrupt);
-  // with the signal of the configuration, once that has loaded
-  let { signal } = controller;
+  // follows the signal of the configuration too, once that has loaded
+  const { signal } = controller;
 
   // the runner is a heavy import, loaded lazily so `--help` does not pay for it
   let runnerModule: typeof import('@usearazzo/runner') | undefined;
@@ -196,7 +225,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     // precedence: the configuration file's `runner` section < command-line options
     const config = await loadConfig({ config: opts.config, allowJsConfig: opts.jsConfig });
     const { load = {}, execute = {} } = config.runner ?? {};
-    if (execute.signal) signal = AbortSignal.any([signal, execute.signal]);
+    if (execute.signal) follow(execute.signal, controller);
     // the signal reaches the runner's execute only: until then, Ctrl-C takes
     // effect between the steps of loading
     signal.throwIfAborted();
@@ -221,7 +250,11 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
         write: destination(file, (message) => writeError(`Warning: ${message}`)),
       }),
     );
-    if (shouldShowProgress(opts.progress)) progress = new LiveProgress({ masking });
+    // an older Node.js runs the workflow without the line
+    if (canParseOra()) {
+      const { default: Progress, shouldShowProgress } = await import('./progress.ts');
+      if (shouldShowProgress(opts.progress)) progress = new Progress({ masking });
+    }
     const observers = [
       load.observer,
       progress?.observer,

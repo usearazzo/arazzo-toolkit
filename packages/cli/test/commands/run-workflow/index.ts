@@ -1882,7 +1882,7 @@ describe('usearazzo run-workflow', function () {
           const { stderr, code: exitCode } = await runWith(code, '{}', []);
           expect(exitCode).to.equal(2);
           expect(stderr).to.equal(
-            'Error: the built-in input validator could not be loaded: no browser (check that Node.js is 22.15 or newer on the 22 line, or 24 and newer; then reinstall @usearazzo/cli, or run with --no-validate-inputs)\n',
+            'Error: the built-in input validator could not be loaded: no browser (reinstall @usearazzo/cli, or run with --no-validate-inputs)\n',
           );
           expect(requests).to.be.empty;
         });
@@ -2289,6 +2289,22 @@ describe('usearazzo run-workflow', function () {
           'Error: the signal of the configuration (runner.execute.signal) cancelled the run: enough\n',
         );
         expect(code).to.equal(2);
+      });
+
+      it('should not run when it is already aborted', async function () {
+        await withTmpDir(async (dir) => {
+          fs.writeFileSync(
+            path.join(dir, 'usearazzo.config.mjs'),
+            "const signal = AbortSignal.abort(new Error('enough'));\n" +
+              'export default { runner: { execute: { signal } } };\n',
+          );
+          const { stdout, stderr, code } = await run([document, '-w', 'adoptPet'], dir);
+          expect(stdout).to.equal('');
+          expect(stderr).to.equal(
+            'Error: the signal of the configuration (runner.execute.signal) cancelled the run: enough\n',
+          );
+          expect(code).to.equal(2);
+        });
       });
 
       it('should still be cancelled by Ctrl-C and --timeout', async function () {

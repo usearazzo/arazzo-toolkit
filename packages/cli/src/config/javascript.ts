@@ -26,6 +26,8 @@ export const loadError = (absPath: string, error: unknown): Error => {
 // Synchronous, in-thread hooks: the returned function removes them, so a project
 // file importing a toolkit package afterwards gets the project's own copy.
 export const redirectToolkitImports = (): (() => void) => {
+  // in Node.js since 22.15 and 23.5: without it, the imports resolve from the project
+  if (typeof nodeModule.registerHooks !== 'function') return () => {};
   const hooks = nodeModule.registerHooks({
     resolve: (specifier, context, nextResolve) => {
       // nextResolve copies the context it is given onto this one, so the

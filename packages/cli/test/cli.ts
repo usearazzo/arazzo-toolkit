@@ -22,6 +22,23 @@ describe('usearazzo', function () {
     expect(stdout).to.equal(`${version}\n`);
   });
 
+  it('should name the Node.js version it needs on an older one', async function () {
+    const older =
+      "data:text/javascript,Object.defineProperty(process.versions, 'node', { value: '16.20.2' })";
+    let error: { code?: number; stdout?: string; stderr?: string } = {};
+    try {
+      await execFileAsync('node', ['--import', older, bin, 'validate', 'a.yaml']);
+    } catch (e: unknown) {
+      error = e as typeof error;
+    }
+
+    expect(error.code).to.equal(2);
+    expect(error.stdout).to.equal('');
+    expect(error.stderr).to.equal(
+      'Error: usearazzo needs Node.js 18 or newer (this is 16.20.2); upgrade Node.js\n',
+    );
+  });
+
   it('should not print the banner when stdout is not a terminal', async function () {
     for (const args of [['--help'], ['-h'], ['--version']]) {
       const { stdout } = await execFileAsync('node', [bin, ...args]);

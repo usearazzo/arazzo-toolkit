@@ -66,6 +66,34 @@ describe('HyperjumpSchemaValidator', function () {
       ]);
     });
 
+    specify('should still give a verdict without Set.prototype.intersection', async function () {
+      const descriptor = Object.getOwnPropertyDescriptor(Set.prototype, 'intersection')!;
+      Reflect.deleteProperty(Set.prototype, 'intersection');
+      try {
+        const passing = { username: 'u', password: 'p' };
+
+        assert.deepEqual(await validator.validate(schema, passing, options), []);
+        assert.deepEqual(await validator.validate(schema, { username: 'u' }, options), [
+          {
+            instanceLocation: '',
+            schemaLocations: ['#/required'],
+            message: 'Missing required property: password',
+          },
+        ]);
+        // the one reason worded with the method
+        assert.deepEqual(await validator.validate(schema, { username: 42 }, options), [
+          {
+            instanceLocation: '',
+            schemaLocations: ['#'],
+            message:
+              'The value fails the schema (Set.prototype.intersection, in Node.js since 22, is needed to say why)',
+          },
+        ]);
+      } finally {
+        Object.defineProperty(Set.prototype, 'intersection', descriptor);
+      }
+    });
+
     specify('should report every violation, each where the schema fails', async function () {
       const violations = await validator.validate(schema, { username: 42 }, options);
 

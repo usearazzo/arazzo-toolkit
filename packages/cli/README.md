@@ -18,7 +18,12 @@
 
 ## Get started
 
-Requires Node.js 22.15.0 or newer, except 23. On an unsupported Node.js version, npm stops with `No matching version found for @usearazzo/cli@*`. Check `node -v`, upgrade Node.js, and run the command again.
+Requires Node.js 18 or newer; 22.15 or newer is recommended. On an older version, `validate` and `run-workflow` work with these limits:
+
+| Below Node.js | What is missing |
+| --- | --- |
+| 20.10 | The live line that shows the current step while a workflow runs, such as `Step login  POST /login  3 s`. |
+| 22.15, and on 23.0 to 23.4 | `@usearazzo/*`, `@hyperjump/json-schema` and `@hyperjump/json-schema-errors` for a JavaScript configuration file that imports them. Install them in your project instead. |
 
 Nothing to install: `npx` runs the CLI.
 

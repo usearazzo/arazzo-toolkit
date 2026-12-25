@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import fs from 'node:fs';
+import nodeModule from 'node:module';
 import path from 'node:path';
 import os from 'node:os';
 import { defaultLanguageServiceContext } from '@usearazzo/validator';
@@ -115,6 +116,45 @@ describe('loadConfig', function () {
       expect((error as Error).message)
         .to.include(`Cannot find package '@usearazzo/nope' imported from ${config}`)
         .and.not.include(path.join('packages', 'cli', 'src'));
+    });
+  });
+
+  context('given a Node.js without module.registerHooks', function () {
+    const { registerHooks } = nodeModule;
+    let dir: string;
+
+    beforeEach(function () {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usearazzo-no-hooks-'));
+      Object.assign(nodeModule, { registerHooks: undefined });
+    });
+
+    afterEach(function () {
+      Object.assign(nodeModule, { registerHooks });
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    specify('should load a JavaScript configuration', async function () {
+      const config = path.join(dir, 'usearazzo.config.mjs');
+      fs.writeFileSync(config, 'export default { runner: { execute: { maxSteps: 3 } } };\n');
+
+      const { runner } = await loadConfig({ config });
+
+      expect(runner).to.deep.equal({ execute: { maxSteps: 3 } });
+    });
+
+    specify('should resolve a toolkit package from the project', async function () {
+      const config = path.join(dir, 'usearazzo.config.mjs');
+      fs.writeFileSync(config, "import '@usearazzo/runner';\nexport default {};\n");
+
+      let error: unknown;
+      try {
+        await loadConfig({ config });
+      } catch (e: unknown) {
+        error = e;
+      }
+
+      expect(error).to.be.instanceOf(Error);
+      expect((error as Error).message).to.include("Cannot find package '@usearazzo/runner'");
     });
   });
 

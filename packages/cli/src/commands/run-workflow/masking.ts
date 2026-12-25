@@ -8,6 +8,8 @@ import type {
   WorkflowExecutionResult,
 } from '@usearazzo/runner';
 
+import { parseURL } from './url.ts';
+
 // Redactor.CENSOR, written out as the runner is loaded lazily
 const CENSOR = 'REDACTED';
 
@@ -63,7 +65,7 @@ const maskURLs =
     text.replace(
       /(?<!\p{Cc}\[[\d;]{0,20})[a-z][a-z\d+.-]{0,20}:\/\/[^\s"<>\p{Cc}]*[^\s"<>\p{Cc}'`.,:;)]/giu,
       (url) =>
-        URL.canParse(url)
+        parseURL(url)
           ? redactURL(url, redactor)
           : // one with a typo: the userinfo and the whole query
             url.replace(/(?<=:\/\/).*(?=@)|(?<=\?).*/g, CENSOR),
@@ -74,10 +76,10 @@ const maskURLs =
  * name looks secret. Decoded, as the mask finds every encoded form.
  */
 const secretsInURL = (text: string, redactor: Redactor): string[] => {
-  if (!URL.canParse(text)) return [];
+  const url = parseURL(text);
+  if (!url) return [];
   const paramsOf = ({ search, hash }: URL): string[] =>
     [search, hash].flatMap((params) => [...new URLSearchParams(params.slice(1)).values()]);
-  const url = new URL(text);
   const masked = paramsOf(new URL(redactURL(text, redactor)));
   const secrets = paramsOf(url).filter((value, index) => value !== masked[index]);
 
