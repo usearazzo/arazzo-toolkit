@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import fs from 'node:fs';
+import nodeModule from 'node:module';
 import path from 'node:path';
 import os from 'node:os';
 import { defaultLanguageServiceContext } from '@usearazzo/validator';
@@ -117,6 +118,30 @@ describe('loadConfig', function () {
         .and.not.include(path.join('packages', 'cli', 'src'));
     });
   });
+
+  context(
+    'given a JavaScript configuration on a Node.js without module.registerHooks',
+    function () {
+      specify('should name the version it needs and the way around it', async function () {
+        const { registerHooks } = nodeModule;
+        let error: unknown;
+        Object.assign(nodeModule, { registerHooks: undefined });
+        try {
+          await loadConfig({ config: 'usearazzo.config.mjs' });
+        } catch (e: unknown) {
+          error = e;
+        } finally {
+          Object.assign(nodeModule, { registerHooks });
+        }
+
+        expect(error).to.be.instanceOf(Error);
+        expect((error as Error).message)
+          .to.include('a JavaScript configuration needs Node.js 22.15 or newer')
+          .and.include(`(this is ${process.versions.node})`)
+          .and.include('use a YAML or JSON configuration file');
+      });
+    },
+  );
 
   context('given a CommonJS configuration compiled from an ES module', function () {
     specify('should use its exports.default', async function () {

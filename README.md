@@ -22,7 +22,7 @@ This monorepo contains the following packages:
 | [@usearazzo/parser](./packages/parser) | Parser for Arazzo documents, producing the [SpecLynx ApiDOM](https://github.com/speclynx/apidom) data model. [API reference](https://usearazzo.com/docs/parser/) |
 | [@usearazzo/resolver](./packages/resolver) | Dereferences, bundles, and resolves the references in Arazzo and OpenAPI documents. [API reference](https://usearazzo.com/docs/resolver/) |
 
-Every package requires Node.js 22.15.0 or newer, except 23. On an unsupported version, npm stops with `No matching version found for @usearazzo/<package>@*`. Check `node -v`, upgrade Node.js, and run the command again.
+Use Node.js 22.15 or newer. The packages also install on 16.14.2 or newer, and the runner on 20.10 or newer: validating works there, and a CLI feature that needs a newer version says so when you use it.
 
 ---
 

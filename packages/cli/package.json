@@ -32,7 +32,7 @@
     "usearazzo": "./bin/usearazzo.mjs"
   },
   "engines": {
-    "node": ">=22.15.0 <23 || >=24.0.0"
+    "node": ">=16.14.2"
   },
   "exports": {
     "import": {

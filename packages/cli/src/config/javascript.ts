@@ -46,6 +46,12 @@ export const redirectToolkitImports = (): (() => void) => {
 };
 
 export const importConfig = async (absPath: string): Promise<unknown> => {
+  // since Node.js 22.15 and 23.5
+  if (typeof nodeModule.registerHooks !== 'function') {
+    throw new Error(
+      `cannot load configuration file ${absPath}: a JavaScript configuration needs Node.js 22.15 or newer (this is ${process.versions.node}); upgrade Node.js, or use a YAML or JSON configuration file`,
+    );
+  }
   // the redirect stays until the default export has settled: a CommonJS
   // configuration exporting a promise imports the toolkit's packages after an
   // async gap

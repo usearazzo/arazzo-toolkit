@@ -12,11 +12,12 @@ import type { Hyperjump, HyperjumpErrors } from '@usearazzo/runner/schema-valida
 import { writeBanner } from '../../banner.ts';
 import { CONFIG_FILENAMES } from '../../config/discovery.ts';
 import { loadConfig } from '../../config/index.ts';
+import { isNodeAtLeast } from '../../node.ts';
 import { destination, errorMessage, toInputPath, wouldOverwriteInput } from '../../output.ts';
 import { reporters, type ReporterSpec } from './reporters/index.ts';
 import { readInputs } from './inputs.ts';
 import Masking from './masking.ts';
-import LiveProgress, { shouldShowProgress } from './progress.ts';
+import type LiveProgress from './progress.ts';
 import { readServers, uncoveredSources, withServers } from './servers.ts';
 import { sanitize, sanitizeLine } from '../../terminal.ts';
 
@@ -69,7 +70,7 @@ const builtInInputsValidator = async (): Promise<SchemaValidator> => {
     return new HyperjumpSchemaValidator(hyperjump, hyperjumpErrors);
   } catch (error: unknown) {
     throw new Error(
-      `the built-in input validator could not be loaded: ${errorMessage(error)} (check that Node.js is 22.15 or newer on the 22 line, or 24 and newer; then reinstall @usearazzo/cli, or run with --no-validate-inputs)`,
+      `the built-in input validator could not be loaded: ${errorMessage(error)} (reinstall @usearazzo/cli, or run with --no-validate-inputs)`,
       { cause: error },
     );
   }
@@ -141,6 +142,14 @@ const reportersProblem = (
 };
 
 const action = async (document: string, opts: RunWorkflowActionOptions): Promise<void> => {
+  // what the runner and ora are built on; the CLI itself, and validate, run on older ones
+  if (!isNodeAtLeast(20, 10)) {
+    process.stderr.write(
+      `Error: run-workflow needs Node.js 20.10 or newer (this is ${process.versions.node}); upgrade Node.js to run workflows\n`,
+    );
+    process.exitCode = COULD_NOT_RUN;
+    return;
+  }
   // stdout has stylish, or the result as JSON at the end; each --reporter adds a file
   const files = opts.reporter ?? [];
   const problem = reportersProblem(files, { ...opts, document });
@@ -221,7 +230,10 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
         write: destination(file, (message) => writeError(`Warning: ${message}`)),
       }),
     );
-    if (shouldShowProgress(opts.progress)) progress = new LiveProgress({ masking });
+    // imported here: ora cannot be parsed by a Node.js older than this command needs,
+    // where the CLI still has to load for the other commands
+    const { default: Progress, shouldShowProgress } = await import('./progress.ts');
+    if (shouldShowProgress(opts.progress)) progress = new Progress({ masking });
     const observers = [
       load.observer,
       progress?.observer,

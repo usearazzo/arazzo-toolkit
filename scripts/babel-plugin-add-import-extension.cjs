@@ -102,7 +102,16 @@ module.exports = declare((api, options) => {
         ...options,
         declaration: exportAllDeclaration,
         args: () => []
-      })
+      }),
+      // a dynamic import of a literal
+      ImportExpression: (path, state) => {
+        if (path.node.source.type !== 'StringLiteral') { return }
+        makeDeclaration({
+          ...options,
+          declaration: (source) => ({ ...path.node, source }),
+          args: () => []
+        })(path, state)
+      }
     }
   }
 })

@@ -22,6 +22,23 @@ describe('usearazzo', function () {
     expect(stdout).to.equal(`${version}\n`);
   });
 
+  it('should name the Node.js version run-workflow needs on an older one', async function () {
+    const older =
+      "data:text/javascript,Object.defineProperty(process.versions, 'node', { value: '18.20.8' })";
+    let error: { code?: number; stdout?: string; stderr?: string } = {};
+    try {
+      await execFileAsync('node', ['--import', older, bin, 'run-workflow', 'a.yaml', '-w', 'a']);
+    } catch (e: unknown) {
+      error = e as typeof error;
+    }
+
+    expect(error.code).to.equal(2);
+    expect(error.stdout).to.equal('');
+    expect(error.stderr).to.equal(
+      'Error: run-workflow needs Node.js 20.10 or newer (this is 18.20.8); upgrade Node.js to run workflows\n',
+    );
+  });
+
   it('should not print the banner when stdout is not a terminal', async function () {
     for (const args of [['--help'], ['-h'], ['--version']]) {
       const { stdout } = await execFileAsync('node', [bin, ...args]);

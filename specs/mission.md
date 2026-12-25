@@ -37,7 +37,7 @@ The audience is two-tier, and the tiers are served by different packages. This s
 
 ## Target Audience
 
-- **JavaScript / TypeScript ecosystem** — every package ships ESM, CommonJS, and a UMD browser bundle with rolled-up type declarations; Node.js 22.15+ on the 22 line, or 24+, is the runtime floor (23 excluded; no end-of-life release lines) and browsers are a first-class target.
+- **JavaScript / TypeScript ecosystem** — every package ships ESM, CommonJS, and a UMD browser bundle with rolled-up type declarations; Node.js 16.14.2 is the runtime floor, as ApiDOM's (20.10 for the runner), and 22.15+ the recommendation (a CLI feature that needs more says so when it is used) and browsers are a first-class target.
 - **OpenAPI-native teams** — the lingua franca is OpenAPI, JSON Schema, and Arazzo. Adjacent tools are Postman, Insomnia, OpenAPI editors and linters, and CI runners.
 - **The SpecLynx / ApiDOM ecosystem** — documents are ApiDOM trees end to end, so anything that already speaks ApiDOM (language services, editors) composes with the toolkit directly.
 

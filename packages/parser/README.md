@@ -45,7 +45,7 @@ A relative file system path resolves against the current working directory, so `
 npm install @usearazzo/parser
 ```
 
-Ships ESM and CommonJS builds with TypeScript declarations. Requires Node.js 22.15.0 or newer, except 23. On an unsupported Node.js version, npm stops with `No matching version found for @usearazzo/parser@*`. Check `node -v`, upgrade Node.js, and run the command again.
+Ships ESM and CommonJS builds with TypeScript declarations. Requires Node.js 16.14.2 or newer; 22.15 or newer is recommended.
 
 ## Usage
 
