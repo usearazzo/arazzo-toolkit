@@ -90,13 +90,14 @@ if (major < 18) {
 
   const adoptPet = path.join(fixtures, 'run-workflow/adopt-pet.arazzo.yaml');
 
-  test('run-workflow completes with the inputs of a JavaScript configuration', async () => {
+  test('run-workflow completes with the inputs and signal of a JavaScript configuration', async () => {
     await withServer(async ({ url, bodies, directory }) => {
       const config = path.join(directory, 'usearazzo.config.mjs');
       const inputs = { username: 'u', password: 'p', petId: 7 };
       fs.writeFileSync(
         config,
-        `export default { runner: { execute: { inputs: ${JSON.stringify(inputs)} } } };\n`,
+        `const { signal } = new AbortController();
+export default { runner: { execute: { signal, inputs: ${JSON.stringify(inputs)} } } };\n`,
       );
 
       const { code, stdout, stderr } = await usearazzo(

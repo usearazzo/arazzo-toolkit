@@ -90,8 +90,8 @@ jobs:
       - name: Execute tests in monorepo
         run: npm run test
 
-  # the packages' engines floor: built with the development Node.js, then every
-  # package's tests run on the lowest version they declare, child processes included,
+  # the lowest recommended Node.js: built with the development Node.js, then every
+  # package's tests run on it, child processes included,
   # and the libraries' CommonJS entries load there
   test-node-floor:
     runs-on: ubuntu-latest
@@ -114,11 +114,11 @@ jobs:
           for pkg in parser resolver validator runner cli; do
             (cd "packages/$pkg" && npx cross-env BABEL_ENV=es babel test --out-dir test --extensions '.ts' --out-file-extension '.mjs' --root-mode upward)
           done
-      - name: Use the lowest Node.js the packages declare
+      - name: Use the lowest recommended Node.js
         uses: actions/setup-node@v7
         with:
           node-version: 22.15.0
-      - name: Execute tests on the lowest Node.js
+      - name: Execute tests on the lowest recommended Node.js
         run: |
           node --version
           for pkg in parser resolver validator runner cli; do
@@ -159,7 +159,7 @@ jobs:
           node-version: 18.0.0
       - name: Test on Node.js 18.0.0
         run: node scripts/smoke-test.mjs
-      - name: Use the lowest Node.js with the progress line
+      - name: Use the lowest Node.js that loads the progress line
         uses: actions/setup-node@v7
         with:
           node-version: 20.10.0
