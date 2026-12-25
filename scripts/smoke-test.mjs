@@ -114,10 +114,7 @@ if (major < 18) {
       ...['run-workflow', adoptPet, '-w', 'adoptPet', '--inputs', '{}'],
     );
 
-    assert.match(
-      stderr,
-      major < 22 ? /Node\.js 22 or newer is needed to say why/ : /Missing required properties/,
-    );
+    assert.match(stderr, /Missing required properties: username, password, and petId/);
     assert.equal(code, 2);
   });
 

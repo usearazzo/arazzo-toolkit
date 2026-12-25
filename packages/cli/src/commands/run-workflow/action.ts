@@ -146,7 +146,22 @@ const canParseOra = (): boolean => {
   return major > 20 || (major === 20 && minor >= 10);
 };
 
+// @hyperjump/json-schema-errors words the reasons inputs are invalid with this method, in
+// Node.js since 22. Added to the global Set, as the process is the CLI's own: the runner,
+// a library, does without the reasons instead
+const addSetIntersection = (): void => {
+  if ('intersection' in Set.prototype) return;
+  Object.defineProperty(Set.prototype, 'intersection', {
+    value: function intersection(this: Set<unknown>, other: ReadonlySet<unknown>) {
+      return new Set([...this].filter((item) => other.has(item)));
+    },
+    configurable: true,
+    writable: true,
+  });
+};
+
 const action = async (document: string, opts: RunWorkflowActionOptions): Promise<void> => {
+  addSetIntersection();
   // stdout has stylish, or the result as JSON at the end; each --reporter adds a file
   const files = opts.reporter ?? [];
   const problem = reportersProblem(files, { ...opts, document });

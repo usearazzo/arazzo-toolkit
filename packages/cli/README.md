@@ -23,7 +23,6 @@ Requires Node.js 18 or newer; 22.15 or newer is recommended. On an older version
 | Below Node.js | What is missing |
 | --- | --- |
 | 20.10 | The live line that shows the current step while a workflow runs, such as `Step login  POST /login  3 s`. |
-| 22 | The reason workflow inputs are rejected, such as `Missing required properties: username`. The run still stops. |
 | 22.15 | `@usearazzo/*` packages for a JavaScript configuration file that imports them. Install them in your project instead. |
 
 Nothing to install: `npx` runs the CLI.
