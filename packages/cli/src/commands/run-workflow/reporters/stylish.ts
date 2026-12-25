@@ -13,7 +13,7 @@ import { brand } from '../../../banner.ts';
 import { bodyPlaceholder, bodyValue, operationLabel, type Exchange } from '../exchange.ts';
 import Masking from '../masking.ts';
 import { sanitize, sanitizeLine } from '../../../terminal.ts';
-import { parseURL } from '../../../url.ts';
+import { parseURL } from '../url.ts';
 import type { RunReport, RunReporter, RunReporterFactory, RunReporterOptions } from './types.ts';
 
 // an action of a step whose criteria were evaluated, or that was selected

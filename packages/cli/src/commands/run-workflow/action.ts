@@ -12,7 +12,6 @@ import type { Hyperjump, HyperjumpErrors } from '@usearazzo/runner/schema-valida
 import { writeBanner } from '../../banner.ts';
 import { CONFIG_FILENAMES } from '../../config/discovery.ts';
 import { loadConfig } from '../../config/index.ts';
-import { isNodeAtLeast } from '../../node.ts';
 import { destination, errorMessage, toInputPath, wouldOverwriteInput } from '../../output.ts';
 import { reporters, type ReporterSpec } from './reporters/index.ts';
 import { readInputs } from './inputs.ts';
@@ -141,6 +140,12 @@ const reportersProblem = (
   return undefined;
 };
 
+// ora is parsed by Node.js since 20.10
+const canParseOra = (): boolean => {
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  return major > 20 || (major === 20 && minor >= 10);
+};
+
 const action = async (document: string, opts: RunWorkflowActionOptions): Promise<void> => {
   // stdout has stylish, or the result as JSON at the end; each --reporter adds a file
   const files = opts.reporter ?? [];
@@ -222,8 +227,8 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
         write: destination(file, (message) => writeError(`Warning: ${message}`)),
       }),
     );
-    // ora cannot be parsed by an older Node.js, which runs the workflow without the line
-    if (isNodeAtLeast(20, 10)) {
+    // an older Node.js runs the workflow without the line
+    if (canParseOra()) {
       const { default: Progress, shouldShowProgress } = await import('./progress.ts');
       if (shouldShowProgress(opts.progress)) progress = new Progress({ masking });
     }

@@ -1,7 +1,7 @@
 import { mergeDeepRight } from 'ramda';
 import type { ArazzoDocument } from '@usearazzo/runner';
 
-import { parseURL } from '../../url.ts';
+import { parseURL } from './url.ts';
 
 /**
  * One `--server` value: the server of the source description named `source`, or

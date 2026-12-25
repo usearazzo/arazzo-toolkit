@@ -8,7 +8,7 @@ import type {
   WorkflowExecutionResult,
 } from '@usearazzo/runner';
 
-import { parseURL } from '../../url.ts';
+import { parseURL } from './url.ts';
 
 // Redactor.CENSOR, written out as the runner is loaded lazily
 const CENSOR = 'REDACTED';
