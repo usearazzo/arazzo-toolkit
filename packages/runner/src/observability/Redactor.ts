@@ -179,6 +179,9 @@ class Redactor {
    * back exactly as it was, not normalized.
    */
   #url(value: string): string {
+    // in Node.js since 18.17: where it is there, it spares an exception for every text
+    // that is no URL
+    if (URL.canParse?.(value) === false) return value;
     let url: URL;
     try {
       url = new URL(value);

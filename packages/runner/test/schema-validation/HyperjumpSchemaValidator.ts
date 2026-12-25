@@ -76,8 +76,17 @@ describe('HyperjumpSchemaValidator', function () {
         assert.deepEqual(await validator.validate(schema, { username: 'u' }, options), [
           {
             instanceLocation: '',
+            schemaLocations: ['#/required'],
+            message: 'Missing required property: password',
+          },
+        ]);
+        // the one reason worded with the method
+        assert.deepEqual(await validator.validate(schema, { username: 42 }, options), [
+          {
+            instanceLocation: '',
             schemaLocations: ['#'],
-            message: 'The value fails the schema (Node.js 22 or newer is needed to say why)',
+            message:
+              'The value fails the schema (Set.prototype.intersection, in Node.js since 22, is needed to say why)',
           },
         ]);
       } finally {

@@ -125,24 +125,23 @@ class HyperjumpSchemaValidator implements SchemaValidator {
       const output = compiled(value as never, 'BASIC');
       if (output.valid) return [];
 
-      // the errors library words them with a method of Set that Node.js has since 22.0:
-      // without it the verdict still stands, only the reason cannot be told
-      if (!('intersection' in Set.prototype)) {
+      // while the schema is still registered: the errors are worded from it
+      let errors: readonly HyperjumpError[];
+      try {
+        errors = await this.#hyperjumpErrors.jsonSchemaErrors(output as never, uri, value as never);
+      } catch (error: unknown) {
+        // the library words a wrong type with a method of Set that Node.js has since 22:
+        // without it the verdict still stands, only the reason cannot be told
+        if ('intersection' in Set.prototype) throw error;
         return [
           {
             instanceLocation: '',
             schemaLocations: ['#'],
-            message: 'The value fails the schema (Node.js 22 or newer is needed to say why)',
+            message:
+              'The value fails the schema (Set.prototype.intersection, in Node.js since 22, is needed to say why)',
           },
         ];
       }
-
-      // while the schema is still registered: the errors are worded from it
-      const errors = await this.#hyperjumpErrors.jsonSchemaErrors(
-        output as never,
-        uri,
-        value as never,
-      );
       // the verdict is the library's: a failure the errors library cannot
       // word is still a failure
       if (errors.length === 0) {
