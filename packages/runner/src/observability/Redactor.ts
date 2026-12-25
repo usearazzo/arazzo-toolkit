@@ -117,7 +117,7 @@ class Redactor {
   }
 
   #walk(value: unknown, seen: WeakSet<object>): unknown {
-    if (typeof value === 'string') return URL.canParse(value) ? this.#url(value) : value;
+    if (typeof value === 'string') return this.#url(value);
     if (typeof value !== 'object' || value === null) return value;
     // an ApiDOM element (a selected action) is the document's own, a date
     // holds no credential, and an error is the one `execute` rejects with,
@@ -175,11 +175,16 @@ class Redactor {
 
   /**
    * The absolute URL with its userinfo and matching query and fragment
-   * parameters masked. A URL with nothing to mask comes back exactly as it
-   * was, not normalized.
+   * parameters masked. A URL with nothing to mask, and any other text, comes
+   * back exactly as it was, not normalized.
    */
   #url(value: string): string {
-    const url = new URL(value);
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return value;
+    }
     let masked = false;
     if (url.username !== '' || url.password !== '') {
       url.username = Redactor.CENSOR;
