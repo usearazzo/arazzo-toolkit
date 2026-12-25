@@ -1,6 +1,8 @@
 import { mergeDeepRight } from 'ramda';
 import type { ArazzoDocument } from '@usearazzo/runner';
 
+import { parseURL } from '../../url.ts';
+
 /**
  * One `--server` value: the server of the source description named `source`, or
  * of every OpenAPI source description of the entry document when there is no
@@ -36,7 +38,7 @@ export const readServers = (
     if (isNamed && !isHTTP(server.url)) {
       throw new Error(`--server "${value}" needs an HTTP(S) URL`);
     }
-    if (!isNamed && !(isHTTP(value) && URL.canParse(value))) {
+    if (!isNamed && !(isHTTP(value) && parseURL(value))) {
       const names = [...document.sourceDescriptionIndex.keys()].join(', ');
       throw new Error(
         `--server "${value}" is neither an HTTP(S) URL nor source=url with a source description of the document (${names || 'it has none'})`,

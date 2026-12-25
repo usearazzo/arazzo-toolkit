@@ -22,12 +22,12 @@ describe('usearazzo', function () {
     expect(stdout).to.equal(`${version}\n`);
   });
 
-  it('should name the Node.js version run-workflow needs on an older one', async function () {
+  it('should name the Node.js version it needs on an older one', async function () {
     const older =
-      "data:text/javascript,Object.defineProperty(process.versions, 'node', { value: '18.20.8' })";
+      "data:text/javascript,Object.defineProperty(process.versions, 'node', { value: '16.20.2' })";
     let error: { code?: number; stdout?: string; stderr?: string } = {};
     try {
-      await execFileAsync('node', ['--import', older, bin, 'run-workflow', 'a.yaml', '-w', 'a']);
+      await execFileAsync('node', ['--import', older, bin, 'validate', 'a.yaml']);
     } catch (e: unknown) {
       error = e as typeof error;
     }
@@ -35,7 +35,7 @@ describe('usearazzo', function () {
     expect(error.code).to.equal(2);
     expect(error.stdout).to.equal('');
     expect(error.stderr).to.equal(
-      'Error: run-workflow needs Node.js 20.10 or newer (this is 18.20.8); upgrade Node.js to run workflows\n',
+      'Error: usearazzo needs Node.js 18 or newer (this is 16.20.2); upgrade Node.js\n',
     );
   });
 

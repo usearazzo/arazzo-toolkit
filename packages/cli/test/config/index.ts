@@ -119,29 +119,44 @@ describe('loadConfig', function () {
     });
   });
 
-  context(
-    'given a JavaScript configuration on a Node.js without module.registerHooks',
-    function () {
-      specify('should name the version it needs and the way around it', async function () {
-        const { registerHooks } = nodeModule;
-        let error: unknown;
-        Object.assign(nodeModule, { registerHooks: undefined });
-        try {
-          await loadConfig({ config: 'usearazzo.config.mjs' });
-        } catch (e: unknown) {
-          error = e;
-        } finally {
-          Object.assign(nodeModule, { registerHooks });
-        }
+  context('given a Node.js without module.registerHooks', function () {
+    const { registerHooks } = nodeModule;
+    let dir: string;
 
-        expect(error).to.be.instanceOf(Error);
-        expect((error as Error).message)
-          .to.include('a JavaScript configuration needs Node.js 22.15 or newer')
-          .and.include(`(this is ${process.versions.node})`)
-          .and.include('use a YAML or JSON configuration file');
-      });
-    },
-  );
+    beforeEach(function () {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usearazzo-no-hooks-'));
+      Object.assign(nodeModule, { registerHooks: undefined });
+    });
+
+    afterEach(function () {
+      Object.assign(nodeModule, { registerHooks });
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    specify('should load a JavaScript configuration', async function () {
+      const config = path.join(dir, 'usearazzo.config.mjs');
+      fs.writeFileSync(config, 'export default { runner: { execute: { maxSteps: 3 } } };\n');
+
+      const { runner } = await loadConfig({ config });
+
+      expect(runner).to.deep.equal({ execute: { maxSteps: 3 } });
+    });
+
+    specify('should resolve a toolkit package from the project', async function () {
+      const config = path.join(dir, 'usearazzo.config.mjs');
+      fs.writeFileSync(config, "import '@usearazzo/runner';\nexport default {};\n");
+
+      let error: unknown;
+      try {
+        await loadConfig({ config });
+      } catch (e: unknown) {
+        error = e;
+      }
+
+      expect(error).to.be.instanceOf(Error);
+      expect((error as Error).message).to.include("Cannot find package '@usearazzo/runner'");
+    });
+  });
 
   context('given a CommonJS configuration compiled from an ES module', function () {
     specify('should use its exports.default', async function () {

@@ -13,6 +13,7 @@ import { brand } from '../../../banner.ts';
 import { bodyPlaceholder, bodyValue, operationLabel, type Exchange } from '../exchange.ts';
 import Masking from '../masking.ts';
 import { sanitize, sanitizeLine } from '../../../terminal.ts';
+import { parseURL } from '../../../url.ts';
 import type { RunReport, RunReporter, RunReporterFactory, RunReporterOptions } from './types.ts';
 
 // an action of a step whose criteria were evaluated, or that was selected
@@ -305,10 +306,12 @@ class StylishReporter implements RunReporter {
           };
         }
         break;
-      case 'openapi:operation:request:start':
-        if (URL.canParse(event.request.url)) this.#servers.add(new URL(event.request.url).origin);
+      case 'openapi:operation:request:start': {
+        const url = parseURL(event.request.url);
+        if (url) this.#servers.add(url.origin);
         if (attempt) attempt.exchange = { sent: event };
         break;
+      }
       case 'openapi:operation:request:settled':
         if (attempt?.exchange) attempt.exchange.received = event;
         break;

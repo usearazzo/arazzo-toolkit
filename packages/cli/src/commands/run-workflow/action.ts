@@ -142,14 +142,6 @@ const reportersProblem = (
 };
 
 const action = async (document: string, opts: RunWorkflowActionOptions): Promise<void> => {
-  // what the runner and ora are built on; the CLI itself, and validate, run on older ones
-  if (!isNodeAtLeast(20, 10)) {
-    process.stderr.write(
-      `Error: run-workflow needs Node.js 20.10 or newer (this is ${process.versions.node}); upgrade Node.js to run workflows\n`,
-    );
-    process.exitCode = COULD_NOT_RUN;
-    return;
-  }
   // stdout has stylish, or the result as JSON at the end; each --reporter adds a file
   const files = opts.reporter ?? [];
   const problem = reportersProblem(files, { ...opts, document });
@@ -230,10 +222,11 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
         write: destination(file, (message) => writeError(`Warning: ${message}`)),
       }),
     );
-    // imported here: ora cannot be parsed by a Node.js older than this command needs,
-    // where the CLI still has to load for the other commands
-    const { default: Progress, shouldShowProgress } = await import('./progress.ts');
-    if (shouldShowProgress(opts.progress)) progress = new Progress({ masking });
+    // ora cannot be parsed by an older Node.js, which runs the workflow without the line
+    if (isNodeAtLeast(20, 10)) {
+      const { default: Progress, shouldShowProgress } = await import('./progress.ts');
+      if (shouldShowProgress(opts.progress)) progress = new Progress({ masking });
+    }
     const observers = [
       load.observer,
       progress?.observer,
