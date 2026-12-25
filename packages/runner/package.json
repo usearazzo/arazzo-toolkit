@@ -118,7 +118,7 @@
     "@speclynx/apidom-reference": "^7.6.0",
     "@speclynx/apidom-traverse": "^7.6.0",
     "@swaggerexpert/arazzo-criterion": "^1.2.0",
-    "@swaggerexpert/arazzo-runtime-expression": "^3.4.0",
+    "@swaggerexpert/arazzo-runtime-expression": "^4.0.1",
     "@swaggerexpert/cookie": "^2.2.0",
     "@swaggerexpert/json-pointer": "^3.0.3",
     "@swaggerexpert/jsonpath": "^5.0.0",
