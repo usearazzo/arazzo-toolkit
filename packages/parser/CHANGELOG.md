@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.51](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.50...v1.0.1-alpha.51) (2026-12-25)
+
+### Features
+
+- support Node.js 18 ([#495](https://github.com/usearazzo/arazzo-toolkit/issues/495)) ([c2751b3](https://github.com/usearazzo/arazzo-toolkit/commit/c2751b39d56a7452cc792ca11cc3c73636897c2f)), closes [#494](https://github.com/usearazzo/arazzo-toolkit/issues/494)
+
 ## [1.0.1-alpha.50](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.49...v1.0.1-alpha.50) (2026-12-22)
 
 ### Features
