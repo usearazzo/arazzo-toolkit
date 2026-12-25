@@ -18,11 +18,13 @@
 
 ## Get started
 
-Requires Node.js 18 or newer; 22.15 or newer is recommended. Both commands work on Node.js 18, and newer versions add to them:
+Requires Node.js 18 or newer; 22.15 or newer is recommended. On an older version, `validate` and `run-workflow` work with these limits:
 
-- 20.10: `run-workflow` shows the line of the step in flight.
-- 22: `run-workflow` says why inputs are invalid, not only that they are.
-- 22.15: a JavaScript configuration file can import `@usearazzo/*` packages the project has not installed.
+| Below Node.js | What is missing |
+| --- | --- |
+| 20.10 | The live line that shows the current step while a workflow runs, such as `Step login  POST /login  3 s`. |
+| 22 | The reason workflow inputs are rejected, such as `Missing required properties: username`. The run still stops. |
+| 22.15 | `@usearazzo/*` packages for a JavaScript configuration file that imports them. Install them in your project instead. |
 
 Nothing to install: `npx` runs the CLI.
 
