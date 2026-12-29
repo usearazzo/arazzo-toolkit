@@ -3,6 +3,21 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.52](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.51...v1.0.1-alpha.52) (2026-12-29)
+
+### Features
+
+- **cli:** write report files with --format <format>=<file> ([#501](https://github.com/usearazzo/arazzo-toolkit/issues/501)), closes [#439](https://github.com/usearazzo/arazzo-toolkit/issues/439) [#415](https://github.com/usearazzo/arazzo-toolkit/issues/415) [#440](https://github.com/usearazzo/arazzo-toolkit/issues/440)
+
+### BREAKING CHANGES
+
+- **cli:** validate --output and run-workflow --reporter are removed,
+  use --format <format>=<file> instead, with which stdout still shows a report.
+  Two formats for stdout, --json included, are a usage error. validate exits
+  with 2 rather than 1 when it could not do its work, as do an unknown command
+  and no command. A report file or a stdout that cannot be written makes
+  run-workflow exit with 2 unless the workflow failed.
+
 ## [1.0.1-alpha.51](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.50...v1.0.1-alpha.51) (2026-12-25)
 
 ### Features
