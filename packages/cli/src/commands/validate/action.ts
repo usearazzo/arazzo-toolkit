@@ -58,9 +58,8 @@ const action = async (source: string, opts: ValidateActionOptions): Promise<void
     // precedence: validator defaults < configuration file < command-line flags. A flag
     // only overrides when given, so an absent --json-schema-validation keeps the
     // configuration file's choice.
-    const languageService =
-      (await loadConfig({ config: opts.config, allowJsConfig: opts.jsConfig })).languageService ??
-      {};
+    const { validator } = await loadConfig({ config: opts.config, allowJsConfig: opts.jsConfig });
+    const languageService = validator?.languageService ?? {};
     const context = opts.jsonSchemaValidation
       ? {
           ...languageService,

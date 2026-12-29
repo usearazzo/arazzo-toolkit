@@ -81,13 +81,15 @@ See [run-workflow](https://usearazzo.com/docs/cli/#run-workflow) for every optio
 
 ## Configuration
 
-Settings for both commands can live in a configuration file in the working directory: `usearazzo.config.{js,mjs,cjs}`, `.usearazzo.{yaml,yml,json}` or `usearazzo.{yaml,yml,json}`, or any file named with `-c, --config`. `languageService` configures the validator, and `runner` the options of a run, where a JavaScript configuration can read secrets from the environment instead of the command line:
+Settings for both commands can live in a configuration file in the working directory: `usearazzo.config.{js,mjs,cjs}`, `.usearazzo.{yaml,yml,json}` or `usearazzo.{yaml,yml,json}`, or any file named with `-c, --config`. `validator` holds the options of the validator, and `runner` those of a run, where a JavaScript configuration can read secrets from the environment instead of the command line:
 
 ```js
 // usearazzo.config.mjs
 /** @type {import('@usearazzo/cli').Config} */
 export default {
-  languageService: { validationContext: { jsonSchemaValidation: true } },
+  validator: {
+    languageService: { validationContext: { jsonSchemaValidation: true } },
+  },
   runner: {
     execute: {
       inputs: { username: 'theUser', password: process.env.PETSTORE_PASSWORD },

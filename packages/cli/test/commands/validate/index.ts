@@ -442,14 +442,14 @@ describe('usearazzo validate', function () {
 
   describe('configuration file', function () {
     const schemaValidationConfig = {
-      languageService: { validationContext: { jsonSchemaValidation: true } },
+      validator: { languageService: { validationContext: { jsonSchemaValidation: true } } },
     };
 
     it('should pick up .usearazzo.yaml from the working directory', async function () {
       await withTmpDir(async (dir) => {
         fs.writeFileSync(
           path.join(dir, '.usearazzo.yaml'),
-          'languageService:\n  validationContext:\n    jsonSchemaValidation: true\n',
+          'validator:\n  languageService:\n    validationContext:\n      jsonSchemaValidation: true\n',
         );
         const { stdout } = await runExpectFailure([schemaInvalidYAML, '--json'], dir);
         expect(codes(stdout)).to.include('json-schema');
@@ -518,7 +518,7 @@ describe('usearazzo validate', function () {
       await withTmpDir(async (dir) => {
         fs.writeFileSync(
           path.join(dir, '.usearazzo.yaml'),
-          'languageService:\n  validationContext:\n    semanticValidation: false\n',
+          'validator:\n  languageService:\n    validationContext:\n      semanticValidation: false\n',
         );
         const { stdout } = await run([invalidYAML], dir);
         expect(stdout).to.equal('No problems found\n');
@@ -529,7 +529,7 @@ describe('usearazzo validate', function () {
       await withTmpDir(async (dir) => {
         fs.writeFileSync(
           path.join(dir, '.usearazzo.yaml'),
-          'languageService:\n  validationContext:\n    jsonSchemaValidation: false\n',
+          'validator:\n  languageService:\n    validationContext:\n      jsonSchemaValidation: false\n',
         );
         const { stdout } = await runExpectFailure(
           [schemaInvalidYAML, '--json-schema-validation', '--json'],
@@ -548,7 +548,7 @@ describe('usearazzo validate', function () {
 
     it('should fail for a configuration file that is not valid YAML', async function () {
       await withTmpDir(async (dir) => {
-        fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), 'languageService: [\n');
+        fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), 'validator: [\n');
         const { stderr, code } = await runExpectFailure([validYAML], dir);
         expect(code).to.equal(2);
         expect(stderr).to.include(
@@ -560,7 +560,7 @@ describe('usearazzo validate', function () {
     it('should not print the content of an invalid configuration file', async function () {
       await withTmpDir(async (dir) => {
         const file = path.join(dir, '.usearazzo.yaml');
-        fs.writeFileSync(file, 'languageService:\n  password: hunter2: x\n');
+        fs.writeFileSync(file, 'validator:\n  password: hunter2: x\n');
         const { stderr, code } = await runExpectFailure([validYAML], dir);
         expect(code).to.equal(2);
         expect(stderr).to.equal(
@@ -573,7 +573,7 @@ describe('usearazzo validate', function () {
       await withTmpDir(async (dir) => {
         fs.writeFileSync(
           path.join(dir, '.usearazzo.yaml'),
-          'languageService: { password: !hunter2 secret }\n',
+          'validator: { languageService: { password: !hunter2 secret } }\n',
         );
         const { stderr } = await run([validYAML], dir);
         expect(stderr).to.equal('');
@@ -582,7 +582,7 @@ describe('usearazzo validate', function () {
 
     it('should fail for a configuration file that is not a mapping', async function () {
       await withTmpDir(async (dir) => {
-        fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), '- languageService\n');
+        fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), '- validator\n');
         const { stderr, code } = await runExpectFailure([validYAML], dir);
         expect(code).to.equal(2);
         expect(stderr).to.include('expected a mapping');
@@ -591,17 +591,20 @@ describe('usearazzo validate', function () {
 
     it('should fail when languageService is not a mapping', async function () {
       await withTmpDir(async (dir) => {
-        fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), 'languageService: true\n');
+        fs.writeFileSync(
+          path.join(dir, '.usearazzo.yaml'),
+          'validator:\n  languageService: true\n',
+        );
         const { stderr, code } = await runExpectFailure([validYAML], dir);
         expect(code).to.equal(2);
-        expect(stderr).to.include("'languageService' must be a mapping");
+        expect(stderr).to.include("'validator.languageService' must be a mapping");
       });
     });
   });
 
   describe('JavaScript configuration file', function () {
     const schemaValidation =
-      '{ languageService: { validationContext: { jsonSchemaValidation: true } } }';
+      '{ validator: { languageService: { validationContext: { jsonSchemaValidation: true } } } }';
     const esm = `export default ${schemaValidation};\n`;
     const cjs = `module.exports = ${schemaValidation};\n`;
 
@@ -747,7 +750,7 @@ describe('usearazzo validate', function () {
           fs.writeFileSync(path.join(dir, 'usearazzo.config.mjs'), 'export default {};\n');
           fs.writeFileSync(
             path.join(dir, '.usearazzo.json'),
-            '{ "languageService": { "validationContext": { "jsonSchemaValidation": true } } }',
+            '{ "validator": { "languageService": { "validationContext": { "jsonSchemaValidation": true } } } }',
           );
           const { stdout, stderr } = await runIn(dir, [
             schemaInvalidYAML,
@@ -800,7 +803,7 @@ describe('usearazzo validate', function () {
 
       it('should fail for a module without a default export', async function () {
         await failWith(
-          'export const languageService = {};\n',
+          'export const validator = {};\n',
           'invalid configuration file <file>: expected a default export',
         );
       });
@@ -821,18 +824,32 @@ describe('usearazzo validate', function () {
 
       it('should fail for an unknown top-level key', async function () {
         await failWith(
-          'export default { languageService: {}, runnr: {} };\n',
+          'export default { validator: {}, runnr: {} };\n',
           "invalid configuration file <file>: unknown key 'runnr'",
+        );
+      });
+
+      it('should name the new place of a key that has moved', async function () {
+        await failWith(
+          'export default { languageService: {} };\n',
+          "invalid configuration file <file>: unknown key 'languageService', use 'validator.languageService'",
+        );
+      });
+
+      it('should fail for an unknown key under validator', async function () {
+        await failWith(
+          'export default { validator: { languageServices: {} } };\n',
+          "invalid configuration file <file>: unknown key 'validator.languageServices'",
         );
       });
 
       it('should fail for an unknown top-level key in a YAML file', async function () {
         await withTmpDir(async (dir) => {
-          fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), 'languageServices: {}\n');
+          fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), 'validators: {}\n');
           const { stderr, code } = await runIn(dir, [validYAML]);
           expect(code).to.equal(2);
           expect(stderr).to.equal(
-            `Error: invalid configuration file ${path.join(dir, '.usearazzo.yaml')}: unknown key 'languageServices'\n`,
+            `Error: invalid configuration file ${path.join(dir, '.usearazzo.yaml')}: unknown key 'validators'\n`,
           );
         });
       });
@@ -845,8 +862,8 @@ describe('usearazzo validate', function () {
         fs.writeFileSync(
           path.join(dir, 'usearazzo.config.mjs'),
           "import { defaultLanguageServiceContext } from '@usearazzo/validator';\n" +
-            'export default { languageService: { validationContext: {\n' +
-            '  ...defaultLanguageServiceContext.validationContext, jsonSchemaValidation: true } } };\n',
+            'export default { validator: { languageService: { validationContext: {\n' +
+            '  ...defaultLanguageServiceContext.validationContext, jsonSchemaValidation: true } } } };\n',
         );
         const { stdout, stderr } = await runIn(dir, [schemaInvalidYAML, '--json']);
         expect(stderr).to.equal('');
@@ -872,7 +889,7 @@ describe('usearazzo validate', function () {
         const config = path.join(dir, 'offline.yaml');
         fs.writeFileSync(
           config,
-          'languageService:\n  parseContext:\n    arazzo:\n      sourceDescriptionsResolution: false\n',
+          'validator:\n  languageService:\n    parseContext:\n      arazzo:\n        sourceDescriptionsResolution: false\n',
         );
         const { stdout } = await runExpectFailure([input, '--json', '-c', config]);
         expect(stdout.length).to.be.greaterThan(65536);

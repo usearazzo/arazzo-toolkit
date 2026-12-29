@@ -20,9 +20,15 @@ import { checkShape, configShape } from './shape.ts';
  */
 export interface Config {
   /**
-   * Deep-merged over `@usearazzo/validator`'s `defaultLanguageServiceContext`.
+   * The options `validate` hands to `@usearazzo/validator`; the command-line
+   * options are laid over them.
    */
-  languageService?: PartialOptions<LanguageServiceContext>;
+  validator?: {
+    /**
+     * Deep-merged over the validator's `defaultLanguageServiceContext`.
+     */
+    languageService?: PartialOptions<LanguageServiceContext>;
+  };
   /**
    * The options `run-workflow` hands to `@usearazzo/runner`; the command-line
    * options are laid over them.
