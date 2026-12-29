@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.54](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.53...v1.0.1-alpha.54) (2026-12-29)
+
+### Bug Fixes
+
+- **runner:** send label style path values with commas ([#507](https://github.com/usearazzo/arazzo-toolkit/issues/507)) ([3f21334](https://github.com/usearazzo/arazzo-toolkit/commit/3f2133416fdb467aff1117cc6ac6712c71823c1b))
+
 ## [1.0.1-alpha.53](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.52...v1.0.1-alpha.53) (2026-12-29)
 
 ### Bug Fixes
