@@ -40,14 +40,6 @@ export const formatOption = (names: readonly string[], defaultFormat: string): O
     `output format: ${names.join(' or ')}. Alone, it is what stdout shows (default: ${defaultFormat}); with =file, it is written to that file as well (repeatable)`,
   ).argParser(parseFormat(names));
 
-// a removed option, not in the help: it says what to use instead
-export const removedOption = (flags: string): Option =>
-  new Option(flags)
-    .argParser(() => {
-      throw new InvalidArgumentError('It was removed: use --format <format>=<file>.');
-    })
-    .hideHelp();
-
 // the one format stdout shows: two of them would mix into output nothing can read
 export const stdoutFormat = (
   specs: readonly FormatSpec[],

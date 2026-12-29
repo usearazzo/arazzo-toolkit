@@ -279,13 +279,6 @@ describe('usearazzo validate', function () {
         expect(content).to.include("should always have a 'title'");
       });
     });
-
-    it('should say what replaced --output', async function () {
-      const { stderr, code } = await runExpectFailure([validYAML, '-o', 'report.json']);
-      expect(code).to.equal(2);
-      expect(stderr).to.include('It was removed: use --format <format>=<file>.');
-      expect((await run(['--help'])).stdout).to.not.include('--output');
-    });
   });
 
   describe('colour', function () {

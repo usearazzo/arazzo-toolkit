@@ -653,13 +653,6 @@ describe('usearazzo run-workflow', function () {
       expect(requests).to.be.empty;
     });
 
-    it('should say what replaced --reporter', async function () {
-      const { stderr, code } = await run(adoptPetWith('-r', 'json=result.json'));
-      expect(code).to.equal(2);
-      expect(stderr).to.include('It was removed: use --format <format>=<file>.');
-      expect((await run(['--help'])).stdout).to.not.include('--reporter');
-    });
-
     it('should keep exit code 1 for a failed run and a report it cannot write', async function () {
       if (!fs.existsSync('/dev/full')) this.skip();
       const { stderr, code } = await run([

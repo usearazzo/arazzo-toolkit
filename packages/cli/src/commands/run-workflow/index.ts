@@ -1,7 +1,7 @@
 import { Command, InvalidArgumentError } from 'commander';
 
 import { exitOnUsageError } from '../../exit.ts';
-import { formatOption, removedOption } from '../../format/option.ts';
+import { formatOption } from '../../format/option.ts';
 import { examples } from '../../help.ts';
 import { parsePositiveInteger } from '../../parse.ts';
 import action from './action.ts';
@@ -62,7 +62,6 @@ command
     '--json',
     "shorthand for --format json: the runner's result at the end, instead of the progress",
   )
-  .addOption(removedOption('-r, --reporter <name=file>'))
   .option(
     '-c, --config <file>',
     'configuration file (default: first of usearazzo.config.{js,mjs,cjs}, .usearazzo.{yaml,yml,json} or usearazzo.{yaml,yml,json} in the cwd)',

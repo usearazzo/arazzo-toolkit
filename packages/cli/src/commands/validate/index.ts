@@ -1,7 +1,7 @@
 import { Command, Option } from 'commander';
 
 import { exitOnUsageError } from '../../exit.ts';
-import { formatOption, removedOption } from '../../format/option.ts';
+import { formatOption } from '../../format/option.ts';
 import { examples } from '../../help.ts';
 import { parsePositiveInteger } from '../../parse.ts';
 import action, { defaultFailSeverity, failSeverityChoices } from './action.ts';
@@ -14,7 +14,6 @@ command
   .argument('<document>', 'path or URL to the Arazzo document (JSON or YAML)')
   .addOption(formatOption(formatChoices, defaultFormat))
   .option('--json', 'shorthand for --format json')
-  .addOption(removedOption('-o, --output <file>'))
   .option(
     '-c, --config <file>',
     'configuration file (default: first of usearazzo.config.{js,mjs,cjs}, .usearazzo.{yaml,yml,json} or usearazzo.{yaml,yml,json} in the cwd)',
