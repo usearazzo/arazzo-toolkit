@@ -194,6 +194,7 @@ describe('WorkflowParameterResolver', function () {
       assert.strictEqual(error.reason, 'malformed-parameters');
       assert.strictEqual(error.stepId, scope.stepId);
     });
+
     specify(
       'should throw ResolverError for a $-prefixed value that is not a runtime expression',
       async function () {
@@ -212,6 +213,16 @@ describe('WorkflowParameterResolver', function () {
         assert.match((error as ResolverError).message, /Parameter "orderId"/);
       },
     );
+
+    specify('should keep a constant starting with $ and no letter unchanged', async function () {
+      const result = await resolver.resolve(
+        parameters({ name: 'price', value: '$100' }),
+        resolve,
+        scope,
+      );
+
+      assert.deepEqual(result, { price: '$100' });
+    });
 
     specify(
       'should keep a literal starting with $ inside a non-string value unchanged',

@@ -25,8 +25,10 @@ export type RuntimeExpressionResolver = (expression: string) => unknown;
  * string is a valid runtime expression; every other value (a non-expression
  * string such as `"{$inputs.x}"`, a number, boolean, object, array, or null)
  * is a literal and is used as-is. This is deliberately not template
- * interpolation. The one exception is a `requestBody` payload, which "can
- * contain" runtime expressions — {@link RequestBodyResolver} walks it instead.
+ * interpolation. Two positions differ: a `requestBody` payload "can contain"
+ * runtime expressions, so {@link RequestBodyResolver} walks it instead, and a
+ * parameter's `value` that looks like a mistyped expression is rejected by
+ * {@link StepParameterResolver} rather than used as a literal.
  * @public
  */
 abstract class ArazzoValueResolver {

@@ -243,6 +243,7 @@ describe('OpenAPIOperationParameterResolver', function () {
       assert.strictEqual(error.target, 'parameters');
       assert.strictEqual(error.stepId, scope.stepId);
     });
+
     specify(
       'should throw ResolverError for a $-prefixed value that is not a runtime expression',
       async function () {
@@ -275,14 +276,39 @@ describe('OpenAPIOperationParameterResolver', function () {
       },
     );
 
-    specify('should keep a literal that does not start with $ unchanged', async function () {
+    specify(
+      'should reject a mistyped root and leave the value out of the message',
+      async function () {
+        const error = await captureRejection(
+          resolver.resolve(
+            parameters({ name: 'status', in: 'query', value: '$input.status' }),
+            resolve,
+            scope,
+          ),
+        );
+
+        assert.instanceOf(error, ResolverError);
+        assert.strictEqual((error as ResolverError).reason, 'invalid-expression');
+        assert.notInclude((error as ResolverError).message, '$input.status');
+      },
+    );
+
+    specify('should keep a constant starting with $ and no letter unchanged', async function () {
       const result = await resolver.resolve(
-        parameters({ name: 'raw', in: 'query', value: '{$inputs.status}' }),
+        parameters(
+          { name: 'price', in: 'query', value: '$100' },
+          { name: 'hash', in: 'query', value: '$2b$10$abc' },
+          { name: 'currency', in: 'query', value: '$' },
+        ),
         resolve,
         scope,
       );
 
-      assert.deepEqual(result, { 'query.raw': '{$inputs.status}' });
+      assert.deepEqual(result, {
+        'query.price': '$100',
+        'query.hash': '$2b$10$abc',
+        'query.currency': '$',
+      });
     });
   });
 });

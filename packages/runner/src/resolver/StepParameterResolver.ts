@@ -10,7 +10,8 @@ import type { StepScope } from './ResolverScope.ts';
  * Resolves a step's `parameters` to a plain map of resolved values.
  *
  * What a parameter's `value` means is the family-wide rule of
- * {@link ArazzoValueResolver}; how the resolved values are *keyed* is the subclass's
+ * {@link ArazzoValueResolver}, except that one looking like a mistyped runtime
+ * expression throws; how the resolved values are *keyed* is the subclass's
  * policy, one per step target — {@link OpenAPIOperationParameterResolver} keys
  * request delivery for a step targeting an operation,
  * {@link WorkflowParameterResolver} keys a sub-workflow's inputs for a step
@@ -36,11 +37,14 @@ abstract class StepParameterResolver extends ArazzoValueResolver {
 
   /**
    * Resolves one parameter `value` by the family-wide literal-vs-expression
-   * rule, except that a string starting with `$` which is not a valid runtime
-   * expression is an authoring error rather than a literal: the validator
-   * reports it as an error, so sending it as literal text would disagree with
-   * it. Throws {@link ResolverError} with reason
-   * `ResolverError.InvalidExpression`, naming the parameter.
+   * rule, except that a string starting with `$` and a letter which is not a
+   * valid runtime expression (`$steps.a.output.b`, `$input.x`) is taken for a
+   * mistyped expression rather than a literal. Throws {@link ResolverError}
+   * with reason `ResolverError.InvalidExpression`, naming the parameter but not
+   * the value, which may be a secret.
+   *
+   * The specification reserves no leading `$`, so any other string starting
+   * with one (`$100`) stays the constant it is.
    */
   protected async resolveParameterValue(
     element: unknown,
@@ -49,9 +53,9 @@ abstract class StepParameterResolver extends ArazzoValueResolver {
     scope: StepScope,
   ): Promise<unknown> {
     const value = toValue(element);
-    if (typeof value === 'string' && value.startsWith('$') && !isRuntimeExpression(value)) {
+    if (typeof value === 'string' && /^\$[A-Za-z]/.test(value) && !isRuntimeExpression(value)) {
       throw new ResolverError(
-        `Parameter "${name}" value "${value}" is not a valid runtime expression`,
+        `Parameter "${name}" value starts with "$" but is not a valid runtime expression`,
         { ...scope, target: name, reason: ResolverError.InvalidExpression },
       );
     }
