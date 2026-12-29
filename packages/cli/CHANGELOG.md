@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.56](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.55...v1.0.1-alpha.56) (2026-12-29)
+
+### Features
+
+- **cli:** move the languageService config key under validator ([#511](https://github.com/usearazzo/arazzo-toolkit/issues/511)), closes [#510](https://github.com/usearazzo/arazzo-toolkit/issues/510)
+
+### BREAKING CHANGES
+
+- **cli:** the configuration key languageService of the usearazzo CLI
+  is now validator.languageService. A configuration file with the old key is
+  rejected with exit code 2.
+
 ## [1.0.1-alpha.55](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.54...v1.0.1-alpha.55) (2026-12-29)
 
 **Note:** Version bump only for package @usearazzo/cli
