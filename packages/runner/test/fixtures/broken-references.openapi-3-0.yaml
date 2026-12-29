@@ -1,0 +1,48 @@
+openapi: 3.0.4
+info:
+  title: References that do not resolve
+  version: 1.0.0
+servers:
+  - url: https://api.example.com
+paths:
+  /responses:
+    get:
+      operationId: brokenResponses
+      responses:
+        '200':
+          description: a schema that is not there
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Missing'
+        '400':
+          $ref: '#/components/responses/Missing'
+        '404':
+          $ref: '#/components/responses/BrokenSchema'
+        '500':
+          $ref: './missing.openapi.yaml#/components/responses/Error'
+  /callbacks:
+    get:
+      operationId: brokenCallbacks
+      callbacks:
+        done:
+          $ref: '#/components/callbacks/Missing'
+      responses:
+        '200':
+          description: ok
+  /parameters:
+    get:
+      operationId: brokenParameter
+      parameters:
+        - $ref: '#/components/parameters/Missing'
+      responses:
+        '200':
+          description: ok
+components:
+  responses:
+    BrokenSchema:
+      description: a schema that is not there
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Missing'

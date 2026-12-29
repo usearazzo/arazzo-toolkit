@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { assert } from 'chai';
 
 import {
+  NormalizationError,
   DocumentRegistry,
   ArazzoDocument,
   OpenAPIOperationExecutor,
@@ -506,6 +507,50 @@ describe('OpenAPIOperationExecutor', function () {
           }
         },
       );
+    }
+  });
+
+  context('given references that do not resolve', function () {
+    for (const version of ['2-0', '3-0', '3-1']) {
+      context(`in OpenAPI ${version.replace('-', '.')}`, function () {
+        let document: OpenAPIDocument;
+
+        before(async function () {
+          document = (await registry.acquire(
+            path.join(fixturesPath, `broken-references.openapi-${version}.yaml`),
+          )) as OpenAPIDocument;
+        });
+
+        specify('should send the request when they are in the responses', async function () {
+          const { executor, requests } = makeExecutor();
+
+          await executor.execute(locatorFor(document, 'brokenResponses'));
+          await executor.execute(locatorFor(document, 'brokenResponses'));
+
+          assert.lengthOf(requests, 2);
+          assert.strictEqual(requests[1].url, 'https://api.example.com/responses');
+          assert.strictEqual(requests[1].headers.accept, 'application/json');
+        });
+
+        if (version !== '2-0') {
+          specify('should send the request when they are in the callbacks', async function () {
+            const { executor, requests } = makeExecutor();
+
+            await executor.execute(locatorFor(document, 'brokenCallbacks'));
+
+            assert.strictEqual(requests[0].url, 'https://api.example.com/callbacks');
+          });
+        }
+
+        specify('should fail when they are in the parameters', async function () {
+          const { executor, requests } = makeExecutor();
+
+          const error = await rejects(executor.execute(locatorFor(document, 'brokenParameter')));
+
+          assert.instanceOf(error, NormalizationError);
+          assert.isEmpty(requests);
+        });
+      });
     }
   });
 

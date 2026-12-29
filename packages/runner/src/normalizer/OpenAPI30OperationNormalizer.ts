@@ -29,17 +29,28 @@ import NormalizationError from '../errors/NormalizationError.ts';
 import { providerOptionsOverride as openAPIProviderOptions } from '../registry/providers/OpenAPIDocumentRegistryProvider.ts';
 
 /**
- * Skips a Security Requirement naming a scheme that does not resolve: `security`
- * lists alternatives, so another one may still authorize the request. The
- * executor reports it only when credentials were given for that scheme.
- * Any other unresolvable reference still fails the dereference.
+ * Skips an unresolvable reference the request can be sent without: one in the
+ * `responses` or `callbacks` of the operation, or a Security Requirement naming a
+ * scheme that does not resolve. `security` lists alternatives, so another one may
+ * still authorize the request. The executor reports it only when credentials were
+ * given for that scheme. Any other one still fails the dereference.
  */
-const skipUnresolvableSecurityRequirement = (error: UnresolvableReferenceError): void => {
-  const isSecurityRequirement =
-    error instanceof UnresolvableReferenceError &&
-    (error as { type?: unknown }).type === 'securityRequirement';
-  if (!isSecurityRequirement) throw error;
-};
+const skipUnneededReference =
+  (operation?: OperationElement) =>
+  (error: UnresolvableReferenceError): void => {
+    const { type, location, trace } = error as UnresolvableReferenceError & {
+      type?: string;
+      location?: string;
+      trace?: { location: string }[];
+    };
+    if (type === 'securityRequirement') return;
+    // where the operation leads to it, however many references away it is
+    const origin = trace?.[0]?.location ?? location;
+    const pointer = toValue(operation?.meta.get('pointer'));
+    if (origin?.startsWith(`${pointer}/responses/`)) return;
+    if (origin?.startsWith(`${pointer}/callbacks/`)) return;
+    throw error;
+  };
 
 /**
  * Options for normalizing an OpenAPI 3.0 operation.
@@ -137,17 +148,20 @@ class OpenAPI30OperationNormalizer {
 
   /**
    * The options an operation and its security requirements are dereferenced
-   * with: the runner's own, against the document they come from, skipping a
-   * Security Requirement whose scheme does not resolve.
+   * with: the runner's own, against the document they come from, skipping the
+   * unresolvable references the request can be sent without.
    */
-  #dereferenceOptions(document: OpenAPIDocument): ApiDOMReferenceOptions {
+  #dereferenceOptions(
+    document: OpenAPIDocument,
+    operation?: OperationElement,
+  ): ApiDOMReferenceOptions {
     return mergeOptions(
       defaultDereferenceOpenAPIOptions as ApiDOMReferenceOptions,
       mergeOptions(this.#options, {
         resolve: { baseURI: document.uri },
         dereference: {
           strategyOpts: { parseResult: document.parseResult },
-          continueOnError: skipUnresolvableSecurityRequirement,
+          continueOnError: skipUnneededReference(operation),
         },
       }),
     );
@@ -158,7 +172,10 @@ class OpenAPI30OperationNormalizer {
     document: OpenAPIDocument,
   ): Promise<OperationElement> {
     try {
-      return await dereferenceOpenAPIElement(operation, this.#dereferenceOptions(document));
+      return await dereferenceOpenAPIElement(
+        operation,
+        this.#dereferenceOptions(document, operation),
+      );
     } catch (error: unknown) {
       throw new NormalizationError(
         `Failed to dereference Operation("${toValue(operation.operationId)}") in OpenAPI 3.0 document at "${document.uri}"`,

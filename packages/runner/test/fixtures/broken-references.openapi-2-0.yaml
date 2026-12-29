@@ -1,0 +1,37 @@
+swagger: '2.0'
+info:
+  title: References that do not resolve
+  version: 1.0.0
+host: api.example.com
+schemes:
+  - https
+paths:
+  /responses:
+    get:
+      operationId: brokenResponses
+      produces:
+        - application/json
+      responses:
+        '200':
+          description: a schema that is not there
+          schema:
+            $ref: '#/definitions/Missing'
+        '400':
+          $ref: '#/responses/Missing'
+        '404':
+          $ref: '#/responses/BrokenSchema'
+        '500':
+          $ref: './missing.openapi.yaml#/responses/Error'
+  /parameters:
+    get:
+      operationId: brokenParameter
+      parameters:
+        - $ref: '#/parameters/Missing'
+      responses:
+        '200':
+          description: ok
+responses:
+  BrokenSchema:
+    description: a schema that is not there
+    schema:
+      $ref: '#/definitions/Missing'
