@@ -585,6 +585,17 @@ describe('OpenAPIOperationExecutor', function () {
       assert.isEmpty(requests);
     };
 
+    specify('should send a declared form string as written, JSON or not', async function () {
+      for (const note of ['["a","b"]', '[]', '{ "a": 1 }']) {
+        const { body } = await send(document, 'form', {
+          requestBody: { note },
+          requestContentType: 'application/x-www-form-urlencoded',
+        });
+
+        assert.strictEqual(new URLSearchParams(body as string).get('note'), note);
+      }
+    });
+
     specify('should send a pair for each item of a form array', async function () {
       const { body } = await send(document, 'form', {
         requestBody: { tags: ['a', 'b,c'], name: 'x' },
