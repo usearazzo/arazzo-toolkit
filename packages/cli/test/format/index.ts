@@ -106,14 +106,38 @@ describe('--format', function () {
         'must differ from a configuration file',
       );
       expect(() => check(['usearazzo.json'])).to.not.throw();
+      // through a link to the directory, or to the file
+      fs.symlinkSync(process.cwd(), at('cwd'));
+      fs.symlinkSync(path.resolve('usearazzo.json'), at('dangling'));
+      for (const file of ['cwd/usearazzo.json', 'dangling']) {
+        expect(() => check([file])).to.throw('must differ from a configuration file');
+      }
+      expect(fs.existsSync('usearazzo.json')).to.equal(false);
+    });
+
+    it('should tell files apart whose large inode numbers round to one', function () {
+      fs.writeFileSync(at('a'), '');
+      fs.writeFileSync(at('b'), '');
+      const { statSync } = fs;
+      fs.statSync = ((file: string, options?: fs.BigIntOptions) => {
+        const ino = 2n ** 53n + (file.endsWith('b') ? 1n : 0n);
+        return Object.assign(statSync(file, options)!, {
+          ino: options?.bigint ? ino : Number(ino),
+        });
+      }) as typeof fs.statSync;
+      try {
+        expect(() => check(['a', 'b'], at('missing'))).to.not.throw();
+      } finally {
+        fs.statSync = statSync;
+      }
     });
 
     it('should tell files apart by path where they have no inode number', function () {
       fs.writeFileSync(at('a'), '');
       fs.writeFileSync(at('b'), '');
       const { statSync } = fs;
-      fs.statSync = ((file: string) =>
-        Object.assign(statSync(file), { ino: 0 })) as typeof fs.statSync;
+      fs.statSync = ((file: string, options: fs.BigIntOptions) =>
+        Object.assign(statSync(file, options), { ino: 0n })) as typeof fs.statSync;
       try {
         expect(() => check(['doc.yaml'])).to.throw('the document');
         expect(() => check(['a', './a'])).to.throw('that of another --format');

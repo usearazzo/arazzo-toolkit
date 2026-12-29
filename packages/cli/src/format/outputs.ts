@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { stripAnsi } from '../terminal.ts';
-import { checkOutputFiles, type ReadFiles } from './files.ts';
+import { checkOutputFiles, statStdout, type ReadFiles } from './files.ts';
 import { stdoutFormat, type FormatSpec } from './option.ts';
 
 // writes to stdout, or to a file without colour. The file is opened on the first write,
@@ -14,9 +14,12 @@ const destination = (
   onFailure: (message: string) => void,
 ): ((text: string) => void) => {
   if (file === undefined) {
+    const isFile = statStdout()?.isFile();
     return (text) => {
       try {
-        process.stdout.write(text);
+        // the stream leaves out what a full disk has no room for, and does not say so
+        if (isFile) fs.writeFileSync(1, text);
+        else process.stdout.write(text);
       } catch (error: unknown) {
         // thrown by Node.js 18 where later ones emit it, to the listener in cli.ts
         process.stdout.emit('error', error);

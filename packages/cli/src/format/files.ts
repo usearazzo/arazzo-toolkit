@@ -14,10 +14,10 @@ const toInputPath = (source: string): string | undefined => {
 };
 
 interface TakenFile {
-  // absolute, none for stdout
+  // absolute and without links, none for stdout
   readonly path?: string;
-  // none for a file that does not exist
-  readonly stat?: fs.Stats;
+  // none for a file that does not exist; in bigint, as a number rounds a large ino
+  readonly stat?: fs.BigIntStats;
 }
 
 // ino can be 0 on some network filesystems, which would make every file the same: only
@@ -26,7 +26,7 @@ const isSameFile = (a: TakenFile, b: TakenFile): boolean =>
   (a.path !== undefined && a.path === b.path) ||
   (a.stat !== undefined &&
     b.stat !== undefined &&
-    a.stat.ino !== 0 &&
+    a.stat.ino !== 0n &&
     a.stat.dev === b.stat.dev &&
     a.stat.ino === b.stat.ino);
 
@@ -46,11 +46,29 @@ const documentPaths = (document: string): string[] =>
   });
 
 // the file at a path, following links, or undefined when there is none
-const statFile = (file: string): fs.Stats | undefined => {
+const statFile = (file: string): fs.BigIntStats | undefined => {
   try {
-    return fs.statSync(path.resolve(file));
+    return fs.statSync(path.resolve(file), { bigint: true });
   } catch {
     return undefined;
+  }
+};
+
+// undefined where it has none: Node.js 18 cannot tell for a console on Windows
+export const statStdout = (): fs.BigIntStats | undefined => {
+  try {
+    return fs.fstatSync(1, { bigint: true });
+  } catch {
+    return undefined;
+  }
+};
+
+// the path with its links followed, or as it is for a file that does not exist
+const realPath = (file: string): string => {
+  try {
+    return fs.realpathSync(path.resolve(file));
+  } catch {
+    return path.resolve(file);
   }
 };
 
@@ -84,28 +102,31 @@ export const checkOutputFiles = (
       ['a configuration file', [...(config === undefined ? [] : [config]), ...CONFIG_FILENAMES]],
     ] as const
   ).flatMap(([what, paths]) =>
-    paths.map((readPath) => ({ what, path: path.resolve(readPath), stat: statFile(readPath) })),
+    paths.map((readPath) => ({ what, path: realPath(readPath), stat: statFile(readPath) })),
   );
-  const taken: (TakenFile & { what: string })[] = [
-    { what: 'stdout', stat: fs.fstatSync(1) },
-    ...read,
-  ];
+  const taken: (TakenFile & { what: string })[] = [{ what: 'stdout', stat: statStdout() }, ...read];
   const created: string[] = [];
   try {
     for (const file of files) {
       const absPath = path.resolve(file);
-      let stat = statFile(absPath);
-      const same = taken.find((other) => isSameFile(other, { path: absPath, stat }));
+      const cannotWrite = (error: unknown): Error =>
+        new Error(`failed to write ${absPath}: ${errorMessage(error)}`, { cause: error });
+      if (statFile(absPath) === undefined) {
+        try {
+          fs.closeSync(fs.openSync(absPath, 'a'));
+        } catch (error: unknown) {
+          throw cannotWrite(error);
+        }
+        // the target of a link rather than the link
+        created.push(fs.realpathSync(absPath));
+      }
+      const target = { path: realPath(absPath), stat: statFile(absPath) };
+      const same = taken.find((other) => isSameFile(other, target));
       if (same) throw new Error(`a --format file must differ from ${same.what}: ${absPath}`);
       try {
-        if (stat === undefined) {
-          fs.closeSync(fs.openSync(absPath, 'a'));
-          // the target of a link rather than the link
-          created.push(fs.realpathSync(absPath));
-          stat = fs.statSync(absPath);
-        } else if (stat.isDirectory()) {
+        if (target.stat?.isDirectory()) {
           throw new Error('it is a directory');
-        } else if (stat.isSocket()) {
+        } else if (target.stat?.isSocket()) {
           // writable by its permissions, but it cannot be opened
           throw new Error('it is a socket');
         } else {
@@ -113,9 +134,9 @@ export const checkOutputFiles = (
           fs.accessSync(absPath, fs.constants.W_OK);
         }
       } catch (error: unknown) {
-        throw new Error(`failed to write ${absPath}: ${errorMessage(error)}`, { cause: error });
+        throw cannotWrite(error);
       }
-      taken.push({ what: 'that of another --format', path: absPath, stat });
+      taken.push({ what: 'that of another --format', ...target });
     }
   } finally {
     for (const file of created) fs.rmSync(file, { force: true });

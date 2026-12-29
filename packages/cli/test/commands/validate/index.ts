@@ -211,6 +211,15 @@ describe('usearazzo validate', function () {
       });
     });
 
+    it('should exit with 1 for a document that cannot be parsed', async function () {
+      await withTmpDir(async (dir) => {
+        fs.writeFileSync(path.join(dir, 'broken.yaml'), 'arazzo: [');
+        const { stdout, code } = await runExpectFailure(['broken.yaml'], dir);
+        expect(code).to.equal(1);
+        expect(stdout).to.include('1 problem');
+      });
+    });
+
     it('should write to a named pipe, opened once', async function () {
       if (process.platform === 'win32') this.skip();
       await withTmpDir(async (dir) => {
@@ -901,6 +910,22 @@ describe('usearazzo validate', function () {
           expect(JSON.parse(fs.readFileSync(file, 'utf-8'))).to.be.an('array');
         });
       }
+    });
+
+    it('should exit with 2 for a stdout that is cut short', async function () {
+      if (process.platform !== 'linux') this.skip();
+      await withTmpDir(async (dir) => {
+        // 1 KiB a file, of which one byte is left, and an error rather than a signal past it
+        fs.writeFileSync(path.join(dir, 'out'), ' '.repeat(1023));
+        const script = `trap '' XFSZ; ulimit -f 1; "$@" >> out`;
+        const error = await execFileAsync(
+          'bash',
+          ['-c', script, 'bash', 'node', bin, 'validate', validYAML, '--json'],
+          { env, cwd: dir },
+        ).catch((e: RunResult) => e as RunResult);
+        expect(error).to.include({ code: 2 });
+        expect(error.stderr).to.match(/^Error: failed to write to stdout: EFBIG/);
+      });
     });
 
     it('should not change the exit code', async function () {
