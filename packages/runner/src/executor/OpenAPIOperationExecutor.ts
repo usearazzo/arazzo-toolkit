@@ -1043,6 +1043,9 @@ class OpenAPIOperationExecutor {
     context: RequestContext,
   ): Promise<OpenAPIOperationRequest> {
     let finalized = request;
+    const { body } = request;
+    const isJSONValue =
+      isPlainObject(body) || Array.isArray(body) || ['number', 'boolean'].includes(typeof body);
 
     // JSON-encode plain-object and array bodies, exactly as swagger-client's
     // execute() does before handing the request to its transport
@@ -1063,6 +1066,15 @@ class OpenAPIOperationExecutor {
 
     finalized = (await this.#requestInterceptor?.(finalized, context)) ?? finalized;
     finalized = (await perCallInterceptor?.(finalized, context)) ?? finalized;
+
+    // no declared type, parameter or interceptor names what is sent: a JSON value
+    // is labelled here, a text or a `Blob` by the transport
+    const isLabelled = Object.keys(finalized.headers).some(
+      (name) => name.toLowerCase() === 'content-type',
+    );
+    if (isJSONValue && !isLabelled && typeof finalized.body !== 'object') {
+      finalized.headers['Content-Type'] = 'application/json';
+    }
 
     // for multipart/form-data, remove the content-type so the transport sets
     // one carrying the boundary of the FormData it encodes. one that names a

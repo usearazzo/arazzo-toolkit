@@ -29,3 +29,58 @@ paths:
       responses:
         '200':
           description: ok
+  /any:
+    post:
+      operationId: any
+      requestBody:
+        content:
+          '*/*':
+            schema: {}
+      responses:
+        '200':
+          description: ok
+  /image:
+    post:
+      operationId: image
+      requestBody:
+        content:
+          image/*:
+            schema: {}
+      responses:
+        '200':
+          description: ok
+  /any-charset:
+    post:
+      operationId: anyCharset
+      requestBody:
+        content:
+          '*/*; charset=utf-8':
+            schema: {}
+      responses:
+        '200':
+          description: ok
+  /text-or-json:
+    post:
+      operationId: textOrJSON
+      requestBody:
+        content:
+          text/*:
+            schema: {}
+          application/json:
+            schema: {}
+      responses:
+        '200':
+          description: ok
+  /any-or-form:
+    post:
+      operationId: anyOrForm
+      requestBody:
+        content:
+          '*/*':
+            schema: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: ok
