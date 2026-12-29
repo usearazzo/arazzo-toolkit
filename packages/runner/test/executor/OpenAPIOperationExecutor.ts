@@ -745,6 +745,38 @@ describe('OpenAPIOperationExecutor', function () {
         await refuses(operationId, /is not a valid path template/);
       }
     });
+
+    specify('should encode what an OpenAPI 2.0 path value leaves unencoded', async function () {
+      for (const [name, sent] of [
+        ['a%2Fb', 'a%2Fb'],
+        ['50%25 off', '50%25%20off'],
+        ['%41?x=1', '%41%3Fx%3D1'],
+      ]) {
+        const { url } = await send(document2, 'file', {
+          parameters: { 'path.dir': 'q[0]', 'path.name': name },
+        });
+
+        assert.isTrue(url.endsWith(`/files/q%5B0%5D/${sent}`));
+      }
+    });
+
+    specify('should encode the names a path value is sent with', async function () {
+      const { url } = await send(document, 'parts', {
+        parameters: { 'path.id': { 'first name': 'Al', 'a/b?': 1 } },
+      });
+      assert.strictEqual(url, 'https://api.example.com/v1/items/first%20name,Al,a%2Fb%3F,1/parts');
+
+      for (const [operationId, name, sent] of [
+        ['size', 'größe', 'sizes/;gr%C3%B6%C3%9Fe=5'],
+        ['encodedSize', 'gr%C3%B6%C3%9Fe', 'sizes/encoded/;gr%C3%B6%C3%9Fe=5'],
+        ['numberedSize', '1', 'sizes/numbered/;1=5'],
+      ]) {
+        const { url: matrix } = await send(document, operationId, {
+          parameters: { [`path.${name}`]: '5' },
+        });
+        assert.strictEqual(matrix, `https://api.example.com/v1/${sent}`);
+      }
+    });
   });
 
   context('security schemes', function () {

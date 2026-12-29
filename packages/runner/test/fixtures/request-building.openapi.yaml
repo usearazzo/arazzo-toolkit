@@ -95,6 +95,57 @@ paths:
       responses:
         '200':
           description: ok
+  /items/{id}/parts:
+    get:
+      operationId: parts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ok
+  /sizes/{größe}:
+    get:
+      operationId: size
+      parameters:
+        - name: größe
+          in: path
+          required: true
+          style: matrix
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ok
+  /sizes/encoded/{gr%C3%B6%C3%9Fe}:
+    get:
+      operationId: encodedSize
+      parameters:
+        - name: gr%C3%B6%C3%9Fe
+          in: path
+          required: true
+          style: matrix
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ok
+  /sizes/numbered/{1}:
+    get:
+      operationId: numberedSize
+      parameters:
+        - name: 1
+          in: path
+          required: true
+          style: matrix
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ok
   .other.example/x:
     get:
       operationId: noSlash
