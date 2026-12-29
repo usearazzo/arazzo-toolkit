@@ -483,6 +483,32 @@ describe('OpenAPIOperationExecutor', function () {
     });
   });
 
+  context('given servers on several levels', function () {
+    const servers = {
+      ownServers: 'https://operation.example.com/own',
+      pathItemServers: 'https://path-item.example.com/own',
+      rootServers: 'https://root.example.com/inherited',
+    };
+
+    for (const version of ['3-0', '3-1']) {
+      specify(
+        `should use the closest ones in OpenAPI ${version.replace('-', '.')}`,
+        async function () {
+          const document = (await registry.acquire(
+            path.join(fixturesPath, `servers.openapi-${version}.yaml`),
+          )) as OpenAPIDocument;
+
+          for (const [operationId, url] of Object.entries(servers)) {
+            const { executor, requests } = makeExecutor();
+            await executor.execute(locatorFor(document, operationId));
+
+            assert.strictEqual(requests[0].url, url);
+          }
+        },
+      );
+    }
+  });
+
   context('parameter names that spell another parameter key', function () {
     let document: OpenAPIDocument;
 
