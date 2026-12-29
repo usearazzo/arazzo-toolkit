@@ -3,5 +3,5 @@
 
 /** @type {import('@usearazzo/cli').Config} */
 module.exports = {
-  languageService: { validationContext: { jsonSchemaValidation: true } },
+  validator: { languageService: { validationContext: { jsonSchemaValidation: true } } },
 };

@@ -28,12 +28,12 @@ describe('loadConfig', function () {
       fs.writeFileSync(
         config,
         "import { defaultLanguageServiceContext } from '@usearazzo/validator';\n" +
-          'export default { languageService: defaultLanguageServiceContext };\n',
+          'export default { validator: { languageService: defaultLanguageServiceContext } };\n',
       );
 
-      const { languageService } = await loadConfig({ config });
+      const { validator } = await loadConfig({ config });
 
-      expect(languageService).to.equal(defaultLanguageServiceContext);
+      expect(validator?.languageService).to.equal(defaultLanguageServiceContext);
     });
 
     specify('should resolve a dynamic import in a CommonJS configuration', async function () {
@@ -41,13 +41,13 @@ describe('loadConfig', function () {
       fs.writeFileSync(
         config,
         "module.exports = import('@usearazzo/validator').then((validator) => ({\n" +
-          '  languageService: validator.defaultLanguageServiceContext,\n' +
+          '  validator: { languageService: validator.defaultLanguageServiceContext },\n' +
           '}));\n',
       );
 
-      const { languageService } = await loadConfig({ config });
+      const { validator } = await loadConfig({ config });
 
-      expect(languageService).to.equal(defaultLanguageServiceContext);
+      expect(validator?.languageService).to.equal(defaultLanguageServiceContext);
     });
 
     specify('should resolve an import made after an async gap', async function () {
@@ -57,13 +57,13 @@ describe('loadConfig', function () {
         'module.exports = (async () => {\n' +
           '  await new Promise((resolve) => setTimeout(resolve, 10));\n' +
           "  const validator = await import('@usearazzo/validator');\n" +
-          '  return { languageService: validator.defaultLanguageServiceContext };\n' +
+          '  return { validator: { languageService: validator.defaultLanguageServiceContext } };\n' +
           '})();\n',
       );
 
-      const { languageService } = await loadConfig({ config });
+      const { validator } = await loadConfig({ config });
 
-      expect(languageService).to.equal(defaultLanguageServiceContext);
+      expect(validator?.languageService).to.equal(defaultLanguageServiceContext);
     });
 
     specify('should resolve the packages an input validator is built from', async function () {
@@ -166,10 +166,10 @@ describe('loadConfig', function () {
         fs.writeFileSync(
           config,
           "Object.defineProperty(exports, '__esModule', { value: true });\n" +
-            'exports.default = { languageService: {} };\n',
+            'exports.default = { validator: {} };\n',
         );
 
-        expect(await loadConfig({ config })).to.deep.equal({ languageService: {} });
+        expect(await loadConfig({ config })).to.deep.equal({ validator: {} });
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }

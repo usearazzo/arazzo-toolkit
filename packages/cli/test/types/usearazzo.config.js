@@ -3,7 +3,7 @@
 
 /** @type {import('@usearazzo/cli').Config} */
 export const config = {
-  languageService: { validationContext: { jsonSchemaValidation: true } },
+  validator: { languageService: { validationContext: { jsonSchemaValidation: true } } },
 };
 
 /** @type {import('@usearazzo/cli').Config} */
@@ -41,7 +41,7 @@ export const unknownKey = {
 /** @type {import('@usearazzo/cli').Config} */
 export const nestedPartial = {
   // the language service context is merged over the defaults two levels deep
-  languageService: { defaultContentLanguage: { version: '1.1.0' } },
+  validator: { languageService: { defaultContentLanguage: { version: '1.1.0' } } },
 };
 
 export default config;

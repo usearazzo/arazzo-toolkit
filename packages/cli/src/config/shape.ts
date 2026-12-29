@@ -8,7 +8,7 @@ export interface ConfigShape {
 }
 
 export const configShape: ConfigShape = {
-  languageService: 'mapping',
+  validator: { languageService: 'mapping' },
   runner: { load: 'mapping', execute: 'mapping' },
 };
 
