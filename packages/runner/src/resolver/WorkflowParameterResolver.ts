@@ -17,8 +17,8 @@ import type { StepScope } from './ResolverScope.ts';
  * sub-workflow's inputs — or those of a `goto` / `retry` action naming a
  * `workflowId` into its target's.
  *
- * Values follow the family-wide literal-vs-expression rule of
- * {@link ArazzoValueResolver}. Keys are bare parameter names: per the
+ * Values follow the literal-vs-expression rule of
+ * {@link StepParameterResolver}. Keys are bare parameter names: per the
  * specification, "when the step in context specifies a `workflowId`, then all
  * parameters map to workflow inputs" — which are keyed by name alone, even
  * for an inherited parameter that carries an `in`. Locations are not
@@ -74,7 +74,7 @@ class WorkflowParameterResolver extends StepParameterResolver {
       // ever created and the input is silently lost — and an object value
       // additionally rewrites the record's prototype
       Object.defineProperty(result, name, {
-        value: await this.resolveValue(parameter.value, resolve),
+        value: await this.resolveParameterValue(parameter.value, resolve, name, scope),
         enumerable: true,
         writable: true,
         configurable: true,

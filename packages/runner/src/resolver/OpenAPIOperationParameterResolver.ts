@@ -12,8 +12,8 @@ import type { StepScope } from './ResolverScope.ts';
  * Resolves the `parameters` of a step targeting an OpenAPI operation into the
  * map the operation is executed with.
  *
- * Values follow the family-wide literal-vs-expression rule of
- * {@link ArazzoValueResolver}. Keys and their first-wins claiming are
+ * Values follow the literal-vs-expression rule of
+ * {@link StepParameterResolver}. Keys and their first-wins claiming are
  * `ParameterDelivery`'s: `'{in}.{name}'` — a parameter is unique by
  * `(name, in)`, so keying by name alone would collapse two parameters that
  * differ only in their location into one entry and silently drop the other,
@@ -102,7 +102,7 @@ class OpenAPIOperationParameterResolver extends StepParameterResolver {
       // the same parameter declared again: the earlier, more specific one won
       if (key === undefined) continue;
 
-      delivery.set(key, await this.resolveValue(parameter.value, resolve));
+      delivery.set(key, await this.resolveParameterValue(parameter.value, resolve, name, scope));
     }
 
     return delivery.toRecord();
