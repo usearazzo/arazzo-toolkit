@@ -84,3 +84,14 @@ paths:
       responses:
         '200':
           description: ok
+  /search:
+    get:
+      operationId: search
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ok

@@ -700,6 +700,21 @@ describe('OpenAPIOperationExecutor', function () {
         'Content-Type',
       );
     });
+
+    specify('should send an empty query value', async function () {
+      assert.strictEqual(
+        (await send(document, 'search', { parameters: { 'query.q': '' } })).url,
+        'https://api.example.com/v1/search?q=',
+      );
+      const { url } = await send(document2, 'search', { parameters: { 'query.q': '' } });
+      assert.strictEqual(new URL(url).searchParams.get('q'), '');
+    });
+
+    specify('should send an empty OpenAPI 2.0 form value', async function () {
+      const { body } = await send(document2, 'form', { requestBody: { note: '' } });
+
+      assert.strictEqual(body, 'note=');
+    });
   });
 
   context('security schemes', function () {

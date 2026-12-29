@@ -1,0 +1,47 @@
+diff --git a/es/execute/oas3/parameter-builders.js b/es/execute/oas3/parameter-builders.js
+index 8535774..e6dff75 100644
+--- a/es/execute/oas3/parameter-builders.js
++++ b/es/execute/oas3/parameter-builders.js
+@@ -50,7 +50,7 @@ export function query({
+   if (value !== undefined && parameter.content) {
+     const effectiveMediaType = Object.keys(parameter.content)[0];
+     const serializedValue = serialize(value, effectiveMediaType);
+-    if (serializedValue) {
++    if (serializedValue || serializedValue === '') {
+       req.query[parameter.name] = serializedValue;
+     } else if (parameter.allowEmptyValue) {
+       const paramName = parameter.name;
+@@ -65,7 +65,8 @@ export function query({
+   if (value === 0) {
+     value = '0';
+   }
+-  if (value) {
++  // an empty string is a value too: `name=`
++  if (value || value === '') {
+     const {
+       style,
+       explode,
+diff --git a/es/execute/swagger2/parameter-builders.js b/es/execute/swagger2/parameter-builders.js
+index ad57307..4797baf 100644
+--- a/es/execute/swagger2/parameter-builders.js
++++ b/es/execute/swagger2/parameter-builders.js
+@@ -35,7 +35,8 @@ function formDataBuilder({
+   if (value === 0 && ['number', 'integer'].indexOf(parameter.type) > -1) {
+     value = '0';
+   }
+-  if (value) {
++  // an empty string is a value too: `name=`
++  if (value || value === '') {
+     req.form = req.form || {};
+     req.form[parameter.name] = {
+       collectionFormat: parameter.collectionFormat,
+@@ -90,7 +91,8 @@ function queryBuilder({
+   if (value === 0 && ['number', 'integer'].indexOf(parameter.type) > -1) {
+     value = '0';
+   }
+-  if (value) {
++  // an empty string is a value too: `name=`
++  if (value || value === '') {
+     req.query[parameter.name] = {
+       collectionFormat: parameter.collectionFormat,
+       value
