@@ -9,8 +9,7 @@ import type { Hyperjump, HyperjumpErrors } from '@usearazzo/runner/schema-valida
 
 import { writeBanner } from '../../banner.ts';
 import { loadConfig } from '../../config/index.ts';
-import { errorMessage } from '../../errors.ts';
-import { COULD_NOT_RUN, FAILED, SUCCEEDED } from '../../exit.ts';
+import { COULD_NOT_RUN, FAILED, SUCCEEDED, errorMessage } from '../../errors.ts';
 import type { FormatSpec } from '../../format/option.ts';
 import FormatOutputs from '../../format/outputs.ts';
 import { defaultFormat, formatters } from './formatters/index.ts';

@@ -3,7 +3,7 @@ import chalk, { chalkStderr } from 'chalk';
 import { Command } from 'commander';
 
 import { bannerText, turnBannerOff } from './banner.ts';
-import { COULD_NOT_RUN, exitOnUsageError } from './exit.ts';
+import { COULD_NOT_RUN, exitOnUsageError } from './errors.ts';
 import { links } from './help.ts';
 import validate from './commands/validate/index.ts';
 import runWorkflow from './commands/run-workflow/index.ts';

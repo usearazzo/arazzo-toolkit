@@ -2,8 +2,7 @@ import { DiagnosticSeverity, type Diagnostic } from 'vscode-languageserver-types
 
 import { loadConfig } from '../../config/index.ts';
 import { formatters, defaultFormat } from './formatters/index.ts';
-import { errorMessage } from '../../errors.ts';
-import { COULD_NOT_RUN, FAILED, SUCCEEDED } from '../../exit.ts';
+import { COULD_NOT_RUN, FAILED, SUCCEEDED, errorMessage } from '../../errors.ts';
 import type { FormatSpec } from '../../format/option.ts';
 import FormatOutputs from '../../format/outputs.ts';
 

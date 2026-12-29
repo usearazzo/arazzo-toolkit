@@ -1,6 +1,6 @@
 import { Command, InvalidArgumentError } from 'commander';
 
-import { exitOnUsageError } from '../../exit.ts';
+import { exitOnUsageError } from '../../errors.ts';
 import { formatOption } from '../../format/option.ts';
 import { examples } from '../../help.ts';
 import { parsePositiveInteger } from '../../parse.ts';
