@@ -621,6 +621,15 @@ describe('OpenAPIOperationExecutor', function () {
       assert.deepEqual((body as FormData).getAll('tags'), ['a', 'b']);
     });
 
+    specify('should send nothing for an empty form array', async function () {
+      const { body } = await send(document, 'form', {
+        requestBody: { tags: [], name: 'x' },
+        requestContentType: 'application/x-www-form-urlencoded',
+      });
+
+      assert.strictEqual(body, 'name=x');
+    });
+
     specify('should send form strings as written', async function () {
       const written = { version: '1.10', id: '9007199254740993', zip: '1e3', flag: 'true' };
 
@@ -731,6 +740,10 @@ describe('OpenAPIOperationExecutor', function () {
       assert.strictEqual(
         (await send(document, 'search', { parameters: { 'query.q': '' } })).url,
         'https://api.example.com/v1/search?q=',
+      );
+      assert.strictEqual(
+        (await send(document, 'search', { parameters: { 'query.text': '' } })).url,
+        'https://api.example.com/v1/search?text=',
       );
       const { url } = await send(document2, 'search', { parameters: { 'query.q': '' } });
       assert.strictEqual(new URL(url).searchParams.get('q'), '');
