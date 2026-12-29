@@ -566,6 +566,31 @@ describe('OpenAPIOperationExecutor', function () {
       return requests[0];
     };
 
+    specify('should send a pair for each item of a form array', async function () {
+      const { body } = await send(document, 'form', {
+        requestBody: { tags: ['a', 'b,c'], name: 'x' },
+        requestContentType: 'application/x-www-form-urlencoded',
+      });
+
+      assert.deepEqual(
+        [...new URLSearchParams(body as string)],
+        [
+          ['tags', 'a'],
+          ['tags', 'b,c'],
+          ['name', 'x'],
+        ],
+      );
+    });
+
+    specify('should send a part for each item of a multipart array', async function () {
+      const { body } = await send(document, 'form', {
+        requestBody: { tags: ['a', 'b'] },
+        requestContentType: 'multipart/form-data',
+      });
+
+      assert.deepEqual((body as FormData).getAll('tags'), ['a', 'b']);
+    });
+
     specify('should send form strings as written', async function () {
       const written = { version: '1.10', id: '9007199254740993', zip: '1e3', flag: 'true' };
 
