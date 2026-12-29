@@ -1,0 +1,20 @@
+swagger: '2.0'
+info:
+  title: Requests a builder can get wrong
+  version: 1.0.0
+host: api.example.com
+schemes:
+  - https
+paths:
+  /json:
+    post:
+      operationId: json
+      consumes:
+        - application/json
+      parameters:
+        - name: payload
+          in: body
+          schema: {}
+      responses:
+        '200':
+          description: ok

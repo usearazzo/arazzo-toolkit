@@ -548,11 +548,15 @@ describe('OpenAPIOperationExecutor', function () {
 
   context('requests a builder can get wrong', function () {
     let document: OpenAPIDocument;
+    let document2: OpenAPIDocument;
 
     before(async function () {
       const documents = new DocumentRegistry();
       document = (await documents.acquire(
         path.join(fixturesPath, 'request-building.openapi.yaml'),
+      )) as OpenAPIDocument;
+      document2 = (await documents.acquire(
+        path.join(fixturesPath, 'request-building.openapi-2-0.yaml'),
       )) as OpenAPIDocument;
     });
 
@@ -609,6 +613,23 @@ describe('OpenAPIOperationExecutor', function () {
       });
 
       assert.strictEqual(new URLSearchParams(body as string).get('filter'), '{"a":1}');
+    });
+
+    specify('should send a body of 0 or false', async function () {
+      for (const target of [document, document2]) {
+        for (const requestBody of [0, false]) {
+          const request = await send(target, 'json', { requestBody });
+
+          assert.strictEqual(request.body, requestBody);
+          assert.strictEqual(request.headers['Content-Type'], 'application/json');
+        }
+      }
+    });
+
+    specify('should send a JSON text body as written', async function () {
+      const request = await send(document, 'json', { requestBody: '{"a": 1}' });
+
+      assert.strictEqual(request.body, '{"a": 1}');
     });
   });
 
