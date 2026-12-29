@@ -1,0 +1,15 @@
+diff --git a/es/execute/index.js b/es/execute/index.js
+index f92e3dd..dcb9d64 100644
+--- a/es/execute/index.js
++++ b/es/execute/index.js
+@@ -283,7 +283,9 @@ export function buildRequest(options) {
+     if (value === null) {
+       return;
+     }
+-    if (typeof parameter.default !== 'undefined' && typeof value === 'undefined') {
++    // the default of an optional parameter is what the server assumes without
++    // it, so it is not sent; a required one cannot be left out
++    if (parameter.required && typeof parameter.default !== 'undefined' && typeof value === 'undefined') {
+       value = parameter.default;
+     }
+     if (typeof value === 'undefined' && parameter.required && !parameter.allowEmptyValue) {

@@ -715,6 +715,16 @@ describe('OpenAPIOperationExecutor', function () {
 
       assert.strictEqual(body, 'note=');
     });
+
+    specify(
+      'should send an OpenAPI 2.0 default only for a required parameter not given',
+      async function () {
+        assert.strictEqual(
+          (await send(document2, 'search')).url,
+          'https://api.example.com/search?version=v1',
+        );
+      },
+    );
   });
 
   context('security schemes', function () {
