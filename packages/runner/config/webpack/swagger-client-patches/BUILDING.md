@@ -13,6 +13,7 @@ order:
 | `0005-file-global.patch` | — | The bundle failing to load on Node.js 18, which has no global `File`: `FileWithData`, the part of a multipart body an Encoding Object applies to, extends it. Without the global it extends a named `Blob` instead. |
 | `0006-form-string-values.patch` | — | A string in an OpenAPI 3.x form request body sent as another value: it was parsed as JSON, so `"1.10"` was sent as `1.1` and `"9007199254740993"` as `9007199254740992`. Only a string holding a JSON object or array is now taken as what it holds. |
 | `0007-form-array-values.patch` | — | An array of primitives in an OpenAPI 3.x form request body, without an Encoding Object, joined with commas (`tags=a,b`). It is now one pair, or one multipart part, per item (`tags=a&tags=b`), the default of `style: form`. |
+| `0010-falsy-request-bodies.patch` | — | A request body of `0` or `false` taken for a missing one: OpenAPI 3.x requests went out empty, and OpenAPI 2.0 ones without their content type. It is now sent, except as a form, which it has no fields for. An empty string and `null` still mean no body. |
 
 The installed package is never modified. `config/webpack/swagger-client.config.js` copies the files the patches touch
 into a scratch directory, applies the patches there with `git apply`, and `swagger-client-patch-loader.cjs` hands webpack

@@ -19,3 +19,13 @@ paths:
       responses:
         '200':
           description: ok
+  /json:
+    post:
+      operationId: json
+      requestBody:
+        content:
+          application/json:
+            schema: {}
+      responses:
+        '200':
+          description: ok

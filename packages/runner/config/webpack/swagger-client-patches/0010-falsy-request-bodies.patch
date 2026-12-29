@@ -1,0 +1,43 @@
+diff --git a/es/execute/oas3/build-request.js b/es/execute/oas3/build-request.js
+index 271111f..54809a8 100644
+--- a/es/execute/oas3/build-request.js
++++ b/es/execute/oas3/build-request.js
+@@ -19,12 +19,14 @@ export default function buildRequest(options, req) {
+     operation,
+     spec
+   });
++  // `0` and `false` are JSON values, not a missing body
++  const hasRequestBody = requestBody || requestBody === 0 || requestBody === false;
+   const requestBodyDef = operation.requestBody || {};
+   const requestBodyMediaTypes = Object.keys(requestBodyDef.content || {});
+   const isExplicitContentTypeValid = requestContentType && requestBodyMediaTypes.indexOf(requestContentType) > -1;
+ 
+   // for OAS3: set the Content-Type
+-  if (requestBody || attachContentTypeForEmptyPayload) {
++  if (hasRequestBody || attachContentTypeForEmptyPayload) {
+     // does the passed requestContentType appear in the requestBody definition?
+ 
+     if (requestContentType && isExplicitContentTypeValid) {
+@@ -50,7 +52,7 @@ export default function buildRequest(options, req) {
+   }
+ 
+   // for OAS3: add requestBody to request
+-  if (requestBody) {
++  if (hasRequestBody) {
+     if (requestContentType) {
+       if (requestBodyMediaTypes.indexOf(requestContentType) > -1) {
+         // only attach body if the requestBody has a definition for the
+diff --git a/es/execute/swagger2/build-request.js b/es/execute/swagger2/build-request.js
+index 06d1059..e6cff1c 100644
+--- a/es/execute/swagger2/build-request.js
++++ b/es/execute/swagger2/build-request.js
+@@ -18,7 +18,8 @@ export default function buildRequest(options, req) {
+     operation,
+     spec
+   });
+-  if (req.body || req.form || attachContentTypeForEmptyPayload) {
++  // `0` and `false` are JSON values, not a missing body
++  if (req.body || req.body === 0 || req.body === false || req.form || attachContentTypeForEmptyPayload) {
+     // all following conditionals are Swagger2 only
+     if (requestContentType) {
+       req.headers['Content-Type'] = requestContentType;
