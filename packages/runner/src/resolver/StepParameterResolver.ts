@@ -1,5 +1,8 @@
+import { toValue } from '@speclynx/apidom-core';
 import type { StepParametersElement } from '@speclynx/apidom-ns-arazzo-1';
+import { test as isRuntimeExpression } from '@swaggerexpert/arazzo-runtime-expression';
 
+import ResolverError from '../errors/ResolverError.ts';
 import ArazzoValueResolver, { type RuntimeExpressionResolver } from './ArazzoValueResolver.ts';
 import type { StepScope } from './ResolverScope.ts';
 
@@ -30,6 +33,30 @@ abstract class StepParameterResolver extends ArazzoValueResolver {
     resolve: RuntimeExpressionResolver,
     scope: StepScope,
   ): Promise<Record<string, unknown>>;
+
+  /**
+   * Resolves one parameter `value` by the family-wide literal-vs-expression
+   * rule, except that a string starting with `$` which is not a valid runtime
+   * expression is an authoring error rather than a literal: the validator
+   * reports it as an error, so sending it as literal text would disagree with
+   * it. Throws {@link ResolverError} with reason
+   * `ResolverError.InvalidExpression`, naming the parameter.
+   */
+  protected async resolveParameterValue(
+    element: unknown,
+    resolve: RuntimeExpressionResolver,
+    name: string,
+    scope: StepScope,
+  ): Promise<unknown> {
+    const value = toValue(element);
+    if (typeof value === 'string' && value.startsWith('$') && !isRuntimeExpression(value)) {
+      throw new ResolverError(
+        `Parameter "${name}" value "${value}" is not a valid runtime expression`,
+        { ...scope, target: name, reason: ResolverError.InvalidExpression },
+      );
+    }
+    return this.resolveValue(element, resolve);
+  }
 }
 
 export default StepParameterResolver;

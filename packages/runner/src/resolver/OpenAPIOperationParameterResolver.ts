@@ -102,7 +102,7 @@ class OpenAPIOperationParameterResolver extends StepParameterResolver {
       // the same parameter declared again: the earlier, more specific one won
       if (key === undefined) continue;
 
-      delivery.set(key, await this.resolveValue(parameter.value, resolve));
+      delivery.set(key, await this.resolveParameterValue(parameter.value, resolve, name, scope));
     }
 
     return delivery.toRecord();

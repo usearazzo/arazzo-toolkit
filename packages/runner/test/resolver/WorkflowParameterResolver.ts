@@ -194,5 +194,36 @@ describe('WorkflowParameterResolver', function () {
       assert.strictEqual(error.reason, 'malformed-parameters');
       assert.strictEqual(error.stepId, scope.stepId);
     });
+    specify(
+      'should throw ResolverError for a $-prefixed value that is not a runtime expression',
+      async function () {
+        const error = await captureRejection(
+          resolver.resolve(
+            parameters({ name: 'orderId', value: '$steps.placeOrder.output.orderId' }),
+            resolve,
+            scope,
+          ),
+        );
+
+        assert.instanceOf(error, ResolverError);
+        assert.strictEqual((error as ResolverError).reason, 'invalid-expression');
+        assert.strictEqual((error as ResolverError).target, 'orderId');
+        assert.strictEqual((error as ResolverError).stepId, scope.stepId);
+        assert.match((error as ResolverError).message, /Parameter "orderId"/);
+      },
+    );
+
+    specify(
+      'should keep a literal starting with $ inside a non-string value unchanged',
+      async function () {
+        const result = await resolver.resolve(
+          parameters({ name: 'obj', value: { a: '$steps.placeOrder.output.orderId' } }),
+          resolve,
+          scope,
+        );
+
+        assert.deepEqual(result, { obj: { a: '$steps.placeOrder.output.orderId' } });
+      },
+    );
   });
 });

@@ -74,7 +74,7 @@ class WorkflowParameterResolver extends StepParameterResolver {
       // ever created and the input is silently lost — and an object value
       // additionally rewrites the record's prototype
       Object.defineProperty(result, name, {
-        value: await this.resolveValue(parameter.value, resolve),
+        value: await this.resolveParameterValue(parameter.value, resolve, name, scope),
         enumerable: true,
         writable: true,
         configurable: true,
