@@ -836,6 +836,23 @@ describe('OpenAPIOperationExecutor', function () {
       }
     });
 
+    specify('should separate label style values with dots only when exploded', async function () {
+      const list = ['blue', 'black', 'brown'];
+      const object = { R: 100, G: 200, B: 150 };
+
+      for (const [operationId, color, sent] of [
+        ['color', 'blue', 'colors/.blue'],
+        ['color', list, 'colors/.blue,black,brown'],
+        ['color', object, 'colors/.R,100,G,200,B,150'],
+        ['explodedColor', list, 'colors/exploded/.blue.black.brown'],
+        ['explodedColor', object, 'colors/exploded/.R=100.G=200.B=150'],
+      ] as const) {
+        const { url } = await send(document, operationId, { parameters: { 'path.color': color } });
+
+        assert.strictEqual(url, `https://api.example.com/v1/${sent}`);
+      }
+    });
+
     specify('should refuse a path that leaves the base path of the server', async function () {
       await refuses('escapes', /does not lead to the operation/);
       await refuses('escapesEncoded', /does not lead to the operation/);
