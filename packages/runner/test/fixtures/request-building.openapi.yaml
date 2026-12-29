@@ -95,3 +95,27 @@ paths:
       responses:
         '200':
           description: ok
+  .other.example/x:
+    get:
+      operationId: noSlash
+      responses:
+        '200':
+          description: ok
+  //other.example/x:
+    get:
+      operationId: twoSlashes
+      responses:
+        '200':
+          description: ok
+  /..\admin:
+    get:
+      operationId: backslash
+      responses:
+        '200':
+          description: ok
+  '/.. ':
+    get:
+      operationId: trailingSpace
+      responses:
+        '200':
+          description: ok
