@@ -1,0 +1,21 @@
+openapi: 3.0.3
+info:
+  title: Requests a builder can get wrong
+  version: 1.0.0
+servers:
+  - url: https://api.example.com/v1
+paths:
+  /form:
+    post:
+      operationId: form
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: ok

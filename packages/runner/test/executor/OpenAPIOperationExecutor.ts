@@ -546,6 +546,47 @@ describe('OpenAPIOperationExecutor', function () {
     );
   });
 
+  context('requests a builder can get wrong', function () {
+    let document: OpenAPIDocument;
+
+    before(async function () {
+      const documents = new DocumentRegistry();
+      document = (await documents.acquire(
+        path.join(fixturesPath, 'request-building.openapi.yaml'),
+      )) as OpenAPIDocument;
+    });
+
+    const send = async (
+      target: OpenAPIDocument,
+      operationId: string,
+      options: Record<string, unknown> = {},
+    ): Promise<OpenAPIOperationRequest> => {
+      const { executor, requests } = makeExecutor();
+      await executor.execute(locatorFor(target, operationId), options);
+      return requests[0];
+    };
+
+    specify('should send form strings as written', async function () {
+      const written = { version: '1.10', id: '9007199254740993', zip: '1e3', flag: 'true' };
+
+      const { body } = await send(document, 'form', {
+        requestBody: written,
+        requestContentType: 'application/x-www-form-urlencoded',
+      });
+
+      assert.deepEqual(Object.fromEntries(new URLSearchParams(body as string)), written);
+    });
+
+    specify('should take a form string holding a JSON object as that object', async function () {
+      const { body } = await send(document, 'form', {
+        requestBody: { filter: '{ "a": 1 }' },
+        requestContentType: 'application/x-www-form-urlencoded',
+      });
+
+      assert.strictEqual(new URLSearchParams(body as string).get('filter'), '{"a":1}');
+    });
+  });
+
   context('security schemes', function () {
     let document: OpenAPIDocument;
 
