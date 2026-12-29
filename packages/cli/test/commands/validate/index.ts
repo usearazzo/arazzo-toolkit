@@ -829,13 +829,6 @@ describe('usearazzo validate', function () {
         );
       });
 
-      it('should name the new place of a key that has moved', async function () {
-        await failWith(
-          'export default { languageService: {} };\n',
-          "invalid configuration file <file>: unknown key 'languageService', use 'validator.languageService'",
-        );
-      });
-
       it('should fail for an unknown key under validator', async function () {
         await failWith(
           'export default { validator: { languageServices: {} } };\n',

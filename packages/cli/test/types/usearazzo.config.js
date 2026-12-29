@@ -39,12 +39,6 @@ export const unknownKey = {
 };
 
 /** @type {import('@usearazzo/cli').Config} */
-export const movedKey = {
-  // @ts-expect-error the key of earlier releases, now under validator
-  languageService: {},
-};
-
-/** @type {import('@usearazzo/cli').Config} */
 export const nestedPartial = {
   // the language service context is merged over the defaults two levels deep
   validator: { languageService: { defaultContentLanguage: { version: '1.1.0' } } },

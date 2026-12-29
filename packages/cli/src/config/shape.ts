@@ -12,11 +12,6 @@ export const configShape: ConfigShape = {
   runner: { load: 'mapping', execute: 'mapping' },
 };
 
-// keys of earlier releases, and where their value goes now
-const movedKeys: Record<string, string> = {
-  languageService: 'validator.languageService',
-};
-
 export const checkShape = (
   value: Record<string, unknown>,
   shape: ConfigShape,
@@ -26,8 +21,7 @@ export const checkShape = (
   for (const [key, child] of Object.entries(value)) {
     const keyPath = `${prefix}${key}`;
     if (!Object.hasOwn(shape, key)) {
-      const hint = Object.hasOwn(movedKeys, keyPath) ? `, use '${movedKeys[keyPath]}'` : '';
-      throw new Error(`invalid configuration file ${absPath}: unknown key '${keyPath}'${hint}`);
+      throw new Error(`invalid configuration file ${absPath}: unknown key '${keyPath}'`);
     }
     if (child === undefined) {
       continue;
