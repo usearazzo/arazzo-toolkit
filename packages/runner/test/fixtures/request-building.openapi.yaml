@@ -95,6 +95,12 @@ paths:
           in: query
           schema:
             type: string
+        - name: text
+          in: query
+          content:
+            text/plain:
+              schema:
+                type: string
       responses:
         '200':
           description: ok
