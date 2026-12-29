@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.53](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.52...v1.0.1-alpha.53) (2026-12-29)
+
+### Bug Fixes
+
+- **runner:** use the servers an operation declares ([#506](https://github.com/usearazzo/arazzo-toolkit/issues/506)) ([9cb1cfc](https://github.com/usearazzo/arazzo-toolkit/commit/9cb1cfc167b1a56e34c9810c140637dac0d71bc4))
+
 ## [1.0.1-alpha.52](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.51...v1.0.1-alpha.52) (2026-12-29)
 
 **Note:** Version bump only for package @usearazzo/resolver

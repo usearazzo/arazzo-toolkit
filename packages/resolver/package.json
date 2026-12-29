@@ -1,6 +1,6 @@
 {
   "name": "@usearazzo/resolver",
-  "version": "1.0.1-alpha.52",
+  "version": "1.0.1-alpha.53",
   "description": "Resolver for Arazzo Documents.",
   "keywords": [
     "arazzo",
@@ -67,7 +67,7 @@
     "@speclynx/apidom-ns-openapi-3-0": "^7.6.3",
     "@speclynx/apidom-ns-openapi-3-1": "^7.6.3",
     "@speclynx/apidom-reference": "^7.6.3",
-    "@usearazzo/parser": "1.0.1-alpha.52"
+    "@usearazzo/parser": "1.0.1-alpha.53"
   },
   "devDependencies": {
     "@speclynx/apidom-core": "^7.6.3"
