@@ -8,7 +8,7 @@ import http from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { AddressInfo } from 'node:net';
 
-import { errorMessage } from '../../../src/output.ts';
+import { errorMessage } from '../../../src/errors.ts';
 
 const execFileAsync = promisify(execFile);
 

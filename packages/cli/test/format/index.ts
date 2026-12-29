@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { parseFormat, stdoutFormat } from '../src/format.ts';
-import { checkOutputFiles } from '../src/output.ts';
+import { parseFormat, stdoutFormat } from '../../src/format/option.ts';
+import { checkOutputFiles } from '../../src/format/files.ts';
 
 const parse = parseFormat(['stylish', 'json']);
 

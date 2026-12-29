@@ -1,7 +1,7 @@
 import { Command, Option } from 'commander';
 
 import { exitOnUsageError } from '../../exit.ts';
-import { formatOption, removedOption } from '../../format.ts';
+import { formatOption, removedOption } from '../../format/option.ts';
 import { examples } from '../../help.ts';
 import { parsePositiveInteger } from '../../parse.ts';
 import action, { defaultFailSeverity, failSeverityChoices } from './action.ts';

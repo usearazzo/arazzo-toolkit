@@ -9,10 +9,11 @@ import type { Hyperjump, HyperjumpErrors } from '@usearazzo/runner/schema-valida
 
 import { writeBanner } from '../../banner.ts';
 import { loadConfig } from '../../config/index.ts';
+import { errorMessage } from '../../errors.ts';
 import { COULD_NOT_RUN, FAILED, SUCCEEDED } from '../../exit.ts';
-import { stdoutFormat, type FormatSpec } from '../../format.ts';
-import { checkOutputFiles, destination, errorMessage } from '../../output.ts';
-import { defaultFormat, reporters } from './reporters/index.ts';
+import type { FormatSpec } from '../../format/option.ts';
+import FormatOutputs from '../../format/outputs.ts';
+import { defaultFormat, formatters } from './formatters/index.ts';
 import { readInputs } from './inputs.ts';
 import Masking from './masking.ts';
 import type LiveProgress from './progress.ts';
@@ -123,26 +124,31 @@ const follow = (signal: AbortSignal, controller: AbortController): void => {
 
 const action = async (document: string, opts: RunWorkflowActionOptions): Promise<void> => {
   addSetIntersection();
-  const given = opts.format ?? [];
-  const files = given.filter(({ file }) => file !== undefined);
-  let printed: string;
+  const masked = opts.maskSecrets !== false;
+  // nothing to mask until the configuration has loaded
+  let masking = Masking.off();
+  const writeError = (text: string): void => {
+    process.stderr.write(`${masking.text(sanitize(text))}\n`);
+  };
+
+  let outputs: FormatOutputs;
   try {
-    printed = stdoutFormat(given, { json: opts.json, defaultFormat });
-    checkOutputFiles(
-      files.flatMap(({ file }) => file ?? []),
-      {
+    outputs = new FormatOutputs(opts.format ?? [], {
+      json: opts.json,
+      defaultFormat,
+      reads: {
         document,
         inputs: opts.inputs?.trimStart().startsWith('{') ? undefined : opts.inputs,
         config: opts.config,
       },
-    );
+      onFailure: (message) => writeError(`Error: ${message}`),
+    });
   } catch (error: unknown) {
-    process.stderr.write(`Error: ${sanitize(errorMessage(error))}\n`);
+    writeError(`Error: ${errorMessage(error)}`);
     process.exitCode = COULD_NOT_RUN;
     return;
   }
-  const specs: FormatSpec[] = [{ name: printed }, ...files];
-  if (printed === 'stylish') writeBanner();
+  if (outputs.printed === 'stylish') writeBanner();
 
   // Ctrl-C cancels the run, the request in flight included; a second one is
   // Node.js's default and ends the process at once
@@ -156,14 +162,8 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
   // the runner is a heavy import, loaded lazily so `--help` does not pay for it
   let runnerModule: typeof import('@usearazzo/runner') | undefined;
   let runner: ArazzoRunner | undefined;
-  const masked = opts.maskSecrets !== false;
-  // nothing to mask until the configuration has loaded
-  let masking = Masking.off();
   // the line of what is in flight, on a terminal; erased before anything ends the process
   let progress: LiveProgress | undefined;
-  const writeError = (text: string): void => {
-    process.stderr.write(`${masking.text(sanitize(text))}\n`);
-  };
 
   // the timeout cancels the run as Ctrl-C does. Loading a document takes no signal, so
   // what has not ended once the event loop turns is ended with the process.
@@ -204,20 +204,13 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     const { ArazzoRunner, Redactor, combineObservers, settledResult } = runnerModule;
 
     if (masked) masking = new Masking({ executeOptions, document, redactor: new Redactor() });
-    // a report that cannot be written leaves the others, and fails the command: a CI job
-    // would go on without the report it asked for
-    let unwritten = false;
-    const reportFailure = (message: string): void => {
-      unwritten = true;
-      writeError(`Error: ${message}`);
-    };
-    const running = specs.map(({ name, file }) =>
-      reporters[name]({
+    const running = [...outputs].map(({ name, write }) =>
+      formatters[name]({
         document,
         masking,
         verbose: opts.verbose === true,
         warn: writeError,
-        write: destination(file, reportFailure),
+        write,
       }),
     );
     // an older Node.js runs the workflow without the line
@@ -282,17 +275,17 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     });
 
     const report = { result, settled: settledResult(result) };
-    for (const reporter of running) {
+    for (const formatter of running) {
       try {
-        reporter.end(report);
+        formatter.end(report);
       } catch (error: unknown) {
-        reportFailure(errorMessage(error));
+        outputs.fail(errorMessage(error));
       }
     }
     // the exit code is set and the process left to exit naturally, so a piped
     // stdout drains in full
     if (result.settledStatus === 'failed') process.exitCode = FAILED;
-    else process.exitCode = unwritten ? COULD_NOT_RUN : SUCCEEDED;
+    else process.exitCode = outputs.failed ? COULD_NOT_RUN : SUCCEEDED;
   } catch (error: unknown) {
     if (signal.aborted) {
       const { reason } = signal;

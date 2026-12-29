@@ -2,9 +2,10 @@ import { DiagnosticSeverity, type Diagnostic } from 'vscode-languageserver-types
 
 import { loadConfig } from '../../config/index.ts';
 import { formatters, defaultFormat } from './formatters/index.ts';
+import { errorMessage } from '../../errors.ts';
 import { COULD_NOT_RUN, FAILED, SUCCEEDED } from '../../exit.ts';
-import { stdoutFormat, type FormatSpec } from '../../format.ts';
-import { checkOutputFiles, destination, errorMessage } from '../../output.ts';
+import type { FormatSpec } from '../../format/option.ts';
+import FormatOutputs from '../../format/outputs.ts';
 
 export interface ValidateActionOptions {
   format?: FormatSpec[];
@@ -42,15 +43,18 @@ const withSeverity = (diagnostic: Diagnostic): Diagnostic =>
     ? { ...diagnostic, severity: DiagnosticSeverity.Error }
     : diagnostic;
 
+const writeError = (message: string): void => {
+  process.stderr.write(`Error: ${message}\n`);
+};
+
 const action = async (source: string, opts: ValidateActionOptions): Promise<void> => {
   try {
-    const specs = opts.format ?? [];
-    const printed = stdoutFormat(specs, { json: opts.json, defaultFormat });
-    const files = specs.flatMap(({ name, file }) => (file === undefined ? [] : [{ name, file }]));
-    checkOutputFiles(
-      files.map(({ file }) => file),
-      { document: source, config: opts.config },
-    );
+    const outputs = new FormatOutputs(opts.format ?? [], {
+      json: opts.json,
+      defaultFormat,
+      reads: { document: source, config: opts.config },
+      onFailure: writeError,
+    });
 
     // precedence: validator defaults < configuration file < command-line flags. A flag
     // only overrides when given, so an absent --json-schema-validation keeps the
@@ -88,24 +92,17 @@ const action = async (source: string, opts: ValidateActionOptions): Promise<void
         ? sorted.slice(0, opts.maxProblems)
         : sorted;
 
-    // a file that cannot be written leaves the others, and fails the command: a CI job
-    // would go on without the report it asked for
-    let unwritten = false;
-    for (const { name, file } of [{ name: printed, file: undefined }, ...files]) {
-      const rendered = formatters[name](reported, { path: source, total: diagnostics.length });
-      destination(file, (message) => {
-        unwritten = true;
-        process.stderr.write(`Error: ${message}\n`);
-      })(`${rendered}\n`);
+    for (const { name, write } of outputs) {
+      write(`${formatters[name](reported, { path: source, total: diagnostics.length })}\n`);
     }
 
     // set the exit code and let the process exit naturally. Calling process.exit()
     // here would terminate before an async (piped) stdout write drains, truncating
     // large output at the ~64KB pipe buffer.
     if (failed) process.exitCode = FAILED;
-    else process.exitCode = unwritten ? COULD_NOT_RUN : SUCCEEDED;
+    else process.exitCode = outputs.failed ? COULD_NOT_RUN : SUCCEEDED;
   } catch (error: unknown) {
-    process.stderr.write(`Error: ${errorMessage(error)}\n`);
+    writeError(errorMessage(error));
     process.exitCode = COULD_NOT_RUN;
   }
 };

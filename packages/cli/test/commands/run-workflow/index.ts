@@ -11,7 +11,7 @@ import type { ArazzoRunnerEvent, WorkflowExecutionResult } from '@usearazzo/runn
 
 import { bodyPlaceholder, ExchangeCollector } from '../../../src/commands/run-workflow/exchange.ts';
 import Masking from '../../../src/commands/run-workflow/masking.ts';
-import { toJSON } from '../../../src/commands/run-workflow/reporters/json.ts';
+import { toJSON } from '../../../src/commands/run-workflow/formatters/json.ts';
 import { sanitizeLine } from '../../../src/terminal.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
