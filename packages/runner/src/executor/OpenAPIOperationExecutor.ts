@@ -13,6 +13,7 @@ import {
   cookieValueStrictPercentEncoder,
 } from '@swaggerexpert/cookie';
 import { identify, matches, parse, selectBestMatch } from '@swaggerexpert/media-types';
+import { test as testPathTemplate } from 'openapi-path-templating';
 import { isPlainObject } from 'ramda-adjunct';
 import { evaluate as evaluateJSONPointer } from '@swaggerexpert/json-pointer';
 
@@ -380,6 +381,14 @@ class OpenAPIOperationExecutor {
       toValue(operation.meta.get('path')) as string,
       toValue(operation.meta.get('http-method')) as string,
     ) as string;
+    const pathTemplate = toValue(operation.meta.get('path')) as string;
+    // the path is appended to the server URL as is, so a malformed one could change
+    // the host: `https://example.com` and `.other.example/x`
+    if (!testPathTemplate(pathTemplate)) {
+      throw new ClientError(`Path "${pathTemplate}" is not a valid path template`, {
+        operationPath: locator.jsonPointer,
+      });
+    }
     // the interceptor and step are consumed here, the target always comes from
     // the locator, and the transport is the httpClient, so none of these
     // reach buildRequest
@@ -468,7 +477,7 @@ class OpenAPIOperationExecutor {
     this.#declareURLParameters(
       spec,
       undeclared,
-      toValue(operation.meta.get('path')) as string,
+      pathTemplate,
       toValue(operation.meta.get('pointer')) as string,
       locator,
     );
