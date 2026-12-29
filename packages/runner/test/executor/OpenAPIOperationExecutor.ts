@@ -580,7 +580,8 @@ describe('OpenAPIOperationExecutor', function () {
         executor.execute(locatorFor(document, operationId), options),
         ClientError,
       );
-      assert.match((error as ClientError).message, message);
+      const { message: reported, cause } = error as ClientError;
+      assert.match(cause instanceof Error ? cause.message : reported, message);
       assert.isEmpty(requests);
     };
 
@@ -776,6 +777,59 @@ describe('OpenAPIOperationExecutor', function () {
         });
         assert.strictEqual(matrix, `https://api.example.com/v1/${sent}`);
       }
+    });
+
+    specify('should refuse a path that leaves the base path of the server', async function () {
+      await refuses('escapes', /does not lead to the operation/);
+      await refuses('escapesEncoded', /does not lead to the operation/);
+      for (const value of ['1', '']) {
+        await refuses('escapesAfterName', /does not lead to the operation/, {
+          parameters: { 'path.x?': value },
+        });
+      }
+    });
+
+    specify('should refuse a path parameter without a value', async function () {
+      for (const id of ['', null]) {
+        await refuses('parts', /does not lead to the operation/, { parameters: { 'path.id': id } });
+      }
+    });
+
+    specify('should refuse a path parameter that is a dot segment', async function () {
+      for (const id of ['.', '..']) {
+        await refuses('parts', /does not lead to the operation/, { parameters: { 'path.id': id } });
+      }
+
+      const { executor, requests } = makeExecutor();
+      const error = await rejects(
+        executor.execute(locatorFor(document2, 'file'), {
+          parameters: { 'path.dir': '%2e%2e', 'path.name': 'a' },
+        }),
+        ClientError,
+      );
+      assert.match(
+        ((error as ClientError).cause as Error).message,
+        /does not lead to the operation/,
+      );
+      assert.isEmpty(requests);
+    });
+
+    specify('should send dots that are not a segment of their own', async function () {
+      const { url } = await send(document, 'parts', { parameters: { 'path.id': '../..x' } });
+
+      assert.strictEqual(url, 'https://api.example.com/v1/items/..%2F..x/parts');
+    });
+
+    specify('should leave dot segments of the server to whoever names it', async function () {
+      const { url } = await send(document, 'search', { server: 'https://example.com/a/../b' });
+
+      assert.strictEqual(url, 'https://example.com/a/../b/search');
+    });
+
+    specify('should send to a server URL that ends in a query', async function () {
+      const { url } = await send(document, 'search', { server: 'https://example.com/?route=' });
+
+      assert.strictEqual(url, 'https://example.com/?route=%2Fsearch');
     });
   });
 

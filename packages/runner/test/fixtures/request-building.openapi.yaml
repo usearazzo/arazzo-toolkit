@@ -170,3 +170,27 @@ paths:
       responses:
         '200':
           description: ok
+  /../../admin:
+    get:
+      operationId: escapes
+      responses:
+        '200':
+          description: ok
+  /%2e%2E/admin:
+    get:
+      operationId: escapesEncoded
+      responses:
+        '200':
+          description: ok
+  /{x?}/../../admin:
+    get:
+      operationId: escapesAfterName
+      parameters:
+        - name: x?
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ok
