@@ -79,6 +79,21 @@ paths:
       responses:
         '200':
           description: ok
+  /files/{dir}/{name}:
+    get:
+      operationId: file
+      parameters:
+        - name: dir
+          in: path
+          required: true
+          type: string
+        - name: name
+          in: path
+          required: true
+          type: string
+      responses:
+        '200':
+          description: ok
   /json:
     post:
       operationId: json

@@ -17,6 +17,7 @@ order:
 | `0009-optional-parameter-defaults.patch` | — | The `default` of an OpenAPI 2.0 parameter sent although no value was given. It names what the server assumes when the parameter is left out, so for an optional parameter nothing is sent. A required one still falls back to it. |
 | `0010-falsy-request-bodies.patch` | — | A request body of `0` or `false` taken for a missing one: OpenAPI 3.x requests went out empty, and OpenAPI 2.0 ones without their content type. It is now sent, except as a form, which it has no fields for. An empty string and `null` still mean no body. |
 | `0011-media-range-content-type.patch` | — | A body given without a content type labelled with the first one the operation declares, even a media range such as `*/*`, which names no type. The first concrete type is now taken, a form type after a range only for a body with fields; with none, OpenAPI 2.0 form fields are labelled as a form, and any other body is left to the runner. |
+| `0012-path-parameter-names.patch` | — | The property names of an object given as a path parameter, and the name of a `matrix` style one, written into the path unencoded. A `/` or `?` in one changed the path. They are now encoded as the values are. |
 
 The installed package is never modified. `config/webpack/swagger-client.config.js` copies the files the patches touch
 into a scratch directory, applies the patches there with `git apply`, and `swagger-client-patch-loader.cjs` hands webpack
