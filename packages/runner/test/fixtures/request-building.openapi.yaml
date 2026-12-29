@@ -1,0 +1,230 @@
+openapi: 3.0.3
+info:
+  title: Requests a builder can get wrong
+  version: 1.0.0
+servers:
+  - url: https://api.example.com/v1
+paths:
+  /form:
+    post:
+      operationId: form
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: ok
+  /json:
+    post:
+      operationId: json
+      requestBody:
+        content:
+          application/json:
+            schema: {}
+      responses:
+        '200':
+          description: ok
+  /any:
+    post:
+      operationId: any
+      requestBody:
+        content:
+          '*/*':
+            schema: {}
+      responses:
+        '200':
+          description: ok
+  /image:
+    post:
+      operationId: image
+      requestBody:
+        content:
+          image/*:
+            schema: {}
+      responses:
+        '200':
+          description: ok
+  /any-charset:
+    post:
+      operationId: anyCharset
+      requestBody:
+        content:
+          '*/*; charset=utf-8':
+            schema: {}
+      responses:
+        '200':
+          description: ok
+  /text-or-json:
+    post:
+      operationId: textOrJSON
+      requestBody:
+        content:
+          text/*:
+            schema: {}
+          application/json:
+            schema: {}
+      responses:
+        '200':
+          description: ok
+  /any-or-form:
+    post:
+      operationId: anyOrForm
+      requestBody:
+        content:
+          '*/*':
+            schema: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: ok
+  /search:
+    get:
+      operationId: search
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: text
+          in: query
+          content:
+            text/plain:
+              schema:
+                type: string
+      responses:
+        '200':
+          description: ok
+  /items/{id}/parts:
+    get:
+      operationId: parts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ok
+  /colors/{color}:
+    get:
+      operationId: color
+      parameters:
+        - name: color
+          in: path
+          required: true
+          style: label
+          schema: {}
+      responses:
+        '200':
+          description: ok
+  /colors/exploded/{color}:
+    get:
+      operationId: explodedColor
+      parameters:
+        - name: color
+          in: path
+          required: true
+          style: label
+          explode: true
+          schema: {}
+      responses:
+        '200':
+          description: ok
+  /sizes/{größe}:
+    get:
+      operationId: size
+      parameters:
+        - name: größe
+          in: path
+          required: true
+          style: matrix
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ok
+  /sizes/encoded/{gr%C3%B6%C3%9Fe}:
+    get:
+      operationId: encodedSize
+      parameters:
+        - name: gr%C3%B6%C3%9Fe
+          in: path
+          required: true
+          style: matrix
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ok
+  /sizes/numbered/{1}:
+    get:
+      operationId: numberedSize
+      parameters:
+        - name: 1
+          in: path
+          required: true
+          style: matrix
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ok
+  .other.example/x:
+    get:
+      operationId: noSlash
+      responses:
+        '200':
+          description: ok
+  //other.example/x:
+    get:
+      operationId: twoSlashes
+      responses:
+        '200':
+          description: ok
+  /..\admin:
+    get:
+      operationId: backslash
+      responses:
+        '200':
+          description: ok
+  '/.. ':
+    get:
+      operationId: trailingSpace
+      responses:
+        '200':
+          description: ok
+  /../../admin:
+    get:
+      operationId: escapes
+      responses:
+        '200':
+          description: ok
+  /%2e%2E/admin:
+    get:
+      operationId: escapesEncoded
+      responses:
+        '200':
+          description: ok
+  /{x?}/../../admin:
+    get:
+      operationId: escapesAfterName
+      parameters:
+        - name: x?
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ok

@@ -1,0 +1,17 @@
+diff --git a/es/http/serializers/request/format.js b/es/http/serializers/request/format.js
+index b44a369..40180a9 100644
+--- a/es/http/serializers/request/format.js
++++ b/es/http/serializers/request/format.js
+@@ -81,9 +81,10 @@ export default function formatKeyValue(key, input, skipEncoding = false) {
+       return [[encodedKey, encodeFn(value)]];
+     }
+ 
+-    // Array of primitives
++    // Array of primitives: one pair per item, as `style: form` with its default
++    // `explode: true` serializes it
+     if (Array.isArray(value) && value.every(v => typeof v !== 'object')) {
+-      return [[encodedKey, value.map(encodeFn).join(',')]];
++      return [[encodedKey, value.map(encodeFn)]];
+     }
+ 
+     // Array or object

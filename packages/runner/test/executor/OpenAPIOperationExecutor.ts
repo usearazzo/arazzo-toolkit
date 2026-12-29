@@ -483,6 +483,32 @@ describe('OpenAPIOperationExecutor', function () {
     });
   });
 
+  context('given servers on several levels', function () {
+    const servers = {
+      ownServers: 'https://operation.example.com/own',
+      pathItemServers: 'https://path-item.example.com/own',
+      rootServers: 'https://root.example.com/inherited',
+    };
+
+    for (const version of ['3-0', '3-1']) {
+      specify(
+        `should use the closest ones in OpenAPI ${version.replace('-', '.')}`,
+        async function () {
+          const document = (await registry.acquire(
+            path.join(fixturesPath, `servers.openapi-${version}.yaml`),
+          )) as OpenAPIDocument;
+
+          for (const [operationId, url] of Object.entries(servers)) {
+            const { executor, requests } = makeExecutor();
+            await executor.execute(locatorFor(document, operationId));
+
+            assert.strictEqual(requests[0].url, url);
+          }
+        },
+      );
+    }
+  });
+
   context('parameter names that spell another parameter key', function () {
     let document: OpenAPIDocument;
 
@@ -544,6 +570,341 @@ describe('OpenAPIOperationExecutor', function () {
         assert.notProperty(requests[0].headers, 'query.id');
       },
     );
+  });
+
+  context('requests a builder can get wrong', function () {
+    let document: OpenAPIDocument;
+    let document2: OpenAPIDocument;
+
+    before(async function () {
+      const documents = new DocumentRegistry();
+      document = (await documents.acquire(
+        path.join(fixturesPath, 'request-building.openapi.yaml'),
+      )) as OpenAPIDocument;
+      document2 = (await documents.acquire(
+        path.join(fixturesPath, 'request-building.openapi-2-0.yaml'),
+      )) as OpenAPIDocument;
+    });
+
+    const send = async (
+      target: OpenAPIDocument,
+      operationId: string,
+      options: Record<string, unknown> = {},
+    ): Promise<OpenAPIOperationRequest> => {
+      const { executor, requests } = makeExecutor();
+      await executor.execute(locatorFor(target, operationId), options);
+      return requests[0];
+    };
+
+    const refuses = async (
+      operationId: string,
+      message: RegExp,
+      options: Record<string, unknown> = {},
+    ): Promise<void> => {
+      const { executor, requests } = makeExecutor();
+      const error = await rejects(
+        executor.execute(locatorFor(document, operationId), options),
+        ClientError,
+      );
+      const { message: reported, cause } = error as ClientError;
+      assert.match(cause instanceof Error ? cause.message : reported, message);
+      assert.isEmpty(requests);
+    };
+
+    specify('should send a declared form string as written, JSON or not', async function () {
+      for (const note of ['["a","b"]', '[]', '{ "a": 1 }']) {
+        const { body } = await send(document, 'form', {
+          requestBody: { note },
+          requestContentType: 'application/x-www-form-urlencoded',
+        });
+
+        assert.strictEqual(new URLSearchParams(body as string).get('note'), note);
+      }
+    });
+
+    specify('should send a pair for each item of a form array', async function () {
+      const { body } = await send(document, 'form', {
+        requestBody: { tags: ['a', 'b,c'], name: 'x' },
+        requestContentType: 'application/x-www-form-urlencoded',
+      });
+
+      assert.deepEqual(
+        [...new URLSearchParams(body as string)],
+        [
+          ['tags', 'a'],
+          ['tags', 'b,c'],
+          ['name', 'x'],
+        ],
+      );
+    });
+
+    specify('should send a part for each item of a multipart array', async function () {
+      const { body } = await send(document, 'form', {
+        requestBody: { tags: ['a', 'b'] },
+        requestContentType: 'multipart/form-data',
+      });
+
+      assert.deepEqual((body as FormData).getAll('tags'), ['a', 'b']);
+    });
+
+    specify('should send nothing for an empty form array', async function () {
+      const { body } = await send(document, 'form', {
+        requestBody: { tags: [], name: 'x' },
+        requestContentType: 'application/x-www-form-urlencoded',
+      });
+
+      assert.strictEqual(body, 'name=x');
+    });
+
+    specify('should send form strings as written', async function () {
+      const written = { version: '1.10', id: '9007199254740993', zip: '1e3', flag: 'true' };
+
+      const { body } = await send(document, 'form', {
+        requestBody: written,
+        requestContentType: 'application/x-www-form-urlencoded',
+      });
+
+      assert.deepEqual(Object.fromEntries(new URLSearchParams(body as string)), written);
+    });
+
+    specify('should take a form string holding a JSON object as that object', async function () {
+      const { body } = await send(document, 'form', {
+        requestBody: { filter: '{ "a": 1 }' },
+        requestContentType: 'application/x-www-form-urlencoded',
+      });
+
+      assert.strictEqual(new URLSearchParams(body as string).get('filter'), '{"a":1}');
+    });
+
+    specify('should send a body of 0 or false', async function () {
+      for (const target of [document, document2]) {
+        for (const requestBody of [0, false]) {
+          const request = await send(target, 'json', { requestBody });
+
+          assert.strictEqual(request.body, requestBody);
+          assert.strictEqual(request.headers['Content-Type'], 'application/json');
+        }
+      }
+    });
+
+    specify('should send a JSON text body as written', async function () {
+      const request = await send(document, 'json', { requestBody: '{"a": 1}' });
+
+      assert.strictEqual(request.body, '{"a": 1}');
+    });
+
+    specify('should label a JSON body when the operation declares any type', async function () {
+      for (const target of [document, document2]) {
+        for (const requestBody of [{ a: 1 }, [1], 0, false]) {
+          const request = await send(target, 'any', { requestBody });
+
+          assert.strictEqual(request.headers['Content-Type'], 'application/json');
+        }
+      }
+    });
+
+    specify('should label OpenAPI 2.0 form fields as a form', async function () {
+      const { headers, body } = await send(document2, 'anyForm', { requestBody: { note: 'x' } });
+
+      assert.strictEqual(headers['Content-Type'], 'application/x-www-form-urlencoded');
+      assert.strictEqual(body, 'note=x');
+    });
+
+    specify('should label a JSON body when the range has a parameter', async function () {
+      const { headers } = await send(document, 'anyCharset', { requestBody: { a: 1 } });
+
+      assert.strictEqual(headers['Content-Type'], 'application/json');
+    });
+
+    specify('should label a body with a type declared after a range', async function () {
+      for (const target of [document, document2]) {
+        const { headers } = await send(target, 'textOrJSON', { requestBody: { a: 1 } });
+
+        assert.strictEqual(headers['Content-Type'], 'application/json');
+      }
+    });
+
+    specify(
+      'should send a body without fields as given when a form type follows',
+      async function () {
+        const text = await send(document, 'anyOrForm', { requestBody: '<a/>' });
+        assert.strictEqual(text.body, '<a/>');
+        assert.notProperty(text.headers, 'Content-Type');
+
+        const fields = await send(document, 'anyOrForm', { requestBody: { a: 1 } });
+        assert.strictEqual(fields.body, 'a=1');
+        assert.strictEqual(fields.headers['Content-Type'], 'application/x-www-form-urlencoded');
+      },
+    );
+
+    specify('should leave a content type an interceptor sets, in any case', async function () {
+      const { headers } = await send(document, 'any', {
+        requestBody: { a: 1 },
+        requestInterceptor: (request: OpenAPIOperationRequest) => {
+          request.headers['content-type'] = 'application/vnd.x+json';
+          return request;
+        },
+      });
+
+      assert.strictEqual(headers['content-type'], 'application/vnd.x+json');
+      assert.notProperty(headers, 'Content-Type');
+    });
+
+    specify('should leave labelling any other body to the transport', async function () {
+      assert.notProperty(
+        (await send(document, 'any', { requestBody: '<a/>' })).headers,
+        'Content-Type',
+      );
+      assert.notProperty(
+        (await send(document, 'image', { requestBody: new Blob(['x'], { type: 'image/png' }) }))
+          .headers,
+        'Content-Type',
+      );
+    });
+
+    specify('should send an empty query value', async function () {
+      assert.strictEqual(
+        (await send(document, 'search', { parameters: { 'query.q': '' } })).url,
+        'https://api.example.com/v1/search?q=',
+      );
+      assert.strictEqual(
+        (await send(document, 'search', { parameters: { 'query.text': '' } })).url,
+        'https://api.example.com/v1/search?text=',
+      );
+      const { url } = await send(document2, 'search', { parameters: { 'query.q': '' } });
+      assert.strictEqual(new URL(url).searchParams.get('q'), '');
+    });
+
+    specify('should send an empty OpenAPI 2.0 form value', async function () {
+      const { body } = await send(document2, 'form', { requestBody: { note: '' } });
+
+      assert.strictEqual(body, 'note=');
+    });
+
+    specify(
+      'should send an OpenAPI 2.0 default only for a required parameter not given',
+      async function () {
+        assert.strictEqual(
+          (await send(document2, 'search')).url,
+          'https://api.example.com/search?version=v1',
+        );
+      },
+    );
+
+    specify('should send the default of a path parameter not marked required', async function () {
+      assert.strictEqual(
+        (await send(document2, 'versioned')).url,
+        'https://api.example.com/v1/items',
+      );
+    });
+
+    specify('should refuse a malformed path', async function () {
+      for (const operationId of ['noSlash', 'twoSlashes', 'backslash', 'trailingSpace']) {
+        await refuses(operationId, /is not a valid path template/);
+      }
+    });
+
+    specify('should encode what an OpenAPI 2.0 path value leaves unencoded', async function () {
+      for (const [name, sent] of [
+        ['a%2Fb', 'a%2Fb'],
+        ['50%25 off', '50%25%20off'],
+        ['%41?x=1', '%41%3Fx%3D1'],
+      ]) {
+        const { url } = await send(document2, 'file', {
+          parameters: { 'path.dir': 'q[0]', 'path.name': name },
+        });
+
+        assert.isTrue(url.endsWith(`/files/q%5B0%5D/${sent}`));
+      }
+    });
+
+    specify('should encode the names a path value is sent with', async function () {
+      const { url } = await send(document, 'parts', {
+        parameters: { 'path.id': { 'first name': 'Al', 'a/b?': 1 } },
+      });
+      assert.strictEqual(url, 'https://api.example.com/v1/items/first%20name,Al,a%2Fb%3F,1/parts');
+
+      for (const [operationId, name, sent] of [
+        ['size', 'größe', 'sizes/;gr%C3%B6%C3%9Fe=5'],
+        ['encodedSize', 'gr%C3%B6%C3%9Fe', 'sizes/encoded/;gr%C3%B6%C3%9Fe=5'],
+        ['numberedSize', '1', 'sizes/numbered/;1=5'],
+      ]) {
+        const { url: matrix } = await send(document, operationId, {
+          parameters: { [`path.${name}`]: '5' },
+        });
+        assert.strictEqual(matrix, `https://api.example.com/v1/${sent}`);
+      }
+    });
+
+    specify('should separate label style values with dots only when exploded', async function () {
+      const list = ['blue', 'black', 'brown'];
+      const object = { R: 100, G: 200, B: 150 };
+
+      for (const [operationId, color, sent] of [
+        ['color', 'blue', 'colors/.blue'],
+        ['color', list, 'colors/.blue,black,brown'],
+        ['color', object, 'colors/.R,100,G,200,B,150'],
+        ['explodedColor', list, 'colors/exploded/.blue.black.brown'],
+        ['explodedColor', object, 'colors/exploded/.R=100.G=200.B=150'],
+      ] as const) {
+        const { url } = await send(document, operationId, { parameters: { 'path.color': color } });
+
+        assert.strictEqual(url, `https://api.example.com/v1/${sent}`);
+      }
+    });
+
+    specify('should refuse a path that leaves the base path of the server', async function () {
+      await refuses('escapes', /does not lead to the operation/);
+      await refuses('escapesEncoded', /does not lead to the operation/);
+      for (const value of ['1', '']) {
+        await refuses('escapesAfterName', /does not lead to the operation/, {
+          parameters: { 'path.x?': value },
+        });
+      }
+    });
+
+    specify('should refuse a path parameter without a value', async function () {
+      for (const id of ['', null]) {
+        await refuses('parts', /does not lead to the operation/, { parameters: { 'path.id': id } });
+      }
+    });
+
+    specify('should refuse a path parameter that is a dot segment', async function () {
+      for (const id of ['.', '..']) {
+        await refuses('parts', /does not lead to the operation/, { parameters: { 'path.id': id } });
+      }
+
+      const { executor, requests } = makeExecutor();
+      const error = await rejects(
+        executor.execute(locatorFor(document2, 'file'), {
+          parameters: { 'path.dir': '%2e%2e', 'path.name': 'a' },
+        }),
+        ClientError,
+      );
+      assert.match(
+        ((error as ClientError).cause as Error).message,
+        /does not lead to the operation/,
+      );
+      assert.isEmpty(requests);
+    });
+
+    specify('should send dots that are not a segment of their own', async function () {
+      const { url } = await send(document, 'parts', { parameters: { 'path.id': '../..x' } });
+
+      assert.strictEqual(url, 'https://api.example.com/v1/items/..%2F..x/parts');
+    });
+
+    specify('should leave dot segments of the server to whoever names it', async function () {
+      const { url } = await send(document, 'search', { server: 'https://example.com/a/../b' });
+
+      assert.strictEqual(url, 'https://example.com/a/../b/search');
+    });
+
+    specify('should send to a server URL that ends in a query', async function () {
+      const { url } = await send(document, 'search', { server: 'https://example.com/?route=' });
+
+      assert.strictEqual(url, 'https://example.com/?route=%2Fsearch');
+    });
   });
 
   context('security schemes', function () {

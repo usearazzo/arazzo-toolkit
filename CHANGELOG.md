@@ -3,6 +3,29 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.54](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.53...v1.0.1-alpha.54) (2026-12-29)
+
+### Bug Fixes
+
+- **runner:** send label style path values with commas ([#507](https://github.com/usearazzo/arazzo-toolkit/issues/507)) ([3f21334](https://github.com/usearazzo/arazzo-toolkit/commit/3f2133416fdb467aff1117cc6ac6712c71823c1b))
+
+## [1.0.1-alpha.53](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.52...v1.0.1-alpha.53) (2026-12-29)
+
+### Bug Fixes
+
+- **runner:** do not send a media range as Content-Type ([d1b6fab](https://github.com/usearazzo/arazzo-toolkit/commit/d1b6fab976d8978da493de7ae6dc938078a9cb3a))
+- **runner:** do not send unset OpenAPI 2.0 defaults ([4c816b8](https://github.com/usearazzo/arazzo-toolkit/commit/4c816b8fe6bc929fd6e7a4670bd2875c5f024b66))
+- **runner:** encode the names in path parameter values ([042c9c8](https://github.com/usearazzo/arazzo-toolkit/commit/042c9c8c86a87fa78c3194094d074af666c9dafe))
+- **runner:** keep defaults of unmarked path parameters ([b40d6f0](https://github.com/usearazzo/arazzo-toolkit/commit/b40d6f000fe23f2d6099971032a32fc2e92a5d67))
+- **runner:** reject dot segments in request paths ([d2c7a86](https://github.com/usearazzo/arazzo-toolkit/commit/d2c7a86d413bd127acb83057c4a3f3b668654332))
+- **runner:** reject malformed paths ([1f6d87c](https://github.com/usearazzo/arazzo-toolkit/commit/1f6d87c275885acfa641dad98878bd2a11a77ed2))
+- **runner:** send 0 and false as request bodies ([5a843e2](https://github.com/usearazzo/arazzo-toolkit/commit/5a843e2aa0b701c3a02445d4792d083582264ec1))
+- **runner:** send declared form strings as written ([d6431c7](https://github.com/usearazzo/arazzo-toolkit/commit/d6431c7d39f61ca16c8cecc68070766cc3c4bdc1))
+- **runner:** send empty query and form parameters ([7886889](https://github.com/usearazzo/arazzo-toolkit/commit/7886889352a5af440671ac90185fdd4ae4e8f646))
+- **runner:** send form arrays one item at a time ([1dcce05](https://github.com/usearazzo/arazzo-toolkit/commit/1dcce0514b3c8788424d49676ec03f90efab13a3))
+- **runner:** send form strings as written ([3e1cec3](https://github.com/usearazzo/arazzo-toolkit/commit/3e1cec3f306946b67e7dc30ec34f6ce5e4fc62e8))
+- **runner:** use the servers an operation declares ([#506](https://github.com/usearazzo/arazzo-toolkit/issues/506)) ([9cb1cfc](https://github.com/usearazzo/arazzo-toolkit/commit/9cb1cfc167b1a56e34c9810c140637dac0d71bc4))
+
 ## [1.0.1-alpha.52](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.51...v1.0.1-alpha.52) (2026-12-29)
 
 ### Features

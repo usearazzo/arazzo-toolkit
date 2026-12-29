@@ -50,6 +50,7 @@ const patchedFiles = patchSwaggerClient();
 const sharedWithRunner = new Set([
   '@swaggerexpert/cookie',
   '@swaggerexpert/media-types',
+  'openapi-path-templating',
   'ramda',
   'ramda-adjunct',
 ]);

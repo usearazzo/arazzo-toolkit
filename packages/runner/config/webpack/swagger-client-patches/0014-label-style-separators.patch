@@ -1,0 +1,24 @@
+diff --git a/es/execute/oas3/style-serializer.js b/es/execute/oas3/style-serializer.js
+index 3d7a16a..76c4e55 100644
+--- a/es/execute/oas3/style-serializer.js
++++ b/es/execute/oas3/style-serializer.js
+@@ -53,7 +53,7 @@ function encodeArray({
+     return value.map(val => valueEncoder(val, escape)).join(',');
+   }
+   if (style === 'label') {
+-    return `.${value.map(val => valueEncoder(val, escape)).join('.')}`;
++    return `.${value.map(val => valueEncoder(val, escape)).join(explode ? '.' : ',')}`;
+   }
+   if (style === 'matrix') {
+     return value.map(val => valueEncoder(val, escape)).reduce((prev, curr) => {
+@@ -96,8 +96,8 @@ function encodeObject({
+   if (style === 'label') {
+     return valueKeys.reduce((prev, curr) => {
+       const val = valueEncoder(value[curr], escape);
+-      const middleChar = explode ? '=' : '.';
+-      const prefix = prev ? `${prev}.` : '.';
++      const middleChar = explode ? '=' : ',';
++      const prefix = prev ? `${prev}${explode ? '.' : ','}` : '.';
+       return `${prefix}${curr}${middleChar}${val}`;
+     }, '');
+   }

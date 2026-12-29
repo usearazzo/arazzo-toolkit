@@ -1,0 +1,28 @@
+diff --git a/es/execute/oas3/build-request.js b/es/execute/oas3/build-request.js
+index c95a039..271111f 100644
+--- a/es/execute/oas3/build-request.js
++++ b/es/execute/oas3/build-request.js
+@@ -60,11 +60,18 @@ export default function buildRequest(options, req) {
+             const encoding = requestBodyDef.content[requestContentType]?.encoding ?? {};
+             req.form = {};
+             Object.keys(requestBody).forEach(k => {
+-              let value;
+-              try {
+-                value = JSON.parse(requestBody[k]);
+-              } catch {
+-                value = requestBody[k];
++              let value = requestBody[k];
++              // a string holding a JSON object or array stands for it, unless the
++              // property is declared a string; any other string is the value
++              // itself: `1.10` parsed would be sent as `1.1`
++              const isDeclaredString = requestBodyDef.content[requestContentType]?.schema?.properties?.[k]?.type === 'string';
++              if (typeof value === 'string' && !isDeclaredString) {
++                try {
++                  const parsed = JSON.parse(value);
++                  if (parsed !== null && typeof parsed === 'object') value = parsed;
++                } catch {
++                  // not JSON
++                }
+               }
+               req.form[k] = {
+                 value,

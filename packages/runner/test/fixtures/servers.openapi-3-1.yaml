@@ -1,0 +1,28 @@
+openapi: 3.1.1
+info:
+  title: Servers on every level
+  version: 1.0.0
+servers:
+  - url: https://root.example.com
+paths:
+  /own:
+    servers:
+      - url: https://path-item.example.com
+    get:
+      operationId: ownServers
+      servers:
+        - url: https://operation.example.com
+      responses:
+        '200':
+          description: ok
+    put:
+      operationId: pathItemServers
+      responses:
+        '200':
+          description: ok
+  /inherited:
+    get:
+      operationId: rootServers
+      responses:
+        '200':
+          description: ok
