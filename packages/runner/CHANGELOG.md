@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.1-alpha.55](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.54...v1.0.1-alpha.55) (2026-12-29)
+
+### Bug Fixes
+
+- **runner:** reject invalid $-prefixed parameter values ([#505](https://github.com/usearazzo/arazzo-toolkit/issues/505)) ([ec4a6d8](https://github.com/usearazzo/arazzo-toolkit/commit/ec4a6d8eaf467208ce22c1953ee66ba32eed844e)), closes [#418](https://github.com/usearazzo/arazzo-toolkit/issues/418)
+
 ## [1.0.1-alpha.54](https://github.com/usearazzo/arazzo-toolkit/compare/v1.0.1-alpha.53...v1.0.1-alpha.54) (2026-12-29)
 
 ### Bug Fixes
