@@ -2,12 +2,13 @@ import { DiagnosticSeverity, type Diagnostic } from 'vscode-languageserver-types
 
 import { loadConfig } from '../../config/index.ts';
 import { formatters, defaultFormat } from './formatters/index.ts';
-import { destination, errorMessage, toInputPath, wouldOverwriteInput } from '../../output.ts';
+import { COULD_NOT_RUN, FAILED, SUCCEEDED, errorMessage } from '../../errors.ts';
+import type { FormatSpec } from '../../format/option.ts';
+import FormatOutputs from '../../format/outputs.ts';
 
 export interface ValidateActionOptions {
-  format?: string;
+  format?: FormatSpec[];
   json?: boolean;
-  output?: string;
   jsonSchemaValidation?: boolean;
   maxProblems?: number;
   failSeverity?: string;
@@ -41,18 +42,18 @@ const withSeverity = (diagnostic: Diagnostic): Diagnostic =>
     ? { ...diagnostic, severity: DiagnosticSeverity.Error }
     : diagnostic;
 
+const writeError = (message: string): void => {
+  process.stderr.write(`Error: ${message}\n`);
+};
+
 const action = async (source: string, opts: ValidateActionOptions): Promise<void> => {
   try {
-    // refuse to overwrite the input document with the diagnostics report - that
-    // would silently destroy the user's Arazzo document. wouldOverwriteInput
-    // compares filesystem identity to catch symlink/hardlink/case-insensitive
-    // aliases, not only equal path strings.
-    const inputPath = toInputPath(source);
-    if (opts.output && inputPath !== undefined && wouldOverwriteInput(opts.output, inputPath)) {
-      process.stderr.write('Error: --output path must differ from the input file\n');
-      process.exitCode = 1;
-      return;
-    }
+    const outputs = new FormatOutputs(opts.format ?? [], {
+      json: opts.json,
+      defaultFormat,
+      reads: { document: source, config: opts.config },
+      onFailure: writeError,
+    });
 
     // precedence: validator defaults < configuration file < command-line flags. A flag
     // only overrides when given, so an absent --json-schema-validation keeps the
@@ -90,22 +91,18 @@ const action = async (source: string, opts: ValidateActionOptions): Promise<void
         ? sorted.slice(0, opts.maxProblems)
         : sorted;
 
-    // --json is shorthand for --format json and wins if both are given
-    const format = opts.json ? 'json' : (opts.format ?? defaultFormat);
-    const formatter = formatters[format] ?? formatters[defaultFormat];
-    const rendered = `${formatter(reported, { path: source, total: diagnostics.length })}\n`;
-    // the report is what validate gives: a file it cannot write fails the command
-    destination(opts.output, (message) => {
-      throw new Error(message);
-    })(rendered);
+    for (const { name, write } of outputs) {
+      write(`${formatters[name](reported, { path: source, total: diagnostics.length })}\n`);
+    }
 
     // set the exit code and let the process exit naturally. Calling process.exit()
     // here would terminate before an async (piped) stdout write drains, truncating
     // large output at the ~64KB pipe buffer.
-    process.exitCode = failed ? 1 : 0;
+    if (failed) process.exitCode = FAILED;
+    else process.exitCode = outputs.failed ? COULD_NOT_RUN : SUCCEEDED;
   } catch (error: unknown) {
-    process.stderr.write(`Error: ${errorMessage(error)}\n`);
-    process.exitCode = 1;
+    writeError(errorMessage(error));
+    process.exitCode = COULD_NOT_RUN;
   }
 };
 

@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { mergeDeepRight } from 'ramda';
 import type {
   ArazzoRunner,
@@ -10,10 +8,11 @@ import type {
 import type { Hyperjump, HyperjumpErrors } from '@usearazzo/runner/schema-validation/hyperjump';
 
 import { writeBanner } from '../../banner.ts';
-import { CONFIG_FILENAMES } from '../../config/discovery.ts';
 import { loadConfig } from '../../config/index.ts';
-import { destination, errorMessage, toInputPath, wouldOverwriteInput } from '../../output.ts';
-import { reporters, type ReporterSpec } from './reporters/index.ts';
+import { COULD_NOT_RUN, FAILED, SUCCEEDED, errorMessage } from '../../errors.ts';
+import type { FormatSpec } from '../../format/option.ts';
+import FormatOutputs from '../../format/outputs.ts';
+import { defaultFormat, formatters } from './formatters/index.ts';
 import { readInputs } from './inputs.ts';
 import Masking from './masking.ts';
 import type LiveProgress from './progress.ts';
@@ -33,18 +32,13 @@ export interface RunWorkflowActionOptions {
   progress?: boolean;
   // --no-mask-secrets, under the name commander derives from the flag
   maskSecrets?: boolean;
+  format?: FormatSpec[];
   json?: boolean;
-  reporter?: ReporterSpec[];
   config?: string;
   // --no-js-config, under the name commander derives from the flag
   jsConfig?: boolean;
 }
 
-// exit codes: the workflow completed, it ran and failed, or it could not run
-// (usage, configuration, inputs, the document, any error the runner throws)
-const COMPLETED = 0;
-const FAILED = 1;
-export const COULD_NOT_RUN = 2;
 // the longest delay a timer takes: a longer one would fire at once
 const MAX_TIMEOUT = 2 ** 31 - 1;
 
@@ -99,47 +93,6 @@ const violationLines = (violation: SchemaViolation): string[] => {
   ];
 };
 
-// the local path of the document, if it has one: a file: URL the platform cannot map
-// to a path is left to the loading of the document to report
-const documentPath = (document: string): string | undefined => {
-  try {
-    return toInputPath(document);
-  } catch {
-    return undefined;
-  }
-};
-
-// why the reporter files cannot be written as given, if they cannot: a file for one
-// reporter only, and never a file the run reads: the document, the inputs file, the
-// configuration file named with --config, or one in the working directory, which is
-// found there whether it is the one used or one ignored
-const reportersProblem = (
-  specs: readonly ReporterSpec[],
-  { document, inputs, config }: RunWorkflowActionOptions & { document: string },
-): string | undefined => {
-  const files = specs.flatMap(({ file }) => (file === undefined ? [] : [path.resolve(file)]));
-  const repeated = files.find((file, index) => files.indexOf(file) !== index);
-  if (repeated !== undefined) return `${repeated} is the file of more than one reporter`;
-  const read: [string, string | undefined][] = [
-    ['document', documentPath(document)],
-    [
-      'inputs file',
-      inputs?.trimStart().startsWith('{') === false ? path.resolve(inputs) : undefined,
-    ],
-    ['configuration file', config === undefined ? undefined : path.resolve(config)],
-    ...CONFIG_FILENAMES.map((name): [string, string] => [
-      'configuration file',
-      path.resolve(name),
-    ]).filter(([, configPath]) => fs.existsSync(configPath)),
-  ];
-  for (const [what, readPath] of read) {
-    if (readPath !== undefined && files.some((file) => wouldOverwriteInput(file, readPath))) {
-      return `a reporter file must differ from the ${what}`;
-    }
-  }
-  return undefined;
-};
-
 // ora is parsed by Node.js since 20.10
 const canParseOra = (): boolean => {
   const [major, minor] = process.versions.node.split('.').map(Number);
@@ -170,16 +123,31 @@ const follow = (signal: AbortSignal, controller: AbortController): void => {
 
 const action = async (document: string, opts: RunWorkflowActionOptions): Promise<void> => {
   addSetIntersection();
-  // stdout has stylish, or the result as JSON at the end; each --reporter adds a file
-  const files = opts.reporter ?? [];
-  const problem = reportersProblem(files, { ...opts, document });
-  if (problem !== undefined) {
-    process.stderr.write(`Error: ${sanitize(problem)}\n`);
+  const masked = opts.maskSecrets !== false;
+  // nothing to mask until the configuration has loaded
+  let masking = Masking.off();
+  const writeError = (text: string): void => {
+    process.stderr.write(`${masking.text(sanitize(text))}\n`);
+  };
+
+  let outputs: FormatOutputs;
+  try {
+    outputs = new FormatOutputs(opts.format ?? [], {
+      json: opts.json,
+      defaultFormat,
+      reads: {
+        document,
+        inputs: opts.inputs?.trimStart().startsWith('{') ? undefined : opts.inputs,
+        config: opts.config,
+      },
+      onFailure: (message) => writeError(`Error: ${message}`),
+    });
+  } catch (error: unknown) {
+    writeError(`Error: ${errorMessage(error)}`);
     process.exitCode = COULD_NOT_RUN;
     return;
   }
-  const specs: ReporterSpec[] = [{ name: opts.json ? 'json' : 'stylish' }, ...files];
-  if (!opts.json) writeBanner();
+  if (outputs.printed === 'stylish') writeBanner();
 
   // Ctrl-C cancels the run, the request in flight included; a second one is
   // Node.js's default and ends the process at once
@@ -193,14 +161,8 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
   // the runner is a heavy import, loaded lazily so `--help` does not pay for it
   let runnerModule: typeof import('@usearazzo/runner') | undefined;
   let runner: ArazzoRunner | undefined;
-  const masked = opts.maskSecrets !== false;
-  // nothing to mask until the configuration has loaded
-  let masking = Masking.off();
   // the line of what is in flight, on a terminal; erased before anything ends the process
   let progress: LiveProgress | undefined;
-  const writeError = (text: string): void => {
-    process.stderr.write(`${masking.text(sanitize(text))}\n`);
-  };
 
   // the timeout cancels the run as Ctrl-C does. Loading a document takes no signal, so
   // what has not ended once the event loop turns is ended with the process.
@@ -241,13 +203,13 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     const { ArazzoRunner, Redactor, combineObservers, settledResult } = runnerModule;
 
     if (masked) masking = new Masking({ executeOptions, document, redactor: new Redactor() });
-    const running = specs.map(({ name, file }) =>
-      reporters[name]({
+    const running = [...outputs].map(({ name, write }) =>
+      formatters[name]({
         document,
         masking,
         verbose: opts.verbose === true,
         warn: writeError,
-        write: destination(file, (message) => writeError(`Warning: ${message}`)),
+        write,
       }),
     );
     // an older Node.js runs the workflow without the line
@@ -312,17 +274,17 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     });
 
     const report = { result, settled: settledResult(result) };
-    for (const reporter of running) {
-      // a report that fails leaves the others and the exit code as they are
+    for (const formatter of running) {
       try {
-        reporter.end(report);
+        formatter.end(report);
       } catch (error: unknown) {
-        writeError(`Warning: ${errorMessage(error)}`);
+        outputs.fail(errorMessage(error));
       }
     }
     // the exit code is set and the process left to exit naturally, so a piped
     // stdout drains in full
-    process.exitCode = result.settledStatus === 'failed' ? FAILED : COMPLETED;
+    if (result.settledStatus === 'failed') process.exitCode = FAILED;
+    else process.exitCode = outputs.failed ? COULD_NOT_RUN : SUCCEEDED;
   } catch (error: unknown) {
     if (signal.aborted) {
       const { reason } = signal;

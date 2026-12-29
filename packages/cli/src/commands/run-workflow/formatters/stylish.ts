@@ -14,7 +14,7 @@ import { bodyPlaceholder, bodyValue, operationLabel, type Exchange } from '../ex
 import Masking from '../masking.ts';
 import { sanitize, sanitizeLine } from '../../../terminal.ts';
 import { parseURL } from '../url.ts';
-import type { RunReport, RunReporter, RunReporterFactory, RunReporterOptions } from './types.ts';
+import type { RunReport, RunFormatter, RunFormatterFactory, RunFormatterOptions } from './types.ts';
 
 // an action of a step whose criteria were evaluated, or that was selected
 interface ConsideredAction {
@@ -232,11 +232,11 @@ const actionAt = (attempt: StepAttempt, pointer: string, name: unknown): Conside
 };
 
 // the progress of a workflow run: a line per step, and under it whatever happened to it,
-// printed by the observer as it happens, then a summary that format gives at the end.
+// printed by the observer as it happens, then a summary that `end` gives.
 // Built on the runner's events only, so it shows what ran, not what the document says.
 // Colors come from chalk, which turns them off when stdout is not a terminal.
-class StylishReporter implements RunReporter {
-  readonly #options: RunReporterOptions;
+class StylishFormatter implements RunFormatter {
+  readonly #options: RunFormatterOptions;
   // the steps in progress, innermost last: a sub-workflow step stays open while
   // the steps of its workflow run, and a request belongs to the innermost step
   readonly #frames: StepFrame[] = [];
@@ -251,7 +251,7 @@ class StylishReporter implements RunReporter {
   #dependent = '';
   // whether more was printed since a step failed
   #wentOn = false;
-  constructor(options: RunReporterOptions) {
+  constructor(options: RunFormatterOptions) {
     this.#options = options;
   }
 
@@ -583,6 +583,6 @@ class StylishReporter implements RunReporter {
   }
 }
 
-const stylish: RunReporterFactory = (options) => new StylishReporter(options);
+const stylish: RunFormatterFactory = (options) => new StylishFormatter(options);
 
 export default stylish;

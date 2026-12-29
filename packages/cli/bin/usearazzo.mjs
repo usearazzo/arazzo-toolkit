@@ -12,6 +12,6 @@ if (Number.parseInt(process.versions.node, 10) < 18) {
     .then(({ program }) => program.parse())
     .catch((error) => {
       console.error(error);
-      process.exitCode = 1;
+      process.exitCode = 2;
     });
 }

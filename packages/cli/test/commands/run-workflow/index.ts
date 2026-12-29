@@ -11,7 +11,7 @@ import type { ArazzoRunnerEvent, WorkflowExecutionResult } from '@usearazzo/runn
 
 import { bodyPlaceholder, ExchangeCollector } from '../../../src/commands/run-workflow/exchange.ts';
 import Masking from '../../../src/commands/run-workflow/masking.ts';
-import { toJSON } from '../../../src/commands/run-workflow/reporters/json.ts';
+import { toJSON } from '../../../src/commands/run-workflow/formatters/json.ts';
 import { sanitizeLine } from '../../../src/terminal.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -634,15 +634,39 @@ describe('usearazzo run-workflow', function () {
     });
   });
 
-  describe('--reporter option', function () {
+  describe('--format option', function () {
     const adoptPetWith = (...args: string[]): string[] => [
       ...[document, '-w', 'adoptPet', '--server', api, '--inputs', inline(inputs), ...args],
     ];
 
+    it('should print the result with --format json, as with --json', async function () {
+      const { stdout, code } = await run(adoptPetWith('--format', 'json'));
+      expect(code).to.equal(0);
+      expect(JSON.parse(stdout)).to.include({ workflowId: 'adoptPet', status: 'completed' });
+    });
+
+    it('should fail with exit code 2 for two formats for stdout', async function () {
+      const { stdout, stderr, code } = await run(adoptPetWith('-f', 'stylish', '--json'));
+      expect(code).to.equal(2);
+      expect(stdout).to.equal('');
+      expect(stderr).to.include('stdout shows one format, but got stylish and json');
+      expect(requests).to.be.empty;
+    });
+
+    it('should keep exit code 1 for a failed run and a report it cannot write', async function () {
+      if (!fs.existsSync('/dev/full')) this.skip();
+      const { stderr, code } = await run([
+        ...[document, '-w', 'adoptPet', '--server', api],
+        ...['--inputs', inline({ ...inputs, password: 'wrong' }), '-f', 'json=/dev/full'],
+      ]);
+      expect(code).to.equal(1);
+      expect(stderr).to.include('Error: failed to write /dev/full');
+    });
+
     it('should write the result to a file while stdout shows the progress', async function () {
       await withTmpDir(async (dir) => {
         const file = path.join(dir, 'result.json');
-        const { stdout, code } = await run(adoptPetWith('--reporter', `json=${file}`));
+        const { stdout, code } = await run(adoptPetWith('--format', `json=${file}`));
         expect(code).to.equal(0);
         expect(stdout).to.include('Running workflow adoptPet');
         const result = JSON.parse(fs.readFileSync(file, 'utf-8'));
@@ -656,7 +680,7 @@ describe('usearazzo run-workflow', function () {
       await withTmpDir(async (dir) => {
         const [json, log] = [path.join(dir, 'result.json'), path.join(dir, 'run.log')];
         const { stdout, code } = await run(
-          adoptPetWith('--json', '--reporter', `json=${json}`, '-r', `stylish=${log}`),
+          adoptPetWith('--json', '--format', `json=${json}`, '-f', `stylish=${log}`),
         );
         expect(code).to.equal(0);
         expect(JSON.parse(stdout)).to.include({ workflowId: 'adoptPet' });
@@ -673,7 +697,7 @@ describe('usearazzo run-workflow', function () {
         const stdout = await new Promise<string>((resolve) => {
           execFile(
             'node',
-            [bin, 'run-workflow', ...adoptPetWith('--reporter', `stylish=${log}`)],
+            [bin, 'run-workflow', ...adoptPetWith('--format', `stylish=${log}`)],
             { env: { ...baseEnv, FORCE_COLOR: '3' }, cwd: emptyCwd },
             (_error, out) => resolve(out),
           );
@@ -686,12 +710,11 @@ describe('usearazzo run-workflow', function () {
     });
 
     for (const [value, message] of [
-      ['json', 'A reporter writes to a file: give it as json=<file>.'],
-      ['json=', 'A reporter writes to a file: give it as json=<file>.'],
-      ['xml=report.xml', 'Allowed reporters are stylish, json.'],
+      ['json=', 'Give a file as json=<file>, or json alone to print to stdout.'],
+      ['xml=report.xml', 'Allowed formats are stylish, json.'],
     ]) {
-      it(`should fail with exit code 2 for --reporter ${value}`, async function () {
-        const { stderr, code } = await run(adoptPetWith('--reporter', value));
+      it(`should fail with exit code 2 for --format ${value}`, async function () {
+        const { stderr, code } = await run(adoptPetWith('--format', value));
         expect(code).to.equal(2);
         expect(stderr).to.include(message);
         expect(requests).to.be.empty;
@@ -700,19 +723,21 @@ describe('usearazzo run-workflow', function () {
 
     it('should fail with exit code 2 for a file given twice', async function () {
       const { stderr, code } = await run(
-        adoptPetWith('-r', 'json=report', '-r', 'stylish=./report'),
+        adoptPetWith('-f', 'json=report', '-f', 'stylish=./report'),
       );
       expect(code).to.equal(2);
       expect(stderr).to.equal(
-        `Error: ${path.join(emptyCwd, 'report')} is the file of more than one reporter\n`,
+        `Error: a --format file must differ from that of another --format: ${path.join(emptyCwd, 'report')}\n`,
       );
       expect(requests).to.be.empty;
     });
 
     it('should fail with exit code 2 for the document as a file', async function () {
-      const { stderr, code } = await run(adoptPetWith('-r', `json=${document}`));
+      const { stderr, code } = await run(adoptPetWith('-f', `json=${document}`));
       expect(code).to.equal(2);
-      expect(stderr).to.equal('Error: a reporter file must differ from the document\n');
+      expect(stderr).to.equal(
+        `Error: a --format file must differ from the document: ${document}\n`,
+      );
       expect(requests).to.be.empty;
     });
 
@@ -722,8 +747,8 @@ describe('usearazzo run-workflow', function () {
         fs.writeFileSync(inputsFile, inline(inputs));
         fs.writeFileSync(configFile, '{}');
         for (const [args, what] of [
-          [['--inputs', inputsFile, '-r', `json=${inputsFile}`], 'inputs file'],
-          [['-c', configFile, '-r', `stylish=${configFile}`], 'configuration file'],
+          [['--inputs', inputsFile, '-f', `json=${inputsFile}`], 'the inputs file'],
+          [['-c', configFile, '-f', `stylish=${configFile}`], 'a configuration file'],
         ] as const) {
           const { stderr, code } = await run([
             document,
@@ -734,7 +759,7 @@ describe('usearazzo run-workflow', function () {
             ...args,
           ]);
           expect(code).to.equal(2);
-          expect(stderr).to.equal(`Error: a reporter file must differ from the ${what}\n`);
+          expect(stderr).to.include(`Error: a --format file must differ from ${what}: `);
         }
         expect(fs.readFileSync(inputsFile, 'utf-8')).to.equal(inline(inputs));
         expect(requests).to.be.empty;
@@ -745,9 +770,11 @@ describe('usearazzo run-workflow', function () {
       await withTmpDir(async (dir) => {
         const configFile = path.join(dir, 'usearazzo.json');
         fs.writeFileSync(configFile, '{}');
-        const { stderr, code } = await run(adoptPetWith('-r', 'stylish=usearazzo.json'), dir);
+        const { stderr, code } = await run(adoptPetWith('-f', 'stylish=usearazzo.json'), dir);
         expect(code).to.equal(2);
-        expect(stderr).to.equal('Error: a reporter file must differ from the configuration file\n');
+        expect(stderr).to.equal(
+          `Error: a --format file must differ from a configuration file: ${configFile}\n`,
+        );
         expect(fs.readFileSync(configFile, 'utf-8')).to.equal('{}');
       });
     });
@@ -757,7 +784,7 @@ describe('usearazzo run-workflow', function () {
         'file://example.com/x.yaml',
         '-w',
         'a',
-        '-r',
+        '-f',
         'json=r.json',
       ]);
       expect(code).to.equal(2);
@@ -765,24 +792,111 @@ describe('usearazzo run-workflow', function () {
       expect(stderr).to.not.include('    at ');
     });
 
-    it('should warn about a file it cannot write and keep the exit code', async function () {
+    it('should send no request when a file cannot be written', async function () {
       await withTmpDir(async (dir) => {
         const file = path.join(dir, 'missing', 'result.json');
-        const { stdout, stderr, code } = await run(adoptPetWith('-r', `json=${file}`));
-        expect(code).to.equal(0);
-        expect(stdout).to.include('\nSummary\n');
-        expect(stderr).to.match(new RegExp(`^Warning: failed to write ${file}: ENOENT`));
+        const { stdout, stderr, code } = await run(adoptPetWith('-f', `json=${file}`));
+        expect(code).to.equal(2);
+        expect(stdout).to.equal('');
+        expect(stderr).to.match(new RegExp(`^Error: failed to write ${file}: ENOENT`));
+        expect(requests).to.be.empty;
       });
     });
 
-    it('should warn once about a stylish file it cannot write, and report on', async function () {
-      await withTmpDir(async (dir) => {
-        const file = path.join(dir, 'missing', 'run.log');
-        const { stdout, stderr, code } = await run(adoptPetWith('-r', `stylish=${file}`));
-        expect(code).to.equal(0);
+    it('should exit with 2 when writing a file fails, and report on', async function () {
+      if (!fs.existsSync('/dev/full')) this.skip();
+      for (const format of ['json', 'stylish']) {
+        const { stdout, stderr, code } = await run(adoptPetWith('-f', `${format}=/dev/full`));
+        expect(code).to.equal(2);
         expect(stdout).to.include('\nSummary\n');
-        expect(stderr).to.match(new RegExp(`^Warning: failed to write ${file}: ENOENT[^\n]*\n$`));
+        // said once, however often stylish writes
+        expect(stderr).to.match(/^Error: failed to write \/dev\/full: ENOSPC[^\n]*\n$/);
+      }
+    });
+
+    // the CLI in a shell, which can redirect stdout and limit the size of a file
+    const runInShell = (script: string, args: string[]): Promise<RunResult> =>
+      new Promise((resolve) => {
+        execFile(
+          'bash',
+          ['-c', script, 'bash', 'node', bin, 'run-workflow', ...args],
+          { env, cwd: emptyCwd },
+          (error, stdout, stderr) => {
+            resolve({ stdout, stderr, code: error ? (error.code as number) : 0 });
+          },
+        );
       });
+
+    it('should finish the run and its files for a stdout it cannot write', async function () {
+      if (!fs.existsSync('/dev/full')) this.skip();
+      await run(adoptPetWith());
+      const sent = requests.length;
+      requests.length = 0;
+      await withTmpDir(async (dir) => {
+        const file = path.join(dir, 'result.json');
+        const args = adoptPetWith('-f', `json=${file}`);
+        const { stderr, code } = await runInShell('"$@" > /dev/full', args);
+        expect(code).to.equal(2);
+        // said once, however often stylish writes
+        expect(stderr).to.match(/^Error: failed to write to stdout: ENOSPC[^\n]*\n$/);
+        expect(requests).to.have.lengthOf(sent);
+        expect(JSON.parse(fs.readFileSync(file, 'utf-8'))).to.include({ status: 'completed' });
+      });
+    });
+
+    it('should exit with 2 for a file that is cut short', async function () {
+      if (process.platform !== 'linux') this.skip();
+      await withTmpDir(async (dir) => {
+        const file = path.join(dir, 'result.json');
+        // 1 KiB a file, and an error rather than a signal past it
+        const script = `trap '' XFSZ; ulimit -f 1; "$@"`;
+        const { stderr, code } = await runInShell(script, adoptPetWith('-f', `json=${file}`));
+        expect(code).to.equal(2);
+        expect(stderr).to.include(`Error: failed to write ${file}: EFBIG`);
+        expect(fs.statSync(file).size).to.equal(1024);
+      });
+    });
+
+    it('should exit with 2 for a format that fails, and report in the others', async function () {
+      await withTmpDir(async (dir) => {
+        // JSON has no BigInt, which an output of the workflow is here
+        fs.writeFileSync(
+          path.join(dir, 'usearazzo.config.mjs'),
+          'export default { runner: { execute: { inputs: { big: 1n } } } };\n',
+        );
+        fs.writeFileSync(
+          path.join(dir, 'big.arazzo.yaml'),
+          `arazzo: 1.0.1
+info: { title: An output that is a BigInt, version: 1.0.0 }
+sourceDescriptions:
+  - { name: petstore, url: '${path.join(path.dirname(document), 'petstore.openapi.yaml')}', type: openapi }
+workflows:
+  - workflowId: big
+    steps:
+      - stepId: getPet
+        operationId: getPet
+        parameters: [{ name: petId, in: path, value: 1 }]
+    outputs: { big: $inputs.big }
+`,
+        );
+        const { stdout, stderr, code } = await run(
+          ['big.arazzo.yaml', '-w', 'big', '--server', api, '--json', '-f', 'stylish=run.log'],
+          dir,
+        );
+        expect(code).to.equal(2);
+        expect(stdout).to.equal('');
+        expect(stderr).to.match(/^Error: .*BigInt\n$/);
+        expect(fs.readFileSync(path.join(dir, 'run.log'), 'utf-8')).to.include('\nSummary\n');
+      });
+    });
+
+    it('should send no request for a file that is a socket', async function () {
+      // stderr is one here, as Node.js gives it to a child
+      if (process.platform !== 'linux') this.skip();
+      const { stderr, code } = await run(adoptPetWith('-f', 'json=/dev/stderr'));
+      expect(code).to.equal(2);
+      expect(stderr).to.equal('Error: failed to write /dev/stderr: it is a socket\n');
+      expect(requests).to.be.empty;
     });
 
     it('should write no JSON file for a run that does not finish', async function () {
@@ -792,7 +906,7 @@ describe('usearazzo run-workflow', function () {
         await withServer(hanging, async (origin) => {
           const { code } = await run([
             ...[document, '-w', 'adoptPet', '--server', origin, '--inputs', inline(inputs)],
-            ...['--timeout', '1000', '-r', `json=${file}`],
+            ...['--timeout', '1000', '-f', `json=${file}`],
           ]);
           expect(code).to.equal(2);
           expect(fs.existsSync(file)).to.equal(false);

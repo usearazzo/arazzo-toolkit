@@ -2,6 +2,7 @@ import { expect } from 'chai';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -37,6 +38,37 @@ describe('usearazzo', function () {
     expect(error.stderr).to.equal(
       'Error: usearazzo needs Node.js 18 or newer (this is 16.20.2); upgrade Node.js\n',
     );
+  });
+
+  it('should exit with 2 for no command and for an unknown one', async function () {
+    for (const [args, expected] of [
+      [[], 'Usage: usearazzo'],
+      [['validat'], "unknown command 'validat'"],
+    ] as const) {
+      const error = await execFileAsync('node', [bin, ...args]).then(
+        () => undefined,
+        (e: { code: number; stderr: string }) => e,
+      );
+      expect(error?.code).to.equal(2);
+      expect(error?.stderr).to.include(expected);
+    }
+  });
+
+  it('should exit with 2 when it cannot be loaded', async function () {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usearazzo-'));
+    try {
+      // without the sources it imports, as a broken install
+      fs.mkdirSync(path.join(dir, 'bin'));
+      fs.copyFileSync(bin, path.join(dir, 'bin', 'usearazzo.mjs'));
+      const error = await execFileAsync('node', [path.join(dir, 'bin', 'usearazzo.mjs')]).then(
+        () => undefined,
+        (e: { code: number; stderr: string }) => e,
+      );
+      expect(error?.code).to.equal(2);
+      expect(error?.stderr).to.include('ERR_MODULE_NOT_FOUND');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('should not print the banner when stdout is not a terminal', async function () {
@@ -92,6 +124,13 @@ describe('usearazzo', function () {
       expect(await onTerminal('--no-banner --help')).to.not.include(bannerLine);
       expect(await onTerminal(`--no-banner ${run}`)).to.not.include(bannerLine);
       expect(await onTerminal(`${run} --no-banner`)).to.not.include(bannerLine);
+    });
+
+    it('should not print the banner over the JSON of run-workflow', async function () {
+      const run = `run-workflow ${path.join(__dirname, 'fixtures', 'commands', 'run-workflow', 'summary.arazzo.yaml')}`;
+      for (const json of ['--json', '--format json']) {
+        expect(await onTerminal(`${run} ${json}`)).to.not.include(bannerLine);
+      }
     });
 
     it('should not print the banner with USEARAZZO_BANNER=false', async function () {

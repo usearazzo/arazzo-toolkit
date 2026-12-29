@@ -1,5 +1,7 @@
 import { Command, Option } from 'commander';
 
+import { exitOnUsageError } from '../../errors.ts';
+import { formatOption } from '../../format/option.ts';
 import { examples } from '../../help.ts';
 import { parsePositiveInteger } from '../../parse.ts';
 import action, { defaultFailSeverity, failSeverityChoices } from './action.ts';
@@ -10,13 +12,8 @@ const command = new Command('validate');
 command
   .description('Validate and lint an Arazzo document')
   .argument('<document>', 'path or URL to the Arazzo document (JSON or YAML)')
-  .addOption(
-    new Option('-f, --format <format>', 'output format for diagnostics')
-      .choices(formatChoices)
-      .default(defaultFormat),
-  )
+  .addOption(formatOption(formatChoices, defaultFormat))
   .option('--json', 'shorthand for --format json')
-  .option('-o, --output <file>', 'write diagnostics to file instead of stdout')
   .option(
     '-c, --config <file>',
     'configuration file (default: first of usearazzo.config.{js,mjs,cjs}, .usearazzo.{yaml,yml,json} or usearazzo.{yaml,yml,json} in the cwd)',
@@ -38,8 +35,10 @@ command
       'usearazzo validate petstore-order.arazzo.yaml',
       'usearazzo validate https://example.com/petstore-order.arazzo.yaml --json',
       'usearazzo validate petstore-order.arazzo.yaml --fail-severity warning',
+      'usearazzo validate petstore-order.arazzo.yaml --format json=report.json',
     ]),
   )
+  .exitOverride(exitOnUsageError)
   .action(action);
 
 export default command;
