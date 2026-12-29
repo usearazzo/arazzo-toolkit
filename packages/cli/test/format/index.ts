@@ -37,8 +37,8 @@ describe('--format', function () {
     }
   });
 
-  it('should reject a missing file and - as a file', function () {
-    for (const value of ['json=', 'json=-']) {
+  it('should reject a missing file, - and a directory as a file', function () {
+    for (const value of ['json=', 'json=-', 'json=out/']) {
       expect(() => parse(value)).to.throw('Give a file as json=<file>, or json alone');
     }
   });
@@ -99,6 +99,29 @@ describe('--format', function () {
       expect(() => check(['doc.yaml'], pathToFileURL(at('doc.yaml')).href)).to.throw(document);
       fs.renameSync(at('doc.yaml'), at('my doc.yaml'));
       expect(() => check(['my doc.yaml'], at('my%20doc.yaml'))).to.throw(document);
+    });
+
+    it('should reject the name of a configuration file that does not exist', function () {
+      expect(() => checkOutputFiles(['usearazzo.json'], { document: at('doc.yaml') })).to.throw(
+        'must differ from a configuration file',
+      );
+      expect(() => check(['usearazzo.json'])).to.not.throw();
+    });
+
+    it('should tell files apart by path where they have no inode number', function () {
+      fs.writeFileSync(at('a'), '');
+      fs.writeFileSync(at('b'), '');
+      const { statSync } = fs;
+      fs.statSync = ((file: string) =>
+        Object.assign(statSync(file), { ino: 0 })) as typeof fs.statSync;
+      try {
+        expect(() => check(['doc.yaml'])).to.throw('the document');
+        expect(() => check(['a', './a'])).to.throw('that of another --format');
+        expect(() => check(['new', 'new'])).to.throw('that of another --format');
+        expect(() => check(['a', 'b'])).to.not.throw();
+      } finally {
+        fs.statSync = statSync;
+      }
     });
 
     it('should reject a file that cannot be written', function () {

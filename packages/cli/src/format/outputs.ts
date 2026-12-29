@@ -13,7 +13,16 @@ const destination = (
   file: string | undefined,
   onFailure: (message: string) => void,
 ): ((text: string) => void) => {
-  if (file === undefined) return (text) => process.stdout.write(text);
+  if (file === undefined) {
+    return (text) => {
+      try {
+        process.stdout.write(text);
+      } catch (error: unknown) {
+        // thrown by Node.js 18 where later ones emit it, to the listener in cli.ts
+        process.stdout.emit('error', error);
+      }
+    };
+  }
   const absPath = path.resolve(file);
   let fd: number | undefined;
   let failed = false;

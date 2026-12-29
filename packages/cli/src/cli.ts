@@ -26,14 +26,19 @@ if ((process.env.NO_COLOR ?? '') !== '') turnColorOff();
 
 // a reader that closes the pipe early (`| head -1`) ends the output, not the command:
 // without a listener the error ends the process, in the middle of a workflow run. Any
-// other error, such as a full disk, means the output is lost
+// other error, such as a full disk, means the output is lost: said once, it leaves the
+// command to finish, its report files included, and fails it unless it failed already
+let isOutputLost = false;
 for (const stream of [process.stdout, process.stderr]) {
   stream.on('error', (error: NodeJS.ErrnoException) => {
-    if (error.code === 'EPIPE') return;
+    if (error.code === 'EPIPE' || isOutputLost) return;
+    isOutputLost = true;
+    process.once('exit', () => {
+      process.exitCode ||= COULD_NOT_RUN;
+    });
     if (stream === process.stdout) {
       process.stderr.write(`Error: failed to write to stdout: ${error.message}\n`);
     }
-    process.exit(COULD_NOT_RUN);
   });
 }
 

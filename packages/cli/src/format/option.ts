@@ -24,7 +24,8 @@ export const parseFormat =
     }
     if (at === -1) return [...previous, { name }];
     const file = value.slice(at + 1);
-    if (file === '' || file === '-') {
+    // the end slash of a directory would be lost when the path is resolved
+    if (file === '' || file === '-' || file.endsWith('/')) {
       throw new InvalidArgumentError(
         `Give a file as ${name}=<file>, or ${name} alone to print to stdout.`,
       );

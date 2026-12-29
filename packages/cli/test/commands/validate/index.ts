@@ -211,6 +211,33 @@ describe('usearazzo validate', function () {
       });
     });
 
+    it('should write to a named pipe, opened once', async function () {
+      if (process.platform === 'win32') this.skip();
+      await withTmpDir(async (dir) => {
+        // opened for the check as well, the pipe would end for its reader there
+        const script = 'mkfifo p; cat p > read.json & "$@" -f json=p; code=$?; wait; exit $code';
+        await execFileAsync('bash', ['-c', script, 'bash', 'node', bin, 'validate', validYAML], {
+          env,
+          cwd: dir,
+          timeout: 20_000,
+        });
+        expect(fs.readFileSync(path.join(dir, 'read.json'), 'utf-8')).to.equal('[]\n');
+      });
+    });
+
+    it('should keep the file for a configuration that changes the directory', async function () {
+      await withTmpDir(async (dir) => {
+        fs.mkdirSync(path.join(dir, 'other'));
+        fs.writeFileSync(
+          path.join(dir, 'usearazzo.config.mjs'),
+          "process.chdir('other');\nexport default {};\n",
+        );
+        await run([validYAML, '-f', 'json=out.json'], dir);
+        expect(fs.existsSync(path.join(dir, 'out.json'))).to.equal(true);
+        expect(fs.readdirSync(path.join(dir, 'other'))).to.be.empty;
+      });
+    });
+
     it('should write the other files when writing one fails', async function () {
       // every write to it fails as on a full disk
       if (!fs.existsSync('/dev/full')) this.skip();
@@ -250,15 +277,15 @@ describe('usearazzo validate', function () {
         const link = path.join(dir, 'link.yaml');
         fs.symlinkSync(input, link);
         for (const [args, what] of [
-          [['-f', `json=${input}`], 'document'],
-          [['-f', `json=${link}`], 'document'],
-          [['-c', config, '-f', `json=${config}`], 'configuration file'],
-          [['-f', 'json=usearazzo.json'], 'configuration file'],
+          [['-f', `json=${input}`], 'the document'],
+          [['-f', `json=${link}`], 'the document'],
+          [['-c', config, '-f', `json=${config}`], 'a configuration file'],
+          [['-f', 'json=usearazzo.json'], 'a configuration file'],
         ] as const) {
           const { stdout, stderr, code } = await runExpectFailure([input, ...args], dir);
           expect(code).to.equal(2);
           expect(stdout).to.equal('');
-          expect(stderr).to.include(`Error: a --format file must differ from the ${what}`);
+          expect(stderr).to.include(`Error: a --format file must differ from ${what}`);
         }
         expect(fs.readFileSync(input, 'utf-8')).to.equal(original);
         expect(fs.readFileSync(config, 'utf-8')).to.equal('{}');
@@ -846,24 +873,34 @@ describe('usearazzo validate', function () {
   });
 
   describe('closed output', function () {
-    it('should exit with 2 for a stdout it cannot write', async function () {
+    it('should write the files and exit with 2 for a stdout it cannot write', async function () {
       if (!fs.existsSync('/dev/full')) this.skip();
-      const full = fs.openSync('/dev/full', 'w');
-      const child = spawn('node', [bin, 'validate', validYAML], {
-        env,
-        cwd: emptyCwd,
-        stdio: ['ignore', full, 'pipe'],
-      });
-      let stderr = '';
-      child.stderr?.on('data', (chunk) => {
-        stderr += chunk;
-      });
-      const code = await new Promise((resolve) => {
-        child.on('close', resolve);
-      });
-      fs.closeSync(full);
-      expect(code).to.equal(2);
-      expect(stderr).to.match(/^Error: failed to write to stdout: .*ENOSPC.*\n$/);
+      // the problems of the document come first
+      for (const [document, expected] of [
+        [validYAML, 2],
+        [invalidYAML, 1],
+      ] as const) {
+        await withTmpDir(async (dir) => {
+          const file = path.join(dir, 'out.json');
+          const full = fs.openSync('/dev/full', 'w');
+          const child = spawn('node', [bin, 'validate', document, '-f', `json=${file}`], {
+            env,
+            cwd: emptyCwd,
+            stdio: ['ignore', full, 'pipe'],
+          });
+          let stderr = '';
+          child.stderr?.on('data', (chunk) => {
+            stderr += chunk;
+          });
+          const code = await new Promise((resolve) => {
+            child.on('close', resolve);
+          });
+          fs.closeSync(full);
+          expect(code).to.equal(expected);
+          expect(stderr).to.match(/^Error: failed to write to stdout: .*ENOSPC.*\n$/);
+          expect(JSON.parse(fs.readFileSync(file, 'utf-8'))).to.be.an('array');
+        });
+      }
     });
 
     it('should not change the exit code', async function () {
