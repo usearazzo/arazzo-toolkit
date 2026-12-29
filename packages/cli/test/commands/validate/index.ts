@@ -838,11 +838,11 @@ describe('usearazzo validate', function () {
 
       it('should fail for an unknown top-level key in a YAML file', async function () {
         await withTmpDir(async (dir) => {
-          fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), 'validators: {}\n');
+          fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), 'languageService: {}\n');
           const { stderr, code } = await runIn(dir, [validYAML]);
           expect(code).to.equal(2);
           expect(stderr).to.equal(
-            `Error: invalid configuration file ${path.join(dir, '.usearazzo.yaml')}: unknown key 'validators'\n`,
+            `Error: invalid configuration file ${path.join(dir, '.usearazzo.yaml')}: unknown key 'languageService'\n`,
           );
         });
       });
