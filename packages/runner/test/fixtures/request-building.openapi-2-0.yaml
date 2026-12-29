@@ -106,3 +106,14 @@ paths:
       responses:
         '200':
           description: ok
+  /{version}/items:
+    get:
+      operationId: versioned
+      parameters:
+        - name: version
+          in: path
+          type: string
+          default: v1
+      responses:
+        '200':
+          description: ok
