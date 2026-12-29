@@ -752,6 +752,13 @@ describe('OpenAPIOperationExecutor', function () {
       },
     );
 
+    specify('should send the default of a path parameter not marked required', async function () {
+      assert.strictEqual(
+        (await send(document2, 'versioned')).url,
+        'https://api.example.com/v1/items',
+      );
+    });
+
     specify('should refuse a malformed path', async function () {
       for (const operationId of ['noSlash', 'twoSlashes', 'backslash', 'trailingSpace']) {
         await refuses(operationId, /is not a valid path template/);
