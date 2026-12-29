@@ -631,6 +631,75 @@ describe('OpenAPIOperationExecutor', function () {
 
       assert.strictEqual(request.body, '{"a": 1}');
     });
+
+    specify('should label a JSON body when the operation declares any type', async function () {
+      for (const target of [document, document2]) {
+        for (const requestBody of [{ a: 1 }, [1], 0, false]) {
+          const request = await send(target, 'any', { requestBody });
+
+          assert.strictEqual(request.headers['Content-Type'], 'application/json');
+        }
+      }
+    });
+
+    specify('should label OpenAPI 2.0 form fields as a form', async function () {
+      const { headers, body } = await send(document2, 'anyForm', { requestBody: { note: 'x' } });
+
+      assert.strictEqual(headers['Content-Type'], 'application/x-www-form-urlencoded');
+      assert.strictEqual(body, 'note=x');
+    });
+
+    specify('should label a JSON body when the range has a parameter', async function () {
+      const { headers } = await send(document, 'anyCharset', { requestBody: { a: 1 } });
+
+      assert.strictEqual(headers['Content-Type'], 'application/json');
+    });
+
+    specify('should label a body with a type declared after a range', async function () {
+      for (const target of [document, document2]) {
+        const { headers } = await send(target, 'textOrJSON', { requestBody: { a: 1 } });
+
+        assert.strictEqual(headers['Content-Type'], 'application/json');
+      }
+    });
+
+    specify(
+      'should send a body without fields as given when a form type follows',
+      async function () {
+        const text = await send(document, 'anyOrForm', { requestBody: '<a/>' });
+        assert.strictEqual(text.body, '<a/>');
+        assert.notProperty(text.headers, 'Content-Type');
+
+        const fields = await send(document, 'anyOrForm', { requestBody: { a: 1 } });
+        assert.strictEqual(fields.body, 'a=1');
+        assert.strictEqual(fields.headers['Content-Type'], 'application/x-www-form-urlencoded');
+      },
+    );
+
+    specify('should leave a content type an interceptor sets, in any case', async function () {
+      const { headers } = await send(document, 'any', {
+        requestBody: { a: 1 },
+        requestInterceptor: (request: OpenAPIOperationRequest) => {
+          request.headers['content-type'] = 'application/vnd.x+json';
+          return request;
+        },
+      });
+
+      assert.strictEqual(headers['content-type'], 'application/vnd.x+json');
+      assert.notProperty(headers, 'Content-Type');
+    });
+
+    specify('should leave labelling any other body to the transport', async function () {
+      assert.notProperty(
+        (await send(document, 'any', { requestBody: '<a/>' })).headers,
+        'Content-Type',
+      );
+      assert.notProperty(
+        (await send(document, 'image', { requestBody: new Blob(['x'], { type: 'image/png' }) }))
+          .headers,
+        'Content-Type',
+      );
+    });
   });
 
   context('security schemes', function () {

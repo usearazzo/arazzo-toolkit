@@ -6,6 +6,44 @@ host: api.example.com
 schemes:
   - https
 paths:
+  /any:
+    post:
+      operationId: any
+      consumes:
+        - '*/*'
+      parameters:
+        - name: payload
+          in: body
+          schema: {}
+      responses:
+        '200':
+          description: ok
+  /any-form:
+    post:
+      operationId: anyForm
+      consumes:
+        - '*/*'
+        - application/json
+      parameters:
+        - name: note
+          in: formData
+          type: string
+      responses:
+        '200':
+          description: ok
+  /text-or-json:
+    post:
+      operationId: textOrJSON
+      consumes:
+        - text/*
+        - application/json
+      parameters:
+        - name: payload
+          in: body
+          schema: {}
+      responses:
+        '200':
+          description: ok
   /json:
     post:
       operationId: json

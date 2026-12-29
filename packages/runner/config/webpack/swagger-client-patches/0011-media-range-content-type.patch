@@ -1,0 +1,58 @@
+diff --git a/es/execute/oas3/build-request.js b/es/execute/oas3/build-request.js
+index 6126b48..e2eaedf 100644
+--- a/es/execute/oas3/build-request.js
++++ b/es/execute/oas3/build-request.js
+@@ -1,7 +1,10 @@
+ // This function runs after the common function,
+ // `src/execute/index.js#buildRequest`
+ import { isPlainObject } from 'ramda-adjunct';
++import { identify } from '@swaggerexpert/media-types';
+ import btoa from '../../helpers/btoa.node.js';
++
++const formMediaTypes = ['application/x-www-form-urlencoded', 'multipart/form-data'];
+ export default function buildRequest(options, req) {
+   const {
+     operation,
+@@ -32,7 +35,9 @@ export default function buildRequest(options, req) {
+     if (requestContentType && isExplicitContentTypeValid) {
+       req.headers['Content-Type'] = requestContentType;
+     } else if (!requestContentType) {
+-      const firstMediaType = requestBodyMediaTypes[0];
++      // a media range such as `*/*` names no type to send, and a form type after
++      // one is for a body that has fields
++      const firstMediaType = requestBodyMediaTypes.find((mediaType, index) => identify(mediaType) !== 'media-range' && (index === 0 || isPlainObject(requestBody) || !formMediaTypes.includes(mediaType)));
+       if (firstMediaType) {
+         req.headers['Content-Type'] = firstMediaType;
+         requestContentType = firstMediaType;
+diff --git a/es/execute/swagger2/build-request.js b/es/execute/swagger2/build-request.js
+index e6cff1c..1e8f154 100644
+--- a/es/execute/swagger2/build-request.js
++++ b/es/execute/swagger2/build-request.js
+@@ -1,5 +1,8 @@
++import { identify } from '@swaggerexpert/media-types';
+ import btoa from '../../helpers/btoa.node.js';
+ 
++const formMediaTypes = ['application/x-www-form-urlencoded', 'multipart/form-data'];
++
+ // This function runs after the common function,
+ // `src/execute/index.js#buildRequest`
+ export default function buildRequest(options, req) {
+@@ -21,12 +24,14 @@ export default function buildRequest(options, req) {
+   // `0` and `false` are JSON values, not a missing body
+   if (req.body || req.body === 0 || req.body === false || req.form || attachContentTypeForEmptyPayload) {
+     // all following conditionals are Swagger2 only
++    const consumes = [operation.consumes, spec.consumes].find(Array.isArray) ?? [];
++    // a media range such as `*/*` names no type to send, and a type after one is
++    // taken only if it is a form type just when form fields are sent
++    const consumed = consumes.find((mediaType, index) => identify(mediaType) !== 'media-range' && (index === 0 || formMediaTypes.includes(mediaType) === Boolean(req.form)));
+     if (requestContentType) {
+       req.headers['Content-Type'] = requestContentType;
+-    } else if (Array.isArray(operation.consumes)) {
+-      [req.headers['Content-Type']] = operation.consumes;
+-    } else if (Array.isArray(spec.consumes)) {
+-      [req.headers['Content-Type']] = spec.consumes;
++    } else if (consumed) {
++      req.headers['Content-Type'] = consumed;
+     } else if (operation.parameters && operation.parameters.filter(p => p.type === 'file').length) {
+       req.headers['Content-Type'] = 'multipart/form-data';
+     } else if (operation.parameters && operation.parameters.filter(p => p.in === 'formData').length) {
