@@ -47,7 +47,17 @@ npx @usearazzo/cli validate https://usearazzo.com/petstore-order-broken.arazzo.y
 
 <a href="https://usearazzo.com/cli/"><img alt="usearazzo validate on the broken Petstore order document reports one error, an invalid runtime expression in a parameter value, and one warning for a stepId with a space, each with its line range and rule code" src="https://raw.githubusercontent.com/usearazzo/arazzo-toolkit/main/packages/cli/assets/validate-demo.svg"></a>
 
-It exits with `1` when it finds an error, or a problem of the severity you choose with `--fail-severity`, so it works as a CI step. `--format json` writes the problems for a script to read. See [validate](https://usearazzo.com/docs/cli/#validate) for every option.
+It exits with `1` when it finds an error, or a problem of the severity you choose with `--fail-severity`, so it works as a CI step; `2` means it could not do its work, such as a document it cannot read, a wrong option or a report it cannot write.
+
+`--format` chooses what is printed, `stylish` or `json`. With a file, it writes the report there as well, as many as you need:
+
+```sh
+npx @usearazzo/cli validate petstore-order.arazzo.yaml                            # stylish on stdout
+npx @usearazzo/cli validate petstore-order.arazzo.yaml --format json              # JSON on stdout
+npx @usearazzo/cli validate petstore-order.arazzo.yaml --format json=report.json  # stylish on stdout, JSON in the file
+```
+
+See [validate](https://usearazzo.com/docs/cli/#validate) for every option.
 
 ## Run a workflow
 
@@ -63,9 +73,9 @@ npx @usearazzo/cli run-workflow https://usearazzo.com/petstore-order.arazzo.yaml
 - The inputs, inline JSON or a JSON or YAML file, are checked against the workflow's `inputs` schema before the first request.
 - `--server` points a source description at another server, such as a local or staging one.
 - `--verbose` adds the request and the response of each step; `--json` prints the runner's result as one JSON document instead, for scripts and agents.
-- `--reporter json=result.json` also writes a report to a file while the progress shows, as many as you need.
+- `--format json=result.json` also writes a report to a file while the progress shows, as many as you need.
 - Secrets are masked in every output: by value, the configured credentials, the secrets in the document's URL and the inputs the workflow marks `writeOnly` or `format: password`; by name, fields that look secret, such as `password` or `Authorization`.
-- The exit code tells a CI job what happened: `0` the workflow completed, `1` it failed, `2` it could not run.
+- The exit code tells a CI job what happened: `0` the workflow completed, `1` it failed, `2` it could not run. A report file that cannot be written is found before the first request; if writing it fails later, such as on a full disk, a completed workflow exits with `2` too.
 
 See [run-workflow](https://usearazzo.com/docs/cli/#run-workflow) for every option, both output formats and the exit codes.
 

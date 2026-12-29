@@ -151,70 +151,118 @@ describe('usearazzo validate', function () {
       expect(JSON.parse(stdout)).to.be.an('array').that.is.not.empty;
     });
 
-    it('should let --json win over --format', async function () {
-      const { stdout } = await runExpectFailure([invalidYAML, '--format', 'stylish', '--json']);
-      expect(() => JSON.parse(stdout)).to.not.throw();
+    it('should accept the same format for stdout more than once', async function () {
+      const { stdout } = await run([validYAML, '-f', 'json', '-f', 'json', '--json']);
+      expect(JSON.parse(stdout)).to.deep.equal([]);
+    });
+
+    it('should reject two formats for stdout', async function () {
+      for (const [args, named] of [
+        [['--format', 'stylish', '--json'], 'stylish and json'],
+        [['-f', 'json', '-f', 'stylish'], 'json and stylish'],
+        [['-f', 'stylish', '-f', 'json', '--json'], 'stylish and json'],
+      ] as const) {
+        const { stdout, stderr, code } = await runExpectFailure([validYAML, ...args]);
+        expect(code).to.equal(2);
+        expect(stdout).to.equal('');
+        expect(stderr).to.include(`stdout shows one format, but got ${named}`);
+      }
     });
 
     it('should reject an unknown format', async function () {
       const { stderr, code } = await runExpectFailure([validYAML, '--format', 'bogus']);
-      expect(code).to.equal(1);
-      expect(stderr).to.include('Allowed choices are stylish, json');
+      expect(code).to.equal(2);
+      expect(stderr).to.include('Allowed formats are stylish, json.');
     });
   });
 
-  describe('--output option', function () {
-    it('should write the report to a file instead of stdout', async function () {
+  describe('--format option with a file', function () {
+    it('should write each file next to what stdout shows', async function () {
       await withTmpDir(async (dir) => {
-        const outFile = path.join(dir, 'report.txt');
-        const { stdout } = await run([validYAML, '-o', outFile]);
+        const [json, text] = [path.join(dir, 'a=b.json'), path.join(dir, 'report.txt')];
+        const args = [invalidYAML, '-f', `json=${json}`, `--format=stylish=${text}`];
+        const { stdout, stderr, code } = await runExpectFailure(args);
+        expect(code).to.equal(1);
+        expect(stderr).to.equal('');
+        expect(stdout).to.match(/✖ 22 problems/);
+        expect(fs.readFileSync(text, 'utf-8')).to.equal(stdout);
+        expect(JSON.parse(fs.readFileSync(json, 'utf-8'))).to.have.lengthOf(22);
+      });
+    });
+
+    it('should leave stdout to --json', async function () {
+      await withTmpDir(async (dir) => {
+        const file = path.join(dir, 'report.txt');
+        const { stdout } = await run([validYAML, '--json', '-f', `stylish=${file}`]);
+        expect(JSON.parse(stdout)).to.deep.equal([]);
+        expect(fs.readFileSync(file, 'utf-8')).to.equal('No problems found\n');
+      });
+    });
+
+    it('should exit with 2 for a file it cannot write, before validating', async function () {
+      await withTmpDir(async (dir) => {
+        const [bad, good] = [path.join(dir, 'missing', 'out.json'), path.join(dir, 'out.json')];
+        const args = ['-f', `json=${good}`, '-f', `json=${bad}`];
+        const { stdout, stderr, code } = await runExpectFailure([invalidYAML, ...args]);
+        expect(code).to.equal(2);
         expect(stdout).to.equal('');
-        expect(fs.readFileSync(outFile, 'utf-8')).to.equal('No problems found\n');
+        expect(stderr).to.include(`Error: failed to write ${bad}`);
+        expect(fs.existsSync(good)).to.equal(false);
       });
     });
 
-    it('should write JSON diagnostics to a file without affecting the exit code', async function () {
+    it('should write the other files when writing one fails', async function () {
+      // every write to it fails as on a full disk
+      if (!fs.existsSync('/dev/full')) this.skip();
       await withTmpDir(async (dir) => {
-        const outFile = path.join(dir, 'report.json');
-        const { stdout, code } = await runExpectFailure([invalidYAML, '--json', '-o', outFile]);
-        expect(code).to.equal(1);
-        expect(stdout).to.equal('');
-        expect(JSON.parse(fs.readFileSync(outFile, 'utf-8'))).to.have.lengthOf(22);
+        const good = path.join(dir, 'out.json');
+        const args = ['-f', 'stylish=/dev/full', '-f', `json=${good}`];
+        const valid = await runExpectFailure([validYAML, ...args]);
+        expect(valid.code).to.equal(2);
+        expect(valid.stdout).to.equal('No problems found\n');
+        expect(valid.stderr).to.include('Error: failed to write /dev/full: ENOSPC');
+        expect(JSON.parse(fs.readFileSync(good, 'utf-8'))).to.deep.equal([]);
+        // the problems of the document come first
+        expect((await runExpectFailure([invalidYAML, ...args])).code).to.equal(1);
       });
     });
 
-    it('should fail when the output file cannot be written', async function () {
-      await withTmpDir(async (dir) => {
-        const badPath = path.join(dir, 'missing', 'out.json');
-        const { stderr, code } = await runExpectFailure([validYAML, '-o', badPath]);
-        expect(code).to.equal(1);
-        expect(stderr).to.include(`Error: failed to write ${badPath}`);
-      });
+    it('should reject stdout as a file', async function () {
+      if (!fs.existsSync('/dev/stdout')) this.skip();
+      const { stdout, stderr, code } = await runExpectFailure([
+        ...[validYAML, '-f', 'json=/dev/stdout'],
+      ]);
+      expect(code).to.equal(2);
+      expect(stdout).to.equal('');
+      expect(stderr).to.include('Error: a --format file must differ from stdout');
     });
 
-    it('should refuse to overwrite the input document and leave it untouched', async function () {
+    it('should refuse to overwrite a file it reads, or an alias of it', async function () {
       await withTmpDir(async (dir) => {
-        const input = path.join(dir, 'arazzo.yaml');
-        const original = fs.readFileSync(warningsYAML, 'utf-8');
-        fs.writeFileSync(input, original, 'utf-8');
-        const { stderr, code } = await runExpectFailure([input, '-o', input]);
-        expect(code).to.equal(1);
-        expect(stderr).to.include('must differ from the input file');
-        expect(fs.readFileSync(input, 'utf-8')).to.equal(original);
-      });
-    });
-
-    it('should refuse to overwrite the input via a symlink alias', async function () {
-      await withTmpDir(async (dir) => {
-        const input = path.join(dir, 'arazzo.yaml');
+        const original = fs.readFileSync(validYAML, 'utf-8');
+        const file = (name: string, content: string): string => {
+          fs.writeFileSync(path.join(dir, name), content);
+          return path.join(dir, name);
+        };
+        const input = file('arazzo.yaml', original);
+        const config = file('custom.yaml', '{}');
+        const found = file('usearazzo.json', '{}');
         const link = path.join(dir, 'link.yaml');
-        const original = fs.readFileSync(warningsYAML, 'utf-8');
-        fs.writeFileSync(input, original, 'utf-8');
         fs.symlinkSync(input, link);
-        const { stderr, code } = await runExpectFailure([input, '-o', link]);
-        expect(code).to.equal(1);
-        expect(stderr).to.include('must differ from the input file');
+        for (const [args, what] of [
+          [['-f', `json=${input}`], 'document'],
+          [['-f', `json=${link}`], 'document'],
+          [['-c', config, '-f', `json=${config}`], 'configuration file'],
+          [['-f', 'json=usearazzo.json'], 'configuration file'],
+        ] as const) {
+          const { stdout, stderr, code } = await runExpectFailure([input, ...args], dir);
+          expect(code).to.equal(2);
+          expect(stdout).to.equal('');
+          expect(stderr).to.include(`Error: a --format file must differ from the ${what}`);
+        }
         expect(fs.readFileSync(input, 'utf-8')).to.equal(original);
+        expect(fs.readFileSync(config, 'utf-8')).to.equal('{}');
+        expect(fs.readFileSync(found, 'utf-8')).to.equal('{}');
       });
     });
 
@@ -222,7 +270,7 @@ describe('usearazzo validate', function () {
       await withTmpDir(async (dir) => {
         const outFile = path.join(dir, 'report.txt');
         // non-zero exit expected: the document has errors
-        await execFileAsync('node', [bin, 'validate', invalidYAML, '-o', outFile], {
+        await execFileAsync('node', [bin, 'validate', invalidYAML, '-f', `stylish=${outFile}`], {
           env: { ...baseEnv, FORCE_COLOR: '1' },
           cwd: emptyCwd,
         }).catch((error: unknown) => error);
@@ -230,6 +278,13 @@ describe('usearazzo validate', function () {
         expect(content).to.not.include(String.fromCharCode(27));
         expect(content).to.include("should always have a 'title'");
       });
+    });
+
+    it('should say what replaced --output', async function () {
+      const { stderr, code } = await runExpectFailure([validYAML, '-o', 'report.json']);
+      expect(code).to.equal(2);
+      expect(stderr).to.include('It was removed: use --format <format>=<file>.');
+      expect((await run(['--help'])).stdout).to.not.include('--output');
     });
   });
 
@@ -322,13 +377,13 @@ describe('usearazzo validate', function () {
 
     it('should reject a value with trailing characters', async function () {
       const { stderr, code } = await runExpectFailure([validYAML, '--max-problems', '1abc']);
-      expect(code).to.equal(1);
+      expect(code).to.equal(2);
       expect(stderr).to.include('must be a positive integer');
     });
 
     it('should reject a non-numeric value', async function () {
       const { stderr, code } = await runExpectFailure([validYAML, '--max-problems', 'abc']);
-      expect(code).to.equal(1);
+      expect(code).to.equal(2);
       expect(stderr).to.include('must be a positive integer');
     });
   });
@@ -351,7 +406,7 @@ describe('usearazzo validate', function () {
 
     it('should reject an unknown severity', async function () {
       const { stderr, code } = await runExpectFailure([validYAML, '--fail-severity', 'bogus']);
-      expect(code).to.equal(1);
+      expect(code).to.equal(2);
       expect(stderr).to.include('Allowed choices are error, warning, info, hint');
     });
   });
@@ -457,7 +512,7 @@ describe('usearazzo validate', function () {
 
     it('should fail when the file given by --config does not exist', async function () {
       const { stderr, code } = await runExpectFailure([validYAML, '-c', 'missing.yaml']);
-      expect(code).to.equal(1);
+      expect(code).to.equal(2);
       expect(stderr).to.include('Error: failed to load configuration file');
       expect(stderr).to.include('missing.yaml');
     });
@@ -466,7 +521,7 @@ describe('usearazzo validate', function () {
       await withTmpDir(async (dir) => {
         fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), 'languageService: [\n');
         const { stderr, code } = await runExpectFailure([validYAML], dir);
-        expect(code).to.equal(1);
+        expect(code).to.equal(2);
         expect(stderr).to.include(
           `Error: configuration file ${path.join(dir, '.usearazzo.yaml')} is not valid YAML or JSON at line 2, column 1 (`,
         );
@@ -478,7 +533,7 @@ describe('usearazzo validate', function () {
         const file = path.join(dir, '.usearazzo.yaml');
         fs.writeFileSync(file, 'languageService:\n  password: hunter2: x\n');
         const { stderr, code } = await runExpectFailure([validYAML], dir);
-        expect(code).to.equal(1);
+        expect(code).to.equal(2);
         expect(stderr).to.equal(
           `Error: configuration file ${file} is not valid YAML or JSON at line 2, column 13 (BLOCK_AS_IMPLICIT_KEY)\n`,
         );
@@ -500,7 +555,7 @@ describe('usearazzo validate', function () {
       await withTmpDir(async (dir) => {
         fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), '- languageService\n');
         const { stderr, code } = await runExpectFailure([validYAML], dir);
-        expect(code).to.equal(1);
+        expect(code).to.equal(2);
         expect(stderr).to.include('expected a mapping');
       });
     });
@@ -509,7 +564,7 @@ describe('usearazzo validate', function () {
       await withTmpDir(async (dir) => {
         fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), 'languageService: true\n');
         const { stderr, code } = await runExpectFailure([validYAML], dir);
-        expect(code).to.equal(1);
+        expect(code).to.equal(2);
         expect(stderr).to.include("'languageService' must be a mapping");
       });
     });
@@ -650,7 +705,7 @@ describe('usearazzo validate', function () {
             const { stderr, code } = await runIn(dir, [validYAML], {
               USEARAZZO_JS_CONFIG: value,
             });
-            expect(code).to.equal(1);
+            expect(code).to.equal(2);
             expect(stderr).to.equal(
               `Error: invalid USEARAZZO_JS_CONFIG value "${value}": expected true or false\n`,
             );
@@ -688,7 +743,7 @@ describe('usearazzo validate', function () {
           const { stderr, code } = await runIn(dir, [validYAML, '-c', 'custom.mjs'], {
             USEARAZZO_JS_CONFIG: 'false',
           });
-          expect(code).to.equal(1);
+          expect(code).to.equal(2);
           expect(stderr).to.equal(
             `Error: cannot load configuration file ${path.join(dir, 'custom.mjs')}: JavaScript configuration is turned off (--no-js-config or USEARAZZO_JS_CONFIG)\n`,
           );
@@ -702,7 +757,7 @@ describe('usearazzo validate', function () {
           const config = path.join(dir, 'usearazzo.config.mjs');
           fs.writeFileSync(config, source);
           const { stderr, code } = await runIn(dir, [validYAML]);
-          expect(code).to.equal(1);
+          expect(code).to.equal(2);
           expect(stderr).to.equal(`Error: ${expected.replace('<file>', config)}\n`);
         });
       };
@@ -746,7 +801,7 @@ describe('usearazzo validate', function () {
         await withTmpDir(async (dir) => {
           fs.writeFileSync(path.join(dir, '.usearazzo.yaml'), 'languageServices: {}\n');
           const { stderr, code } = await runIn(dir, [validYAML]);
-          expect(code).to.equal(1);
+          expect(code).to.equal(2);
           expect(stderr).to.equal(
             `Error: invalid configuration file ${path.join(dir, '.usearazzo.yaml')}: unknown key 'languageServices'\n`,
           );
@@ -798,6 +853,26 @@ describe('usearazzo validate', function () {
   });
 
   describe('closed output', function () {
+    it('should exit with 2 for a stdout it cannot write', async function () {
+      if (!fs.existsSync('/dev/full')) this.skip();
+      const full = fs.openSync('/dev/full', 'w');
+      const child = spawn('node', [bin, 'validate', validYAML], {
+        env,
+        cwd: emptyCwd,
+        stdio: ['ignore', full, 'pipe'],
+      });
+      let stderr = '';
+      child.stderr?.on('data', (chunk) => {
+        stderr += chunk;
+      });
+      const code = await new Promise((resolve) => {
+        child.on('close', resolve);
+      });
+      fs.closeSync(full);
+      expect(code).to.equal(2);
+      expect(stderr).to.match(/^Error: failed to write to stdout: .*ENOSPC.*\n$/);
+    });
+
     it('should not change the exit code', async function () {
       const child = spawn('node', [bin, 'validate', validYAML], { env, cwd: emptyCwd });
       child.stdout.destroy();
@@ -877,7 +952,7 @@ describe('usearazzo validate', function () {
     it('should fail with a clean error when an http URL 404s', async function () {
       await withServer(serveFixtures, async (baseURL) => {
         const { stderr, code } = await runExpectFailure([`${baseURL}/missing.yaml`]);
-        expect(code).to.equal(1);
+        expect(code).to.equal(2);
         expect(stderr).to.include('Error: Failed to read Arazzo Document');
       });
     });
@@ -886,7 +961,7 @@ describe('usearazzo validate', function () {
   describe('error handling', function () {
     it('should fail for a non-existent file and name the root cause', async function () {
       const { stderr, code } = await runExpectFailure([path.join(fixtures, 'nonexistent.yaml')]);
-      expect(code).to.equal(1);
+      expect(code).to.equal(2);
       expect(stderr).to.include('Error: Failed to read Arazzo Document');
       expect(stderr).to.include('ENOENT');
     });
@@ -907,14 +982,14 @@ describe('usearazzo validate', function () {
 
     it('should fail cleanly for a file: URL with a host', async function () {
       const { stderr, code } = await runExpectFailure(['file://host/arazzo.yaml']);
-      expect(code).to.equal(1);
+      expect(code).to.equal(2);
       expect(stderr).to.match(/^Error: /);
       expect(stderr).to.not.include('    at ');
     });
 
     it('should reject an unknown option', async function () {
       const { stderr, code } = await runExpectFailure([validYAML, '--no-semantic-validation']);
-      expect(code).to.equal(1);
+      expect(code).to.equal(2);
       expect(stderr).to.include('unknown option');
     });
   });

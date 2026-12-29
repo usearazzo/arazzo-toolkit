@@ -10,5 +10,5 @@ export interface FormatterContext {
 }
 
 // a formatter renders the (already sorted and capped) diagnostics into the
-// string written to stdout. It never decides the exit code — the action does.
+// string written to stdout or to a file. It never decides the exit code — the action does.
 export type Formatter = (diagnostics: Diagnostic[], context: FormatterContext) => string;

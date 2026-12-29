@@ -39,6 +39,20 @@ describe('usearazzo', function () {
     );
   });
 
+  it('should exit with 2 for no command and for an unknown one', async function () {
+    for (const [args, expected] of [
+      [[], 'Usage: usearazzo'],
+      [['validat'], "unknown command 'validat'"],
+    ] as const) {
+      const error = await execFileAsync('node', [bin, ...args]).then(
+        () => undefined,
+        (e: { code: number; stderr: string }) => e,
+      );
+      expect(error?.code).to.equal(2);
+      expect(error?.stderr).to.include(expected);
+    }
+  });
+
   it('should not print the banner when stdout is not a terminal', async function () {
     for (const args of [['--help'], ['-h'], ['--version']]) {
       const { stdout } = await execFileAsync('node', [bin, ...args]);
@@ -92,6 +106,13 @@ describe('usearazzo', function () {
       expect(await onTerminal('--no-banner --help')).to.not.include(bannerLine);
       expect(await onTerminal(`--no-banner ${run}`)).to.not.include(bannerLine);
       expect(await onTerminal(`${run} --no-banner`)).to.not.include(bannerLine);
+    });
+
+    it('should not print the banner over the JSON of run-workflow', async function () {
+      const run = `run-workflow ${path.join(__dirname, 'fixtures', 'commands', 'run-workflow', 'summary.arazzo.yaml')}`;
+      for (const json of ['--json', '--format json']) {
+        expect(await onTerminal(`${run} ${json}`)).to.not.include(bannerLine);
+      }
     });
 
     it('should not print the banner with USEARAZZO_BANNER=false', async function () {

@@ -3,6 +3,7 @@ import chalk, { chalkStderr } from 'chalk';
 import { Command } from 'commander';
 
 import { bannerText, turnBannerOff } from './banner.ts';
+import { COULD_NOT_RUN, exitOnUsageError } from './exit.ts';
 import { links } from './help.ts';
 import validate from './commands/validate/index.ts';
 import runWorkflow from './commands/run-workflow/index.ts';
@@ -24,10 +25,15 @@ const turnColorOff = (): void => {
 if ((process.env.NO_COLOR ?? '') !== '') turnColorOff();
 
 // a reader that closes the pipe early (`| head -1`) ends the output, not the command:
-// without a listener the error ends the process, in the middle of a workflow run
+// without a listener the error ends the process, in the middle of a workflow run. Any
+// other error, such as a full disk, means the output is lost
 for (const stream of [process.stdout, process.stderr]) {
   stream.on('error', (error: NodeJS.ErrnoException) => {
-    if (error.code !== 'EPIPE') throw error;
+    if (error.code === 'EPIPE') return;
+    if (stream === process.stdout) {
+      process.stderr.write(`Error: failed to write to stdout: ${error.message}\n`);
+    }
+    process.exit(COULD_NOT_RUN);
   });
 }
 
@@ -35,6 +41,7 @@ program
   .name('usearazzo')
   .description('UseArazzo CLI for Arazzo documents')
   .version(version)
+  .exitOverride(exitOnUsageError)
   // a program option, so it is accepted before and after the command name; set
   // as it is parsed, ahead of the help, the banner and the command's output
   .option('--no-color', 'turn colour off (also NO_COLOR)')

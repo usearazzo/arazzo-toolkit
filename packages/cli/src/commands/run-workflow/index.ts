@@ -1,9 +1,11 @@
 import { Command, InvalidArgumentError } from 'commander';
 
+import { exitOnUsageError } from '../../exit.ts';
+import { formatOption, removedOption } from '../../format.ts';
 import { examples } from '../../help.ts';
 import { parsePositiveInteger } from '../../parse.ts';
-import action, { COULD_NOT_RUN } from './action.ts';
-import { parseReporter, reporterNames } from './reporters/index.ts';
+import action from './action.ts';
+import { defaultFormat, formatChoices } from './reporters/index.ts';
 
 // --workflow-id and --inputs are given at most once: making them repeatable later
 // (several workflows, merged inputs) then breaks nobody, while "the last one wins"
@@ -55,12 +57,12 @@ command
     '--no-mask-secrets',
     'print credentials and other secrets as they are: for debugging on your own machine',
   )
-  .option('--json', "print the runner's result as JSON at the end, instead of the progress")
+  .addOption(formatOption(formatChoices, defaultFormat))
   .option(
-    '-r, --reporter <name=file>',
-    `also write a report of the run to a file: ${reporterNames.join(' or ')} (repeatable)`,
-    parseReporter,
+    '--json',
+    "shorthand for --format json: the runner's result at the end, instead of the progress",
   )
+  .addOption(removedOption('-r, --reporter <name=file>'))
   .option(
     '-c, --config <file>',
     'configuration file (default: first of usearazzo.config.{js,mjs,cjs}, .usearazzo.{yaml,yml,json} or usearazzo.{yaml,yml,json} in the cwd)',
@@ -75,14 +77,10 @@ command
       'usearazzo run-workflow adopt-pet.arazzo.yaml --workflow-id adoptPet',
       'usearazzo run-workflow adopt-pet.arazzo.yaml -w adoptPet --inputs inputs.yaml',
       'usearazzo run-workflow adopt-pet.arazzo.yaml -w adoptPet --inputs \'{"petId": 7}\' --server http://localhost:8080/api',
-      'usearazzo run-workflow adopt-pet.arazzo.yaml -w adoptPet --reporter json=result.json',
+      'usearazzo run-workflow adopt-pet.arazzo.yaml -w adoptPet --format json=result.json',
     ]),
   )
-  // a usage error means the workflow could not run: exit code 2, not commander's
-  // 1, while --help keeps its 0. Set on this command only, so validate is untouched.
-  .exitOverride((error) => {
-    process.exit(error.exitCode === 0 ? 0 : COULD_NOT_RUN);
-  })
+  .exitOverride(exitOnUsageError)
   .action(action);
 
 export default command;
