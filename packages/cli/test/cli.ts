@@ -2,6 +2,7 @@ import { expect } from 'chai';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -50,6 +51,23 @@ describe('usearazzo', function () {
       );
       expect(error?.code).to.equal(2);
       expect(error?.stderr).to.include(expected);
+    }
+  });
+
+  it('should exit with 2 when it cannot be loaded', async function () {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usearazzo-'));
+    try {
+      // without the sources it imports, as a broken install
+      fs.mkdirSync(path.join(dir, 'bin'));
+      fs.copyFileSync(bin, path.join(dir, 'bin', 'usearazzo.mjs'));
+      const error = await execFileAsync('node', [path.join(dir, 'bin', 'usearazzo.mjs')]).then(
+        () => undefined,
+        (e: { code: number; stderr: string }) => e,
+      );
+      expect(error?.code).to.equal(2);
+      expect(error?.stderr).to.include('ERR_MODULE_NOT_FOUND');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 
