@@ -6,6 +6,28 @@ host: api.example.com
 schemes:
   - https
 paths:
+  /search:
+    get:
+      operationId: search
+      parameters:
+        - name: q
+          in: query
+          type: string
+      responses:
+        '200':
+          description: ok
+  /form:
+    post:
+      operationId: form
+      consumes:
+        - application/x-www-form-urlencoded
+      parameters:
+        - name: note
+          in: formData
+          type: string
+      responses:
+        '200':
+          description: ok
   /any:
     post:
       operationId: any
