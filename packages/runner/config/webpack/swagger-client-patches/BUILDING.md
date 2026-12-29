@@ -19,6 +19,7 @@ order:
 | `0011-media-range-content-type.patch` | — | A body given without a content type labelled with the first one the operation declares, even a media range such as `*/*`, which names no type. The first concrete type is now taken, a form type after a range only for a body with fields; with none, OpenAPI 2.0 form fields are labelled as a form, and any other body is left to the runner. |
 | `0012-path-parameter-names.patch` | — | The property names of an object given as a path parameter, and the name of a `matrix` style one, written into the path unencoded. A `/` or `?` in one changed the path. They are now encoded as the values are. |
 | `0013-dot-segments.patch` | — | A path with a `.` or `..` segment, written in it or given as a parameter value, built as is. `fetch` resolves such a segment before sending, so the request reached another path. A path that `fetch` would change, or that does not fit the one of the operation, is now an error, also when a parameter has an empty value or none. The server URL is not checked. |
+| `0014-label-style-separators.patch` | — | A list or object given for a `label` style path parameter separated with dots even without `explode` (`.a.b`). RFC 6570, and the OpenAPI examples since 3.0.4 and 3.1.1, separate it with commas (`.a,b`), and with dots only when exploded. |
 
 The installed package is never modified. `config/webpack/swagger-client.config.js` copies the files the patches touch
 into a scratch directory, applies the patches there with `git apply`, and `swagger-client-patch-loader.cjs` hands webpack

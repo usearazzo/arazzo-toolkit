@@ -116,6 +116,31 @@ paths:
       responses:
         '200':
           description: ok
+  /colors/{color}:
+    get:
+      operationId: color
+      parameters:
+        - name: color
+          in: path
+          required: true
+          style: label
+          schema: {}
+      responses:
+        '200':
+          description: ok
+  /colors/exploded/{color}:
+    get:
+      operationId: explodedColor
+      parameters:
+        - name: color
+          in: path
+          required: true
+          style: label
+          explode: true
+          schema: {}
+      responses:
+        '200':
+          description: ok
   /sizes/{größe}:
     get:
       operationId: size
