@@ -2,7 +2,7 @@
 type: constitution
 section: tech-stack
 generated_by: spec-driven-agent
-generated_at: 2026-09-11T22:07:08Z
+generated_at: 2027-01-01T00:00:00Z
 confidence: high
 ---
 
@@ -16,7 +16,7 @@ Arazzo Toolkit uses the following technology choices based on the current reposi
 - **Primary language(s):** TypeScript (sources), emitted as JavaScript by Babel.
 - **Rendering model:** N/A (library).
 - **Deployment/runtime shape:** ISOMORPHIC — Node.js 18+ (22.15+ recommended) and evergreen browsers. Every package ships ESM, CommonJS, and a UMD browser bundle. The isomorphic contract is load-bearing: the validator canonicalizes URIs with isomorphic utilities because it is bundled for the browser, and the parser resolves relative input against the page URL there.
-- **Current maturity:** EARLY_STAGE — `1.0.1-alpha.7` in Lerna fixed mode. `@usearazzo/parser`, `@usearazzo/resolver`, and `@usearazzo/validator` are published, each released through `release.yml` trusted publishing after a manual first release. `@usearazzo/cli` and `@usearazzo/runner` are publishable and await that manual first release.
+- **Current maturity:** EARLY_STAGE — alpha channel (`1.0.1-alpha.x`) in Lerna fixed mode. All five packages are published on npm, released together through `release.yml` trusted publishing.
 
 ## Core Stack
 
@@ -32,10 +32,10 @@ Arazzo Toolkit uses the following technology choices based on the current reposi
 
 ## Key Libraries and Frameworks
 
-- **`@speclynx/apidom-*`** — datamodel, core, error, json-pointer, traverse, reference (resolution, dereferencing, bundling, file and HTTP resolvers), `ns-arazzo-1`, `ns-openapi-2 / 3-0 / 3-1`, parser adapters, and `api-languageservice` (the language service the validator delegates to). This is the engine every package shares.
-- **`@swaggerexpert/arazzo-runtime-expression`, `@swaggerexpert/arazzo-criterion`** — the Arazzo grammars. The parser wraps them as pure, synchronous parsers; the runner evaluates them.
+- **`@speclynx/apidom-*`** — datamodel, core, error, json-pointer, traverse, reference (resolution, dereferencing, bundling, file and HTTP resolvers), `ns-arazzo-1`, `ns-openapi-2 / 3-0 / 3-1 / 3-2`, parser adapters, and `api-languageservice` (the language service the validator delegates to). This is the engine every package shares.
+- **`@swaggerexpert/arazzo-runtime-expression`, `@swaggerexpert/arazzo-criterion`** — the Arazzo grammars. The parser wraps them as pure, synchronous parsers; the runner evaluates them. The grammar version moves in lockstep with ApiDOM and the language service, or the validator and runner would disagree (roadmap Phase 23).
 - **`@swaggerexpert/jsonpath`, `@swaggerexpert/json-pointer`, `fontoxpath` + `@xmldom/xmldom`** — criterion evaluation backends (JSONPath RFC 9535, XPath 3.1) and JSON-Pointer request-body replacements in the runner.
-- **`swagger-client`** — a build-time dependency of the runner only. `config/webpack/swagger-client.config.js` bundles exactly three functions (`buildRequest`, `serializeResponse`, `idFromPathMethodLegacy`) into `src/vendor/swagger-client.mjs`, re-pointing `@swagger-api/apidom-*` to `@speclynx/apidom-*` so no second ApiDOM copy exists at runtime. The bundle is a build artifact.
+- **`swagger-client`** — a build-time dependency of the runner only. `config/webpack/swagger-client.config.js` bundles exactly three functions (`buildRequest`, `serializeResponse`, `idFromPathMethodLegacy`) into `src/vendor/swagger-client.mjs`, re-pointing `@swagger-api/apidom-*` to `@speclynx/apidom-*` so no second ApiDOM copy exists at runtime. Gaps in swagger-client are fixed by the patches in `config/webpack/swagger-client-patches/`, applied while bundling. The bundle is a build artifact.
 - **`vscode-languageserver-types`** — the `Diagnostic` contract the validator returns.
 - **`ramda` / `ramda-adjunct`** — functional helpers; swappable, not load-bearing.
 
@@ -55,7 +55,7 @@ Arazzo Toolkit uses the following technology choices based on the current reposi
 ## Tooling and Developer Experience
 
 - **Local development:** `nvm use`, `npm install`, then per package `npm run build:es` and `npm test`. `CPU_CORES` bounds parallel build steps. See `.claude/CLAUDE.md` § Common commands.
-- **Build / release:** `lerna run build` fans out to `typescript:declaration`, `build:es`, `build:cjs`, `build:umd:browser`. Releases are cut manually via the `release.yml` `workflow_dispatch` on `main`: `lerna version prerelease --preid alpha --no-private`, GitHub release, `lerna publish from-package --no-private` with npm provenance (OIDC). Channels are alpha (today) → beta (API frozen for 1.x) → GA (all packages published, official petstore workflows green, frozen surfaces, complete website reference docs); see `specs/mission.md` § Decisions for the gate.
+- **Build / release:** `lerna run build` fans out to `typescript:declaration`, `build:es`, `build:cjs`, `build:umd:browser`. Releases are cut manually via the `release.yml` `workflow_dispatch` on `main`: `lerna version prerelease --preid alpha --no-private`, GitHub release, `lerna publish from-package --no-private` with npm provenance (OIDC). Channels are alpha (today) → beta (API frozen for 1.x) → GA (runner conforms to Arazzo 1.0.x and 1.1.0 except AsyncAPI, official petstore workflows green, frozen surfaces, complete website reference docs); see `specs/mission.md` § Decisions for the gate.
 - **Formatting / linting:** ESLint 10 flat config (`typescript-eslint`, `eslint-plugin-import-x` under the `import/` prefix, `eslint-plugin-mocha`, Prettier via `eslint-plugin-prettier`). Prettier 3: single quotes, trailing commas, width 100, LF.
 - **Type checking:** `tsc --noEmit` per package (`typescript:check-types`); api-extractor validates the `@public` surface on `typescript:declaration`.
 - **CI/CD:** GitHub Actions. `build.yml` on push and PR to `main`: commit-message lint, ESLint, type check, tests, ES build, all on Node 26.3.1, and the tests again on the lowest recommended Node.js (22.15.0), where the libraries' CommonJS entries are loaded too. `nightly-build.yml` runs the full build daily. `codeql.yml` scans JavaScript. Dependabot runs daily with auto-merge for non-major updates. Husky + lint-staged + commitlint guard local commits.
@@ -64,7 +64,7 @@ Arazzo Toolkit uses the following technology choices based on the current reposi
 
 - **Deployment target:** npm registry (`@usearazzo` scope, public access, provenance) plus `unpkg` for the UMD bundles.
 - **Environment management:** none required. The only environment variable the tooling reads is `CPU_CORES`.
-- **Observability:** NONE_OBSERVED in the libraries. The runner exposes run state and a settled result per workflow; no logging or tracing hooks exist (tracked as #85).
+- **Observability:** the runner emits execution events to observers, with ready-made adapters under `@usearazzo/runner/observability/logging`, `/stream`, and `/opentelemetry`. The other packages emit nothing.
 - **Error handling / resilience:** every package throws typed errors for its layer — `ParseError`; `DereferenceError`, `ResolveError`, and `BundleError`, one per resolver operation; `ArazzoRunnerError` (with `ExecutionError`, `ClientError`, `CriterionError`, and others carrying string `reason` codes). The validator never throws for invalid documents; it returns diagnostics. Runner guards: `maxSteps` (1000, shared across the call tree), `maxWorkflowDepth` (32), cycle detection, cooperative cancellation via `AbortSignal`.
 
 ## Constraints and Conventions
@@ -72,18 +72,20 @@ Arazzo Toolkit uses the following technology choices based on the current reposi
 - **Everything stays ApiDOM.** Work with `@speclynx/apidom-ns-*` element classes and predicates. Converting to plain JSON to poke at fields is a violation.
 - **One engine, no disagreement.** The validator and runner must agree on any document they both see. A divergence is a bug against the shared ApiDOM foundation, not a per-tool interpretation.
 - **Public API is deliberate.** Every export from `src/index.ts` carries `@public` TSDoc for api-extractor, a README entry, and a typed error class where it can fail. Canonical reference documentation lives in `usearazzo/website` (`_reference/parser.md` today, which matches `src/index.ts` one to one; the validator rules reference will live there too). In-repo READMEs are intentionally short and link to the website.
-- **Layering is parse → resolve → validate → run.** `resolver` and `validator` depend on `parser`; `runner` depends on both. No package reaches into another via relative paths.
+- **Layering is parse → resolve → validate → run.** `resolver` and `validator` depend on `parser`; `runner` depends on `parser` and `resolver`; `cli` depends on `parser`, `validator`, and `runner`. No package reaches into another via relative paths.
 - **The resolver takes paths and URLs only.** `dereference*`, `resolve*`, and `bundle*` read from the file system or HTTP(S). Callers with an object or string parse first and hand the `ParseResultElement` to `dereference*Element` or `resolve*Element` with `resolve.baseURI`. Bundling has no element variant: only a whole document bundles, mirroring `@speclynx/apidom-reference`, which has no `bundleApiDOM`. The resolver does not grow a `MemoryResolver`.
 - **Validator and parser share one local-file boundary.** `parseContext.fileAllowList` defaults to the parser's `[/\.json$/i, /\.ya?ml$/i]`: local `.json`/`.yaml`/`.yml` files, dotfiles included, and nothing else. Regex, not globs, because picomatch globs never match a dotfile basename. `sourceDescriptionsResolution` stays on. The two defaults change together or not at all. Directory confinement is an opt-in recipe for untrusted input (a root-anchored `fileAllowList` RegExp, documented in usearazzo/website#28), not a default, because `../shared/…` source description layouts are common. The full opt-down is `fileAllowList: []` plus `sourceDescriptionsResolution: false`.
 - **Runner architecture contract** (see `packages/runner/README.md` § Architecture): providers build indexes in one traversal, documents are containers; every layer reads run state but never mutates it, `WorkflowExecutor` is the single writer; collaborators are constructor-bound and injectable, with `forDocument()`-style derivation instead of per-call parameters.
 - **Authoring errors throw, failed runs resolve.** Malformed documents raise `ExecutionError` with a named `reason` before any live request; unmet `successCriteria` yield `status: 'failed'` as a normal result.
-- **The `HTTPClient` seam resolves for every HTTP status** and throws only on transport failure. Non-2xx is a valid Arazzo outcome judged by criteria. Authentication is not modeled; credentials go through a request interceptor, until the Arazzo Specification itself defines a security model.
+- **The `HTTPClient` seam resolves for every HTTP status** and throws only on transport failure. Non-2xx is a valid Arazzo outcome judged by criteria. A transport failure stops the run today; it will fail the step instead (#528, roadmap Phase 18). Authentication is not modeled; credentials come from `securities`, a request interceptor, or a custom `HTTPClient`, until the Arazzo Specification itself defines a security model.
 - **Action `parameters` feed referenced workflows.** `goto` transfers and `retry` `workflowId` references receive their action's `parameters` as inputs, resolved in the step's action context (#115); an action without `parameters` receives `{}`; `dependsOn` has no input mapping and takes its inputs only from `dependencyInputs`, else `{}` (#62).
+- **The runner never follows redirects itself.** `fetch` does, and a partial copy of its rules breaks redirects that work (#509). A request that must not be redirected is stopped, not rerouted (#504, roadmap Phase 16).
+- **Every Arazzo 1.x document runs by the latest minor's rules.** No version branches in the runner; checking that a document uses only what its version has is the validator's job (#119).
 - **In-memory input needs `resolve.baseURI`.** Object and string input carry a synthetic `memory://` base; relative source descriptions resolve only when the caller supplies an absolute base. Memory resolvers are re-sorted ahead of all others so a file resolver can never shadow them.
 - **Babel emits, tsc type-checks.** Do not make `tsc` emit JavaScript. Relative imports keep the `.ts` suffix; Babel rewrites them at build time.
 - **Internal workspace pins track the published parser.** `resolver`, `validator`, and `runner` must depend on the parser version that is actually published; a stale exact pin is drift and is corrected in each package's publishing phase.
 - **Conventional Commits, DCO, squash merges.** Header ≤ 69 characters, scope is the package short name, `git commit -s`. Branches are `<type>/<issue>-<slug>`.
-- **Version-gated criterion types.** `jsonpath` accepts only `rfc9535`, `xpath` only `xpath-31`; other versions raise `CriterionError` `unsupported-version`.
+- **Version-gated criterion types.** `jsonpath` accepts only `rfc9535`, `xpath` only `xpath-31`; other versions raise `CriterionError` `unsupported-version`. Decided, not yet built: `xpath-30` and `xpath-20` run on the 3.1 engine, while `xpath-10` and the Goessner JSONPath draft stay rejected (#95, roadmap Phase 17).
 
 ## What We Are Not Using
 
@@ -96,6 +98,6 @@ Arazzo Toolkit uses the following technology choices based on the current reposi
 ## Open Questions / Uncertain Areas
 
 - The UMD bundles are built but never executed in a browser by CI (roadmap Phase 10).
-- Runner modules without a dedicated spec: `abort.ts`, `HTTPClientFetch`, `ParameterDelivery`, `ArazzoValueResolver`, `StepParameterResolver`, `ArazzoWorkflowLocatorNormalizer`, and the index classes (roadmap Phase 6).
+- Runner modules without a dedicated spec: `abort.ts`, `HTTPClientFetch`, `ParameterDelivery`, `ArazzoValueResolver`, `StepParameterResolver`, and the index classes (roadmap Phase 6).
 - The runner's `src/index.ts` barrel (~40 exports) has not had a deliberate public-vs-internal pass (#78; roadmap Phase 7).
-- Issue #119's body still says the toolkit targets 1.0.0 / 1.0.1 in the parser and validator; the maintainer confirms 1.1.0 support there, so the issue text is stale.
+- The specification does not settle how `$inputs.a.b` is read, whether workflow ids may repeat across documents, and whether `end` after a failed step fails the workflow (roadmap Phase 25).
