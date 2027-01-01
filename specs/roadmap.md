@@ -21,11 +21,11 @@ When a goal is finished, the next one becomes the current one and its tickets ar
 
 ## How It Works
 
-**Order.** The position in this file is the priority. Phase 16 waits for other packages to be released; if they are not ready after Phase 27, Phase 17 starts in the meantime.
+**Order.** The position in this file is the priority. Phase 17 waits for other packages to be released; if they are not ready after Phase 16, Phase 18 starts in the meantime.
 
 **Security is part of every change.** A pull request that touches requests, output, or events checks that no credential or secret input reaches another host, a log, or an observer, and adds a test where it could. A leak found along the way goes ahead of the phase in progress.
 
-**Delivery.** A phase groups related tickets that are finished together. Each ticket gets its own pull request, so that it has its own squash commit, changelog line, and issue to close; tickets that share the same code share one (#104 and #112, and probably #518 and #526). Phase 27 and Phases 19 to 23 start with a feature spec, since they add behavior or share a design between tickets. The others are worked on straight from their tickets, which already hold the problem and the decision. So are #483 and OAI/Arazzo-Specification#711 in Phase 19, which share nothing with its spec.
+**Delivery.** A phase groups related tickets that are finished together. Each ticket gets its own pull request, so that it has its own squash commit, changelog line, and issue to close; tickets that share the same code share one (#104 and #112, and probably #518 and #526). Phase 16 and Phases 20 to 24 start with a feature spec, since they add behavior or share a design between tickets. The others are worked on straight from their tickets, which already hold the problem and the decision. So are #483 and OAI/Arazzo-Specification#711 in Phase 20, which share nothing with its spec.
 
 **Priority values:** `High`, `Medium–High`, `Medium`. `(blocker)` is appended only when a phase fixes a gap that makes the system unsafe for its current intended use. Nothing in this roadmap carries `(blocker)` today.
 
@@ -42,7 +42,7 @@ In this order; a release follows, since the website already makes these promises
 - A repeated `--inputs` is reported without its value (#502).
 - A request that carries an API key from `securities` in a custom header stops with a clear error on any redirect, unless the user allows it (#504). The runner never follows redirects itself. Breaking, so before 1.0.0.
 
-## Phase 27 — Secret inputs stay secret
+## Phase 16 — Secret inputs stay secret
 
 **Goal:** a secret input does not reach another host, a CI log, or an observer, in any workflow of a run.  
 **Depends on:** Phase 15  
@@ -54,18 +54,18 @@ Both items need the same answer: how the runner knows that a value is secret.
 - A secret input sent in a header through a parameter does not follow a redirect to another host either. The #504 fix covers only credentials set through `securities`.
 - To settle in the spec: where the secret values are kept; a secret inside a longer value (`Bearer ...`) or encoded; whether a value stays secret when one workflow passes it to another; very short secrets, which would mask harmless text.
 
-## Phase 16 — Runtime expression parser 4.x
+## Phase 17 — Runtime expression parser 4.x
 
 **Goal:** the validator and the runner move to one new grammar together (#497).  
 **Depends on:** none (waits for releases of `@swaggerexpert/arazzo-criterion`, ApiDOM, and `@speclynx/api-languageservice`)  
 **Priority:** High
 
 - Before the upstream releases, compare the `$components` grammar of Arazzo 1.0.1 and 1.1.0: the parser rejects `$components.inputs.<name>`, which the 1.0.1 grammar seems to allow. A grammar change goes into the same releases.
-- The same `api-languageservice` release brings the rules Phase 24 needs: an unsupported Arazzo 1.x version (#423), an empty `successCriteria` list, and references to steps that have not run yet (#197).
+- The same `api-languageservice` release brings the rules Phase 25 needs: an unsupported Arazzo 1.x version (#423), an empty `successCriteria` list, and references to steps that have not run yet (#197).
 - Upstream first: `arazzo-criterion` and ApiDOM in parallel, then `api-languageservice` on the new ApiDOM, each on `@swaggerexpert/arazzo-runtime-expression` 4.0.2 or later.
 - Then the toolkit, in one PR. Moving earlier would ship two grammars. It rejects some expressions that run today, so it is a breaking change that the validator and the runner make together, before 1.0.0.
 
-## Phase 17 — Requests carry the data the document describes
+## Phase 18 — Requests carry the data the document describes
 
 **Goal:** no step sends or returns wrong data while the run still passes.  
 **Depends on:** none  
@@ -78,12 +78,12 @@ Both items need the same answer: how the runner knows that a value is secret.
 - An embedded `null` is no longer filled in as an empty string (#526), by one rule for every place expressions are embedded.
 - The JSON Pointer in `$inputs.<name>#/...` is honored (#524).
 - `$inputs.a.b` is read as one name or as a nested value, decided and documented (#525, OAI/Arazzo-Specification#712).
-- A Selector Object is rejected with a typed error until Phase 21 supports it. Today the selector itself is sent to the API.
+- A Selector Object is rejected with a typed error until Phase 22 supports it. Today the selector itself is sent to the API.
 
-## Phase 18 — Expressions and criteria of correct documents resolve
+## Phase 19 — Expressions and criteria of correct documents resolve
 
 **Goal:** correct documents no longer fail on expressions, criteria, or operation references.  
-**Depends on:** Phase 17  
+**Depends on:** Phase 18  
 **Priority:** High
 
 - Expressions embedded in `regex`, `jsonpath`, and `xpath` conditions are evaluated (#521, a MUST), by the rules #518 sets: one that resolves to nothing is an error.
@@ -92,7 +92,7 @@ Both items need the same answer: how the runner knows that a value is secret.
 - An `operationPath` accepts both `{id}` and `%7Bid%7D`; braces that are not a runtime expression stay as written, and a mistyped expression is named in the error (#426).
 - What `$workflows.<id>` means when two documents share a workflow id, decided and documented (#80, OAI/Arazzo-Specification#713).
 
-## Phase 19 — A step without a response fails like any other step
+## Phase 20 — A step without a response fails like any other step
 
 **Goal:** `onFailure` and `retry` work when no response arrives.  
 **Depends on:** none  
@@ -104,35 +104,35 @@ Both items need the same answer: how the runner knows that a value is secret.
 - Whether a failed step that ends the workflow with `end` fails the workflow, decided and documented (OAI/Arazzo-Specification#711). The runner treats it as not failed today.
 - A missing server address gets an error that says what is missing and how to set it (#483).
 
-## Phase 20 — Preflight a run
+## Phase 21 — Preflight a run
 
 **Goal:** everything a run can reach is checked before the first request, and every problem is reported at once (#306).  
 **Depends on:** none  
 **Priority:** High
 
 - Report malformed and unsupported constructs with typed errors before any request is sent.
-- Until Phases 21 to 23 ship, reject the Arazzo 1.1.0 fields the runner silently ignores today; Phase 17 already does this for Selector Objects.
+- Until Phases 22 to 24 ship, reject the Arazzo 1.1.0 fields the runner silently ignores today; Phase 18 already does this for Selector Objects.
 
-## Phase 21 — Selector Objects and replacement targets
+## Phase 22 — Selector Objects and replacement targets
 
 **Goal:** Arazzo 1.1.0 Selector Objects and every payload replacement target work.  
-**Depends on:** Phase 17, Phase 18  
+**Depends on:** Phase 18, Phase 19  
 **Priority:** Medium–High
 
 - Selector Objects select their value in outputs, parameter values, payloads, and replacement values (#123). Today the selector object itself is passed on. To settle: what a JSONPath with several matches, or none, returns.
 - Replacement targets accept JSONPath, XPath, and `targetSelectorType` (#124), sharing the selector code, also in a JSON payload written as a string.
 
-## Phase 22 — Step dependencies
+## Phase 23 — Step dependencies
 
 **Goal:** steps run in an order that satisfies `dependsOn` and output references (#104, #112, a MUST).  
-**Depends on:** Phase 18, Phase 20, Phase 21  
+**Depends on:** Phase 19, Phase 21, Phase 22  
 **Priority:** Medium–High
 
 - When `dependsOn` is used, steps are reordered so dependencies run first, keeping the listed order wherever possible; a cycle is an error before any request.
 - Without `dependsOn`, a reference to the output of a later step is an error before any request, unless a `goto` or `retry` can make it valid.
 - To settle: a jump that skips a step another step depends on.
 
-## Phase 23 — Document identity with $self
+## Phase 24 — Document identity with $self
 
 **Goal:** `$self` sets the base URI, documents are found by identity (a MUST), and the `$self` expression resolves (#121).  
 **Depends on:** none  
@@ -141,33 +141,33 @@ Both items need the same answer: how the runner knows that a value is secret.
 - Resolve relative source descriptions against `$self`, and match source descriptions by the identity a document declares.
 - Evaluate the `$self` runtime expression.
 
-## Phase 24 — The validator and the runner agree
+## Phase 25 — The validator and the runner agree
 
 **Goal:** a document gets the same verdict from both.  
-**Depends on:** Phase 16, Phase 22  
+**Depends on:** Phase 17, Phase 23  
 **Priority:** Medium
 
 - `inputs` schemas keep the keywords beside a circular `$ref`, and schemas from OpenAPI 2.0 / 3.0 documents are not read as JSON Schema 2020-12 (#406).
 - An empty `successCriteria` list is rejected by the runner once the validator reports it as an Error (#197; waits for that rule).
 - An Arazzo 1.x version the validator does not know gets a diagnostic (#423).
-- The validator reports a reference to the output of a later step and a `dependsOn` cycle, as the runner does after Phase 22 (#197).
+- The validator reports a reference to the output of a later step and a `dependsOn` cycle, as the runner does after Phase 23 (#197).
 
-## Phase 25 — Settle what the specification leaves open
+## Phase 26 — Settle what the specification leaves open
 
 **Goal:** every open question about the specification has a documented answer before changing it would be a breaking change.  
-**Depends on:** Phase 17, Phase 18, Phase 19  
+**Depends on:** Phase 18, Phase 19, Phase 20  
 **Priority:** Medium
 
 - Check the decisions on #525, #80, and OAI/Arazzo-Specification#711 against any answer from upstream, before the API review.
 
-## Phase 26 — Remaining conformance fixtures
+## Phase 27 — Remaining conformance fixtures
 
 **Goal:** the supported Arazzo 1.0.0 / 1.0.1 / 1.1.0 range is exercised by this repository's own tests.  
-**Depends on:** Phase 17, Phase 18, Phase 19, Phase 20, Phase 21, Phase 22, Phase 23, Phase 24  
+**Depends on:** Phase 18, Phase 19, Phase 20, Phase 21, Phase 22, Phase 23, Phase 24, Phase 25  
 **Priority:** High
 
 - Add minimal `1.0.0` and `1.1.0` fixtures next to the `1.0.1` ones: none exist in `parser` and `resolver`, only a few in `validator` and `runner`.
-- Phases 17 to 24 bring their own fixtures; this phase covers what they leave.
+- Phases 18 to 25 bring their own fixtures; this phase covers what they leave.
 
 ---
 
@@ -192,7 +192,7 @@ In this order:
 
 The commands under `.claude/skills/` read these headings to tell which feature specs are finished.
 
-Phases 2, 6, 7, 10, 13, and 14 were planned under an earlier roadmap and never started under those numbers, which are retired. Older specs still mention them: Phase 2 (fixtures) is now Phase 26; 6 (runner test coverage) is #529 and 10 (browser smoke tests) is #530, neither a condition for 1.0.0; 7 (runner API review), 13 (API freeze), and 14 (1.0.0) are under Next Goals.
+Phases 2, 6, 7, 10, 13, and 14 were planned under an earlier roadmap and never started under those numbers, which are retired. Older specs still mention them: Phase 2 (fixtures) is now Phase 27; 6 (runner test coverage) is #529 and 10 (browser smoke tests) is #530, neither a condition for 1.0.0; 7 (runner API review), 13 (API freeze), and 14 (1.0.0) are under Next Goals.
 
 ## Phase 1 — Publish @usearazzo/resolver ✅
 
