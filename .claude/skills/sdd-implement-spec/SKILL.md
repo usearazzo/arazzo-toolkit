@@ -205,7 +205,7 @@ If the run halts mid-phase (user dismisses the resolve question, tool error duri
 
 ### Capture diff context once
 
-Run these once; they go into the review's orientation pack:
+Run these once; they go into the review's orientation:
 
 - `git log main..HEAD --oneline` — the commit list
 - `git diff --stat main...HEAD` — the file-level summary
@@ -216,7 +216,7 @@ For very large diffs (≥ ~2000 lines or ≥ ~30 files), pass the commit list, t
 ### Run the review
 
 - **Scope:** the branch diff against `main` (`git diff main...HEAD`), with the commit list.
-- **Dimensions** of the adversarial review (D=3) — the shared question for each: *from this lens, is anything in the diff wrong, surprising, missing, or obviously improvable?*
+- **Dimensions** of the adversarial review (D=3) — the shared question for each: *in this respect, is anything in the diff wrong, surprising, missing, or obviously improvable?*
   1. `spec-adherence` — inputs: `specs/<dir>/requirements.md`, `plan.md`, `validation.md`, the commit list, the diff. Look for: groups/tasks in `plan.md` not visible in any commit; commits introducing work outside the spec's scope; deviations from `plan.md`'s prescribed file/line targets without surfacing; the roadmap-completion task missing from its expected group commit (the diff should show ` ✅` appended to the `## Phase N — <Title>` heading in `specs/roadmap.md`).
   2. `code-quality` — inputs: the diff, the commit list, `.claude/rules/karpathy-guidelines.md`, `.claude/rules/git-workflow.md`, `.claude/rules/conventional-commits.md`. Look for: speculative features the spec doesn't require; abstractions for single-use code; error handling for impossible scenarios; "improvements" to adjacent code beyond the change scope; comments explaining WHAT instead of WHY (especially comments referencing the current task / fix / caller); non-atomic commits; CC type/scope that misrepresents the commit's content.
   3. `risk` — inputs: the diff, `specs/tech-stack.md`, and any load-bearing invariants documented in the project's `CLAUDE.md` files (read what is actually present; the skill bakes in no domain knowledge). Look for: security concerns (credential exposure, secrets in logs, injection); validation gaps (edge cases `validation.md` doesn't cover but the diff plausibly hits); regression risks to invariants from `tech-stack.md` or `CLAUDE.md`; performance or scaling concerns (unbounded growth, blocking I/O on hot paths).
@@ -335,7 +335,7 @@ Return to the user in this shape:
 - **Verification summary**:
   - `plan.md` Verify group: each command + pass/fail
   - `validation.md`: each numbered check + pass/fail
-- **Pre-push review outcome**: one of `clean` (no findings), `findings addressed` (had findings, applied fixes — list their SHAs and what they addressed), or `proceeded over blocker` (had blockers, user accepted as-is — include the one-liner). Suggestions or nits the user declined to apply get one short bullet each as optional follow-ups, not regressions. Append the survived / refuted / no-quorum / unrefuted counts. If the review couldn't run, say `review skipped — <one-line error>` on this line instead.
+- **Pre-push review outcome**: one of `clean` (no findings), `findings addressed` (had findings, applied fixes — list their SHAs and what they addressed), or `proceeded over blocker` (had blockers, user accepted as-is — include the one-liner). Suggestions or nits the user declined to apply get one short bullet each as optional follow-ups, not regressions. Append the confirmed / unverified / refuted / nits counts. If the review couldn't run, say `review skipped — <one-line error>` on this line instead.
 - **Deviations from the spec** (if any): the same running list emitted in the PR body's `## Spec deviations` section — tasks that were split or merged, file/line targets that drifted, validation checks that needed clarification, fix-up commits that revealed gaps. Each item is one sentence naming the spec file (`requirements.md` / `plan.md` / `validation.md`), the section, and what changed in practice. If deviations existed, also note that `specs/<date>-<slug>/retrospective.draft.md` was committed on the branch — the reviewer should promote it to `retrospective.md` (edit + rename) or delete before merge.
 - **Deferred work** (if any): what was found or put off during the run and has no issue or place in `specs/roadmap.md`, one line each. Offer to file an issue, and to add it to the roadmap if the release needs it; do neither unasked.
 - **Next step**: human review on the PR. The spec dir stays as history per the lifecycle rule; the roadmap entry was marked `✅` by the relevant commit in this PR. If it was the last phase of the current goal, say so: `/sdd-new-phase` starts the next goal.

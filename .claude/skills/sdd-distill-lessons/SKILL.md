@@ -116,7 +116,7 @@ Return to the user in a few lines:
 - Lessons added to `specs/lessons.md` (count + one bullet per accepted lesson)
 - Lessons skipped (count + one-line reason: already captured / user declined / queued for follow-up run)
 - Promotion candidates surfaced for manual `specs/tech-stack.md` addition (count + one bullet per, with source retros)
-- **Review outcome:** one-line verdict from Phase 6 — `clean`, `suggestions available`, `blocker`, or `review skipped — <one-line error>`, plus the survived / refuted / no-quorum / unrefuted counts
+- **Review outcome:** one-line verdict from Phase 6 — `clean`, `suggestions available`, `blocker`, or `review skipped — <one-line error>`, plus the confirmed / unverified / refuted / nits counts
 - Next steps (user-driven — this skill does not do them):
   1. Review the diff (`git diff specs/lessons.md`).
   2. Hand-promote any flagged candidates into `specs/tech-stack.md` if appropriate.

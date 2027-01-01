@@ -270,5 +270,5 @@ Return to the user in a few lines:
 - Phase chosen (number + title)
 - Branch, commit SHA, PR URL
 - Files created (full paths)
-- **Review outcome:** Blockers fixed / declined, Suggestions applied / skipped, and the survived / refuted / no-quorum / unrefuted counts from Phase 6.5
+- **Review outcome:** Blockers fixed / declined, Suggestions applied / skipped, and the confirmed / unverified / refuted / nits counts from Phase 6.5
 - Next step: human review on the PR. Once merged, the implementation work described in `plan.md` happens in a separate branch/PR — this skill does not execute it.

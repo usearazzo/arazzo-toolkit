@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Per-agent cost table for an adversarial-workflow run (SKILL.md §8).
+"""Per-agent cost table for an adversarial-workflow run.
 
 Usage: python3 report-agents.py <task-output-file>
 
 <task-output-file> is the <output-file> path from the workflow's completion
 notification. Its `workflowProgress` array carries one entry per agent with
 label, phase, RESOLVED model id, tokens, tool calls, and duration — this is
-the authoritative source for the resolved model IDs §8 requires (the run
-journal does not record them). Stdlib only; no dependencies.
+the authoritative source for the resolved model IDs (the run journal does not
+record them). Stdlib only; no dependencies.
 """
 import json
 import sys
@@ -27,10 +27,10 @@ def main():
     agents.sort(key=lambda a: a.get("startedAt", 0))
 
     wl = max(len(a.get("label", "?")) for a in agents) + 2
-    print(f"{'label':{wl}}{'phase':9}{'model':20}{'tokens':>9}{'tools':>6}{'secs':>8}  state")
+    print(f"{'label':{wl}}{'phase':11}{'model':20}{'tokens':>9}{'tools':>6}{'secs':>8}  state")
     for a in agents:
         print(
-            f"{a.get('label', '?'):{wl}}{a.get('phaseTitle', '?'):9}{a.get('model', '?'):20}"
+            f"{a.get('label', '?'):{wl}}{a.get('phaseTitle', '?'):11}{a.get('model', '?'):20}"
             f"{a.get('tokens', 0):>9}{a.get('toolCalls', 0):>6}{a.get('durationMs', 0) / 1000:>8.1f}"
             f"  {a.get('state', '?')}"
         )
@@ -39,7 +39,7 @@ def main():
     not_done = [a["label"] for a in agents if a.get("state") != "done"]
     print(f"\nTOTAL: {len(agents)} agents, {total} tokens", end="")
     if not_done:
-        # A clean table with non-done rows is a degraded run, not a clean one (§8).
+        # A clean table with non-done rows is a degraded run, not a clean one.
         print(f" — {len(not_done)} NOT done: {', '.join(not_done)}", end="")
     print("\n\nper-model rollup (resolved IDs — record these with the run report):")
     by_model = {}

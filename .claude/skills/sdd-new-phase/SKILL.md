@@ -145,7 +145,7 @@ Return to the user in a few lines:
 
 - Phase number and title that were added
 - File edited: `specs/roadmap.md`, with the items that were moved or added
-- **Review outcome:** a one-line verdict from Phase 5 — `clean` (no blockers, no suggestions), `suggestions available` (the review surfaced optional improvements), or `blocker` (a surviving `blocking` finding that should be fixed before commit). Append the survived / refuted / no-quorum / unrefuted counts. If Phase 5's invocation failed, say so here instead (`review skipped — <one-line error>`).
+- **Review outcome:** a one-line verdict from Phase 5 — `clean` (no blockers, no suggestions), `suggestions available` (the review surfaced optional improvements), or `blocker` (a confirmed `blocking` finding that should be fixed before commit). Append the confirmed / unverified / refuted / nits counts. If Phase 5's invocation failed, say so here instead (`review skipped — <one-line error>`).
 - **Actionable suggestions from the review** (only if the outcome was `suggestions available` or `blocker`): a short bulleted list of the concrete fix offers Phase 5 surfaced, each a single line the user can accept or decline. Do not repeat the full review body — it was already printed verbatim in Phase 5.
 - Next steps (user-driven — this skill does not do them):
   1. Review the diff (`git diff specs/roadmap.md`).
