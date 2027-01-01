@@ -61,8 +61,9 @@ In this order; a release follows the first two, since the website already makes 
 **Depends on:** none  
 **Priority:** High
 
-- First, test what the 2027-01-01 specification check did not: `querystring` parameters, multipart bodies, OpenAPI 2.0 bodies, security schemes, server selection, and retry references. Anything found becomes an issue, and is fixed in the phase it fits.
-- A form body written as a string is sent as written, not garbled (#523).
+- First, test what the 2027-01-01 specification check did not: `querystring` parameters, multipart bodies, OpenAPI 2.0 bodies (a document-level `consumes` included), security schemes, server selection, and retry references. Anything found becomes an issue, and is fixed in the phase it fits.
+- A form body written as a string is sent as written, not garbled (#523), and so is a string property of a form whose schema is nullable or composed (#532).
+- A path that uses a parameter twice is filled in instead of refused (#531). To settle: OpenAPI 3.2 documents, where the specification forbids such a path.
 - Expressions embedded in a parameter value, such as `Bearer {$inputs.token}`, are evaluated (#518). One that resolves to nothing is an error and nothing is sent, as in payloads. To settle: whether `replacements[].value` is included.
 - An embedded `null` is no longer filled in as an empty string (#526), by one rule for every place expressions are embedded.
 - The JSON Pointer in `$inputs.<name>#/...` is honored (#524).
@@ -170,9 +171,10 @@ In this order:
 2. Runner API review (#78): classify every export of `src/index.ts` as a public building block or internal; remove or `@internal` the latter.
 3. The same review for `parser`, `resolver`, `validator`, and `cli`. Then freeze the API: any later change to a published export is a breaking change and needs a decision.
 4. Switch `release.yml` from `--preid alpha` to `--preid beta`; cut the first beta.
-5. The official petstore workflows (#79, #106) are green against a live petstore at release time.
-6. `usearazzo/website` has a `_reference` page for every package that matches its `src/index.ts`, and its list of missing Arazzo 1.1.0 features is empty except for AsyncAPI.
-7. Drop `--preid` in `release.yml`; cut `1.0.0`; update `.github/SECURITY.md` to the supported `1.x` range.
+5. The SBOMs of `runner` and `cli` list the bundled `swagger-client` (#534), as the security page promises for every runtime dependency.
+6. The official petstore workflows (#79, #106) are green against a live petstore at release time.
+7. `usearazzo/website` has a `_reference` page for every package that matches its `src/index.ts`, and its list of missing Arazzo 1.1.0 features is empty except for AsyncAPI.
+8. Drop `--preid` in `release.yml`; cut `1.0.0`; update `.github/SECURITY.md` to the supported `1.x` range.
 
 ---
 
