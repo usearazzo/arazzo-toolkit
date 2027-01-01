@@ -1,6 +1,6 @@
 ---
 name: sdd-implement-spec
-description: Implement an existing feature spec end-to-end — pick an unprocessed feature spec (one whose `## Phase N — ...` heading in `specs/roadmap.md` does not yet carry the `✅` lifecycle marker), cut a feature branch, walk `plan.md` task groups in order with one primary atomic Conventional-Commits commit per group (plus optional small fix-up commits during verification or pre-push review), run `plan.md`'s Verify group plus every check in `validation.md`, then run a pre-push adversarial review (adversarial-workflow skill, lean profile) over three dimensions (spec-adherence, code-quality, risk-and-robustness) before pushing and opening the PR. The spec is read-only during implementation; if it is wrong or incomplete, the skill stops and surfaces the gap rather than patching the spec mid-flight. Reports implementation, review, and verification results at the end. When `$ARGUMENTS` is empty, enumerates unprocessed specs via AskUserQuestion.
+description: Implement an existing feature spec end-to-end — pick an unprocessed feature spec (one whose `## Phase N — ...` heading in `specs/roadmap.md` does not yet carry the `✅` lifecycle marker), cut a feature branch, walk `plan.md` task groups in order with one primary atomic Conventional-Commits commit per group (plus optional small fix-up commits during verification or pre-push review), run `plan.md`'s Verify group plus every check in `validation.md`, then run the pre-push reviews (adversarial-workflow skill, lean profile, over three dimensions: spec-adherence, code-quality, risk-and-robustness; the built-in code-review in parallel; security-review when needed) before pushing and opening the PR. The spec is read-only during implementation; if it is wrong or incomplete, the skill stops and surfaces the gap rather than patching the spec mid-flight. Reports implementation, review, and verification results at the end. When `$ARGUMENTS` is empty, enumerates unprocessed specs via AskUserQuestion.
 argument-hint: "[phase-number | slug-fragment | spec-dir-path] (optional)"
 metadata:
   internal: true
@@ -197,7 +197,7 @@ After every check passes, `TaskUpdate` the Verify group → `completed` and asse
 
 ## Phase 8 — Pre-push review
 
-After Phase 7 passes and before pushing, run the adversarial review of the branch diff per `.claude/rules/adversarial-review.md`. It fires **before `git push`** (Phase 9) so any fixes can land as cheap fix-up commits on the local branch.
+After Phase 7 passes and before pushing, run the reviews of the branch diff per `.claude/rules/adversarial-review.md`: the adversarial review and the built-in `/code-review` in parallel, and `/security-review` if you judge that the change needs it. They fire **before `git push`** (Phase 9) so any fixes can land as cheap fix-up commits on the local branch.
 
 If the run halts mid-phase (user dismisses the resolve question, tool error during a fix-up commit, etc.), surface the situation per Phase 3's branch-idempotence policy and stop — partial-resume of Phase 8 is out of scope. A re-run starts Phase 8 from scratch on the same branch; the existing per-group commits and any landed fix-ups are preserved.
 
@@ -216,12 +216,12 @@ For very large diffs (≥ ~2000 lines or ≥ ~30 files), pass the commit list, t
 ### Run the review
 
 - **Scope:** the branch diff against `main` (`git diff main...HEAD`), with the commit list.
-- **Dimensions** (D=3) — the shared question for each: *from this lens, is anything in the diff wrong, surprising, missing, or obviously improvable?*
+- **Dimensions** of the adversarial review (D=3) — the shared question for each: *from this lens, is anything in the diff wrong, surprising, missing, or obviously improvable?*
   1. `spec-adherence` — inputs: `specs/<dir>/requirements.md`, `plan.md`, `validation.md`, the commit list, the diff. Look for: groups/tasks in `plan.md` not visible in any commit; commits introducing work outside the spec's scope; deviations from `plan.md`'s prescribed file/line targets without surfacing; the roadmap-completion task missing from its expected group commit (the diff should show ` ✅` appended to the `## Phase N — <Title>` heading in `specs/roadmap.md`).
   2. `code-quality` — inputs: the diff, the commit list, `.claude/rules/karpathy-guidelines.md`, `.claude/rules/git-workflow.md`, `.claude/rules/conventional-commits.md`. Look for: speculative features the spec doesn't require; abstractions for single-use code; error handling for impossible scenarios; "improvements" to adjacent code beyond the change scope; comments explaining WHAT instead of WHY (especially comments referencing the current task / fix / caller); non-atomic commits; CC type/scope that misrepresents the commit's content.
   3. `risk` — inputs: the diff, `specs/tech-stack.md`, and any load-bearing invariants documented in the project's `CLAUDE.md` files (read what is actually present; the skill bakes in no domain knowledge). Look for: security concerns (credential exposure, secrets in logs, injection); validation gaps (edge cases `validation.md` doesn't cover but the diff plausibly hits); regression risks to invariants from `tech-stack.md` or `CLAUDE.md`; performance or scaling concerns (unbounded growth, blocking I/O on hot paths).
-- Map the result into **Blockers / Suggestions / Nits / Unverified** per the rule. Additionally demote out-of-scope findings (changes adjacent to the spec but not within it) to **Suggestions** with an `(out-of-scope, optional)` tag — never silently promote them to blockers, and never silently apply them.
-- If the run fails, follow the rule's failure clause, record `review skipped — <one-line error>` for the Phase 10 report, and continue to Phase 8.5.
+- Merge the results of all reviews into **Blockers / Suggestions / Nits / Unverified** per the rule. Additionally demote out-of-scope findings (changes adjacent to the spec but not within it) to **Suggestions** with an `(out-of-scope, optional)` tag — never silently promote them to blockers, and never silently apply them.
+- If a review fails, follow the rule's failure clause, record which one as `review skipped — <one-line error>` for the Phase 10 report, and continue to Phase 8.5.
 
 ### Resolve
 
@@ -237,7 +237,7 @@ For blockers the user declines to fix, confirm explicitly that you should procee
 After fix-ups:
 
 - Re-run the `validation.md` numbered checks whose covered area intersects the fix-up diff (don't re-run the whole Verify group unless every check is plausibly affected)
-- Do **not** re-launch the review — it fires once per skill run (per the rule); the re-run `validation.md` checks cover the fix-ups.
+- Do **not** re-launch the reviews — each fires once per skill run (per the rule); the re-run `validation.md` checks cover the fix-ups.
 
 `TaskUpdate` the `Pre-push review` task → `completed`.
 
@@ -337,7 +337,8 @@ Return to the user in this shape:
   - `validation.md`: each numbered check + pass/fail
 - **Pre-push review outcome**: one of `clean` (no findings), `findings addressed` (had findings, applied fixes — list their SHAs and what they addressed), or `proceeded over blocker` (had blockers, user accepted as-is — include the one-liner). Suggestions or nits the user declined to apply get one short bullet each as optional follow-ups, not regressions. Append the survived / refuted / no-quorum / unrefuted counts. If the review couldn't run, say `review skipped — <one-line error>` on this line instead.
 - **Deviations from the spec** (if any): the same running list emitted in the PR body's `## Spec deviations` section — tasks that were split or merged, file/line targets that drifted, validation checks that needed clarification, fix-up commits that revealed gaps. Each item is one sentence naming the spec file (`requirements.md` / `plan.md` / `validation.md`), the section, and what changed in practice. If deviations existed, also note that `specs/<date>-<slug>/retrospective.draft.md` was committed on the branch — the reviewer should promote it to `retrospective.md` (edit + rename) or delete before merge.
-- **Next step**: human review on the PR. The spec dir stays as history per the lifecycle rule; the roadmap entry was marked `✅` by the relevant commit in this PR.
+- **Deferred work** (if any): what was found or put off during the run and has no issue or place in `specs/roadmap.md`, one line each. Offer to file an issue, and to add it to the roadmap if the release needs it; do neither unasked.
+- **Next step**: human review on the PR. The spec dir stays as history per the lifecycle rule; the roadmap entry was marked `✅` by the relevant commit in this PR. If it was the last phase of the current goal, say so: `/sdd-new-phase` starts the next goal.
 
 If the run halted before completion, replace the post-completion sections with:
 

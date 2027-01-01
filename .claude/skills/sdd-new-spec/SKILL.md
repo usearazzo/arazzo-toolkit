@@ -52,7 +52,7 @@ After loading, scan `specs/lessons.md` for any lessons that apply to the phase b
 
 ## Phase 1 — Pick a roadmap phase
 
-Parse phases from `specs/roadmap.md` — the `## Phase N — <title>` blocks. Ignore the `Later Phases (Not Yet Planned)` section.
+Parse phases from `specs/roadmap.md` — the `## Phase N — <title>` blocks. Phases under `## Shipped Phases` have shipped: they resolve dependencies but are not candidates. Items under `## Next Goals` are not phases: they need `/sdd-new-phase` first.
 
 For each phase extract: number, title, `**Goal:**`, `**Depends on:**`, `**Priority:**`, and a `completed` flag set when the heading ends with ` ✅` (space + U+2705 checkmark). **Active phases** (no `✅`) are the candidate pool; **completed phases** (✅) are skipped from selection but used to resolve `Depends on:` references.
 
@@ -163,7 +163,7 @@ All three share an H1 of `# Phase <N> <Requirements|Plan|Validation> — <Phase 
 Sections in this order:
 
 - **Scope** — one or two short paragraphs naming what this phase delivers. Written in plain language, informed by the user's Question 1 answer. Not a copy of the roadmap bullet list.
-- **Out of Scope** — explicit exclusions the user confirmed. Empty is allowed — do not invent exclusions.
+- **Out of Scope** — explicit exclusions the user confirmed. An exclusion that is already a later phase or an issue names it. One that is real work and recorded nowhere is listed in the Phase 9 report as a candidate for an issue or the roadmap; this skill creates neither. Empty is allowed — do not invent exclusions.
 - **Decisions** — one `### <Decision Title>` subsection per decision from the user's answers. Body is a short paragraph: what was chosen, why, and any consequence for implementation (alternatives noted if weighed).
 - **Constraints** — load-bearing invariants from `specs/mission.md` and `specs/tech-stack.md` that this phase must preserve. Only what is actually relevant (e.g. cite a specific invariant only when the work touches the surface that depends on it). Do not copy every invariant.
 - **Context** — one to three short paragraphs: why this phase exists now, what it enables, how it fits the roadmap. Cross-reference any relevant package `README.md` section.

@@ -1,7 +1,7 @@
 ---
 name: sdd-new-phase
-description: Append a new active phase to specs/roadmap.md. Parses existing phases (active and ✅-completed) to compute the next stable phase number per the lifecycle rule, grounds the proposal against specs/mission.md and specs/tech-stack.md, groups structured questions (goal, dependencies, priority) via AskUserQuestion, then collects a freeform bullet list for the phase body. Edits specs/roadmap.md in place, then runs the adversarial review (adversarial-workflow skill, lean profile) against the pending change before stopping — committing, pushing, and opening a PR are left to the user. Does not create a feature spec; that is /sdd-new-spec's job.
-argument-hint: "[short title or one-sentence intent] (optional)"
+description: Add a new active phase to specs/roadmap.md, from a ticket under Next Goals or a new idea. Parses existing phases (active and ✅-completed) to compute the next stable phase number per the lifecycle rule, grounds the proposal against specs/mission.md and specs/tech-stack.md, groups structured questions (goal, dependencies, priority) via AskUserQuestion, then collects a freeform bullet list for the phase body. Edits specs/roadmap.md in place, then runs the adversarial review (adversarial-workflow skill, lean profile) against the pending change before stopping — committing, pushing, and opening a PR are left to the user. Does not create a feature spec; that is /sdd-new-spec's job.
+argument-hint: "[short title, one-sentence intent, or issue number] (optional)"
 metadata:
   internal: true
 ---
@@ -17,6 +17,7 @@ The **constitution** (mission / tech-stack / roadmap) already exists in `specs/`
 Argument in `$ARGUMENTS` (optional):
 
 - empty → prompt the user for a one-sentence description of the phase
+- issue number (`#504`) or the text of an item under `## Next Goals` → that item is the starting point for title, goal and bullets; related items may be grouped into the same phase
 - short title or one-sentence intent → used as the starting point for title + goal derivation
 
 ## Hard constraints
@@ -24,7 +25,8 @@ Argument in `$ARGUMENTS` (optional):
 - **Roadmap-only — zero code changes, zero git actions.** This skill never modifies anything outside `specs/roadmap.md`. It does not run `git`, `gh`, or any commit / branch / push / PR commands. The user handles git themselves after reviewing the edit.
 - **Do not renumber existing phases.** Phase numbers are stable identifiers; completed phases stay in the file with a `✅` marker on their heading (per the lifecycle rule in `specs/roadmap.md`). The new phase number is always `max(all existing phase numbers) + 1` — count both active and ✅-completed phases.
 - **Do not create a feature spec.** That is `/sdd-new-spec`'s job.
-- **Do not touch the `## Later Phases (Not Yet Planned)` section** or the trailing `<!-- Only include items here if they are clearly out of current scope. -->` comment. Active phases and the parking lot are distinct.
+- **Do not touch the `## Shipped Phases` section.**
+- **A ticket is in a phase or under `## Next Goals`, never in both.** When a phase takes over an item, remove it from `## Next Goals` in the same edit. Touch no other item.
 - **Do not write to disk before AskUserQuestion completes.** The structured questions lock in decisions that shape the entry; writing early wastes the call.
 - **Ground the phase against `specs/mission.md` and `specs/tech-stack.md`.** If the proposal obviously conflicts with the constitution (outside mission scope, violates a tech-stack invariant), stop and surface the conflict before asking the user to lock decisions.
 - **`Depends on:` must reference real active phases.** If the user names a dependency, it must match a current `## Phase N — Title` in `specs/roadmap.md` (case-insensitive contains match is fine). Typos get corrected; invented names get rejected.
@@ -47,13 +49,17 @@ After loading, scan `specs/lessons.md` for any lessons that apply to the propose
 
 Parse `specs/roadmap.md` to extract:
 
-- Every phase block (`## Phase N — Title`, with or without a trailing `✅`): number, title, goal, `Depends on:`, `Priority:`, and a `completed` flag set when the heading ends with `✅`. Ignore the `## Later Phases (Not Yet Planned)` section.
+- Every phase block (`## Phase N — Title`, with or without a trailing `✅`): number, title, goal, `Depends on:`, `Priority:`, and a `completed` flag set when the heading ends with `✅`. Include the phases under `## Shipped Phases`.
 - **Active phases** are those without `✅`; **completed phases** are those with `✅`. The duplicate-overlap check below runs against active phases only — overlapping with already-shipped work is not a conflict.
 - **Next phase number**: `max(all phase numbers, active and completed) + 1`. Phase numbers never get reused, so completed phases count toward the ceiling.
 
+**Goal check:** the roadmap holds phases for its current goal only (`## Goals`). If the release does not need it at all, suggest a GitHub issue instead and stop. If it belongs to a later goal, say so and ask whether it goes under that goal in `## Next Goals` instead. If yes, add one item there, skip Phases 2 to 5, and report it. The user may still choose a phase.
+
+**Goal switch:** if every phase of the current goal carries `✅`, ask the user whether to make the next goal current. If yes: in `## Goals`, append ` ✅` to the finished goal's line and move `(current)` to the next goal; move the finished phases to `## Shipped Phases`; then propose how to group the new goal's items into phases, in their order, and run Phases 2 to 4 for each group the user confirms. Remove the goal's section from `## Next Goals` once it is empty.
+
 If `$ARGUMENTS` is empty, prompt the user for a one-sentence description of what the phase delivers.
 
-**Duplicate-overlap check:** if the proposal obviously overlaps with an existing active phase (strong keyword overlap with a phase title or goal), surface the overlap to the user and ask whether to proceed anyway, merge into the existing phase, or cancel. Do not silently proceed past an apparent duplicate.
+**Duplicate-overlap check:** if the proposal obviously overlaps with an existing active phase (strong keyword overlap with a phase title or goal), surface the overlap to the user and ask whether to proceed anyway, merge into the existing phase, or cancel. If it matches an item under `## Next Goals`, use that item as the starting point. Do not silently proceed past an apparent duplicate.
 
 **Constitution-conflict check:** reason briefly about whether the proposal fits within the project's mission scope and tech-stack invariants. If there is an obvious conflict (proposes a capability outside the mission; proposes a runtime dependency the tech-stack forbids; violates a load-bearing constraint named in `specs/tech-stack.md`), surface it and pause. If there is no obvious conflict, proceed silently — do not pad the response with "nothing conflicts" noise.
 
@@ -84,7 +90,9 @@ Ask the user a single freeform question:
 
 > Now describe the phase body — the concrete bullets that define "shippable". Each bullet should be one change (file, module, route, migration, test, doc, etc.). Freeform; I'll format them.
 
-Parse their response into bullets (one per line, `- ` prefix). Do not invent bullets; keep only what the user wrote. Light formatting is fine (normalize leading dashes, capitalization, trailing punctuation); content changes are not.
+When the phase comes from items under `## Next Goals`, show them as the draft bullets and ask what to change.
+
+Parse their response into bullets (one per line, `- ` prefix). Do not invent bullets; keep only what the user wrote or confirmed. Light formatting is fine (normalize leading dashes, capitalization, trailing punctuation); content changes are not.
 
 If the response is fewer than three bullets, ask once: "A phase usually lists at least three concrete tasks — anything to add, or is this intentionally small?" Accept a short phase if the user confirms.
 
@@ -94,11 +102,11 @@ If the user clearly typed a paragraph of prose rather than bullets, split it int
 
 Edit `specs/roadmap.md` to insert the new phase. **Insertion rules:**
 
-- Phase blocks (active and ✅-completed alike) are separated from the `## Later Phases (Not Yet Planned)` section by a `---` horizontal rule.
-- Insert the new block **immediately before the `---` that precedes `## Later Phases`** — after the last existing phase block, regardless of whether the trailing phase is active or completed. Phase numbers are sequential by number, not by status.
+- The phases of the current goal are separated from `## Next Goals` by a `---` horizontal rule. Without that section, the rule before `## Shipped Phases` takes its place.
+- The position in the file is the priority. Insert the new block **immediately before the `---` that precedes `## Next Goals`**, unless the user names an earlier place. The number is the next free one wherever the block goes.
 - Separate the new block from the previous phase with a single blank line; match the existing file's spacing.
 - Do not renumber any existing phase. Do not strip `✅` markers from completed phases.
-- Do not edit the `## Later Phases (Not Yet Planned)` section or the trailing HTML comment.
+- Do not edit the `## Shipped Phases` section.
 
 **Block format** — match existing phases exactly:
 
@@ -122,9 +130,9 @@ If `Depends on:` is `none`, follow an existing example like `none (self-containe
 
 Immediately after the `specs/roadmap.md` edit lands, run the adversarial review per `.claude/rules/adversarial-review.md`.
 
-- **Scope:** the working-tree diff of `specs/roadmap.md` (`git diff specs/roadmap.md`) — only the new phase block is under review.
+- **Scope:** the working-tree diff of `specs/roadmap.md` (`git diff specs/roadmap.md`) — only the new phase blocks and the items moved are under review.
 - **Dimensions** (D=2):
-  1. `structure` — the block follows the roadmap's format and lifecycle rule: phase number is the next stable number, heading shape `## Phase N — Title`, `Depends on:` names phases that exist, no edits to other phases.
+  1. `structure` — the block follows the roadmap's format and lifecycle rule: phase number is the next stable number, heading shape `## Phase N — Title`, `Depends on:` names phases that exist, no edits to other phases, and no ticket is in two places or lost.
   2. `grounding` — every claim in the block is consistent with `specs/mission.md` and `specs/tech-stack.md`, and the phase is a shippable, independently reviewable slice that does not duplicate or contradict an existing phase.
 - Do not skip or defer this step; it is part of the skill's contract.
 - Surface the mapped findings in your response; do not summarize them away.
@@ -136,7 +144,7 @@ Immediately after the `specs/roadmap.md` edit lands, run the adversarial review 
 Return to the user in a few lines:
 
 - Phase number and title that were added
-- File edited: `specs/roadmap.md`
+- File edited: `specs/roadmap.md`, with the items that were moved or added
 - **Review outcome:** a one-line verdict from Phase 5 — `clean` (no blockers, no suggestions), `suggestions available` (the review surfaced optional improvements), or `blocker` (a surviving `blocking` finding that should be fixed before commit). Append the survived / refuted / no-quorum / unrefuted counts. If Phase 5's invocation failed, say so here instead (`review skipped — <one-line error>`).
 - **Actionable suggestions from the review** (only if the outcome was `suggestions available` or `blocker`): a short bulleted list of the concrete fix offers Phase 5 surfaced, each a single line the user can accept or decline. Do not repeat the full review body — it was already printed verbatim in Phase 5.
 - Next steps (user-driven — this skill does not do them):

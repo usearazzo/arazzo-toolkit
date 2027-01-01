@@ -29,10 +29,17 @@ use the appropriate normal priority. Only `(blocker)` implies a release gate for
 other levels express relative queue position.
 
 **Lifecycle:** when a phase ships, append ` ✅` (a single space followed by the U+2705 checkmark)
-to its `## Phase N — Title` heading and leave the rest of the block in place — do not delete or
-renumber. The leading space is load-bearing — completion-verify steps `grep -F` for the exact
+to its `## Phase N — Title` heading — do not delete or renumber. A shipped phase may later be
+shortened to its goal and moved to Shipped Phases. The leading space is load-bearing — completion-verify steps `grep -F` for the exact
 ` ✅` suffix. Phase numbers are stable identifiers; completed phases stay in the file as
 history. New work takes the next number after the largest existing phase.
+
+## Goals
+
+1. **[GOAL_1] (current):** [what is true when it is reached]
+2. **[GOAL_2]:** [what is true when it is reached]
+
+Only the current goal has phases here. The work of later goals is under Next Goals.
 
 ## Phase 1 — [FOUNDATION_PHASE_NAME]
 
@@ -134,10 +141,16 @@ history. New work takes the next number after the largest existing phase.
 - [improve validation and resilience]
 - [add logging / observability]
 
-## Later Phases (Not Yet Planned)
+---
 
-- [FUTURE_CAPABILITY_1]
-- [FUTURE_CAPABILITY_2]
-- [FUTURE_CAPABILITY_3]
+## Next Goals
 
-<!-- Only include items here if they are clearly out of current scope. -->
+### [GOAL_2]
+
+- [ticket or task]
+
+---
+
+## Shipped Phases
+
+<!-- Shipped phases move here: heading with ✅ and the goal. -->
