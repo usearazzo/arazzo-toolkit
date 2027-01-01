@@ -21,11 +21,11 @@ When a goal is finished, the next one becomes the current one and its tickets ar
 
 ## How It Works
 
-**Order.** The position in this file is the priority. Phase 16 waits for other packages to be released; if they are not ready after Phase 15, Phase 17 starts in the meantime.
+**Order.** The position in this file is the priority. Phase 16 waits for other packages to be released; if they are not ready after Phase 27, Phase 17 starts in the meantime.
 
 **Security is part of every change.** A pull request that touches requests, output, or events checks that no credential or secret input reaches another host, a log, or an observer, and adds a test where it could. A leak found along the way goes ahead of the phase in progress.
 
-**Delivery.** A phase groups related tickets that are finished together. Each ticket gets its own pull request, so that it has its own squash commit, changelog line, and issue to close; tickets that share the same code share one (#104 and #112, and probably #518 and #526). Phases 19 to 23 start with a feature spec, since they add behavior or share a design between tickets. The others are worked on straight from their tickets, which already hold the problem and the decision.
+**Delivery.** A phase groups related tickets that are finished together. Each ticket gets its own pull request, so that it has its own squash commit, changelog line, and issue to close; tickets that share the same code share one (#104 and #112, and probably #518 and #526). Phase 27 and Phases 19 to 23 start with a feature spec, since they add behavior or share a design between tickets. The others are worked on straight from their tickets, which already hold the problem and the decision. So are #483 and OAI/Arazzo-Specification#711 in Phase 19, which share nothing with its spec.
 
 **Priority values:** `High`, `Medium–High`, `Medium`. `(blocker)` is appended only when a phase fixes a gap that makes the system unsafe for its current intended use. Nothing in this roadmap carries `(blocker)` today.
 
@@ -33,16 +33,26 @@ When a goal is finished, the next one becomes the current one and its tickets ar
 
 ## Phase 15 — Credentials stay where they belong
 
-**Goal:** secrets do not reach another host, a CI log, or an observer.  
+**Goal:** an API key does not follow a redirect, and the CLI does not print inputs it refuses.  
 **Depends on:** none  
 **Priority:** High
 
-In this order; a release follows the first two, since the website already makes these promises.
+In this order; a release follows, since the website already makes these promises.
 
 - A repeated `--inputs` is reported without its value (#502).
 - A request that carries an API key from `securities` in a custom header stops with a clear error on any redirect, unless the user allows it (#504). The runner never follows redirects itself. Breaking, so before 1.0.0.
+
+## Phase 27 — Secret inputs stay secret
+
+**Goal:** a secret input does not reach another host, a CI log, or an observer, in any workflow of a run.  
+**Depends on:** Phase 15  
+**Priority:** High
+
+Both items need the same answer: how the runner knows that a value is secret.
+
 - Secret inputs are masked by value in every workflow a run enters, without adding them to any event (#419).
-- After #419, which tells the runner which values are secret: a secret input sent in a header through a parameter does not follow a redirect to another host either. The #504 fix covers only credentials set through `securities`.
+- A secret input sent in a header through a parameter does not follow a redirect to another host either. The #504 fix covers only credentials set through `securities`.
+- To settle in the spec: where the secret values are kept; a secret inside a longer value (`Bearer ...`) or encoded; whether a value stays secret when one workflow passes it to another; very short secrets, which would mask harmless text.
 
 ## Phase 16 — Runtime expression parser 4.x
 
