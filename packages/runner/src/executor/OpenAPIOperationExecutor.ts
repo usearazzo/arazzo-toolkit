@@ -214,6 +214,12 @@ export interface OpenAPIOperationExecuteOptions {
    * Only the schemes the operation requires are applied, each where its
    * scheme says (header, query or cookie); an operation with an empty
    * `security` gets none.
+   *
+   * A request that carries an API key from here in a cookie, or in a header
+   * other than `Authorization`, is not redirected, as the key would be sent to
+   * the new address too: a redirect throws a {@link ClientError} that names the
+   * address. Setting `request.redirect` in a {@link RequestInterceptor}
+   * overrules this, and `'follow'` allows the redirect.
    */
   readonly securities?: OpenAPIOperationSecurities;
   readonly signal?: AbortSignal;

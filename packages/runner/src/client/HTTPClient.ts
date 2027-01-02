@@ -12,6 +12,8 @@ import type OpenAPIOperationRequest from './OpenAPIOperationRequest.ts';
  * - throw (or reject) only on transport failure — the executor wraps the
  *   error as a `ClientError`;
  * - honor `request.signal` when present;
+ * - honor `request.redirect` when present: a client that follows a redirect in
+ *   spite of `'manual'` sends the API key of the request to the new address;
  * - encode a `FormData` body as `multipart/form-data` and set the
  *   `Content-Type` with its boundary, as `fetch` does — the executor removes
  *   the request's own multipart `Content-Type` for such a body, since only the
