@@ -41,6 +41,7 @@ In this order; a release follows, since the website already makes these promises
 
 - A repeated `--inputs` is reported without its value (#502).
 - A request that carries an API key from `securities` in a custom header stops with a clear error on any redirect, unless the user allows it (#504). The runner never follows redirects itself. Breaking, so before 1.0.0.
+- With the release, the security page on the website names the `swagger-client` bundled into the runner among the limits of the SBOM, and its command for the SBOM pins `--signer-workflow`. #534 later adds the copy to the SBOM itself.
 
 ## Phase 16 — Secret inputs stay secret
 
@@ -51,19 +52,19 @@ In this order; a release follows, since the website already makes these promises
 Both items need the same answer: how the runner knows that a value is secret.
 
 - Secret inputs are masked by value in every workflow a run enters, without adding them to any event (#419).
-- A secret input sent in a header through a parameter does not follow a redirect to another host either. The #504 fix covers only credentials set through `securities`.
+- A secret input sent in a header through a parameter does not follow a redirect to another host either. The #504 fix covers only credentials set through `securities`. It gets its ticket when the spec is written.
 - To settle in the spec: where the secret values are kept; a secret inside a longer value (`Bearer ...`) or encoded; whether a value stays secret when one workflow passes it to another; very short secrets, which would mask harmless text.
 
 ## Phase 17 — Runtime expression parser 4.x
 
-**Goal:** the validator and the runner move to one new grammar together (#497).  
+**Goal:** the validator and the runner move to one new grammar together (#536).  
 **Depends on:** none (waits for releases of `@swaggerexpert/arazzo-criterion`, ApiDOM, and `@speclynx/api-languageservice`)  
 **Priority:** High
 
 - Before the upstream releases, compare the `$components` grammar of Arazzo 1.0.1 and 1.1.0: the parser rejects `$components.inputs.<name>`, which the 1.0.1 grammar seems to allow. A grammar change goes into the same releases.
 - The same `api-languageservice` release brings the rules Phase 25 needs: an unsupported Arazzo 1.x version (#423), an empty `successCriteria` list, and references to steps that have not run yet (#197).
 - Upstream first: `arazzo-criterion` and ApiDOM in parallel, then `api-languageservice` on the new ApiDOM, each on `@swaggerexpert/arazzo-runtime-expression` 4.0.2 or later.
-- Then the toolkit, in one PR. Moving earlier would ship two grammars. It rejects some expressions that run today, so it is a breaking change that the validator and the runner make together, before 1.0.0.
+- Then the toolkit, in one PR. Until then #536, Dependabot's update, stays open although its checks pass: moving earlier would ship two grammars. It rejects some expressions that run today, so it is a breaking change that the validator and the runner make together, before 1.0.0.
 
 ## Phase 18 — Requests carry the data the document describes
 
