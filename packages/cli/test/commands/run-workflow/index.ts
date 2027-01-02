@@ -2605,6 +2605,22 @@ workflows:
       });
     }
 
+    for (const option of ['--server', '--config']) {
+      it(`should not print the option that ${option} without a value takes as one`, async function () {
+        const { stdout, stderr, code } = await run([
+          document,
+          '-w',
+          'adoptPet',
+          option,
+          '--inputs={"password":"hunter2"}',
+        ]);
+        expect(code).to.equal(2);
+        expect(stdout).to.equal('');
+        expect(stderr).to.include(`${option} needs a value`);
+        expect(stderr).to.not.include('hunter2');
+      });
+    }
+
     it('should report an unknown option before the command name by its name only', async function () {
       const { stdout, stderr, code } = await runProgram([
         '--input={"password":"hunter2"}',
