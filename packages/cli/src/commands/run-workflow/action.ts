@@ -20,8 +20,9 @@ import { readServers, uncoveredSources, withServers } from './servers.ts';
 import { sanitize, sanitizeLine } from '../../terminal.ts';
 
 export interface RunWorkflowActionOptions {
-  workflowId?: string;
-  inputs?: string;
+  // every value given, of which there can be one only
+  workflowId?: string[];
+  inputs?: string[];
   server?: string[];
   // --no-validate-inputs, under the name commander derives from the flag
   validateInputs?: boolean;
@@ -130,6 +131,22 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     process.stderr.write(`${masking.text(sanitize(text))}\n`);
   };
 
+  // given at most once: making them repeatable later (several workflows, merged inputs)
+  // then breaks nobody, while "the last one wins" turning into something else would
+  const { workflowId: workflowIdValues = [], inputs: inputsValues = [] } = opts;
+  for (const [name, values] of [
+    ['--workflow-id', workflowIdValues],
+    ['--inputs', inputsValues],
+  ] as const) {
+    if (values.length > 1) {
+      writeError(`Error: ${name} can be given only once`);
+      process.exitCode = COULD_NOT_RUN;
+      return;
+    }
+  }
+  const [workflowId] = workflowIdValues;
+  const [inputsValue] = inputsValues;
+
   let outputs: FormatOutputs;
   try {
     outputs = new FormatOutputs(opts.format ?? [], {
@@ -137,7 +154,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
       defaultFormat,
       reads: {
         document,
-        inputs: opts.inputs?.trimStart().startsWith('{') ? undefined : opts.inputs,
+        inputs: inputsValue?.trimStart().startsWith('{') ? undefined : inputsValue,
         config: opts.config,
       },
       onFailure: (message) => writeError(`Error: ${message}`),
@@ -196,7 +213,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     if (masked) masking = new Masking({ executeOptions });
     const inputs = mergeDeepRight(
       execute.inputs ?? {},
-      opts.inputs === undefined ? {} : readInputs(opts.inputs),
+      inputsValue === undefined ? {} : readInputs(inputsValue),
     ) as Record<string, unknown>;
 
     runnerModule = await import('@usearazzo/runner');
@@ -240,7 +257,6 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
     });
     signal.throwIfAborted();
     // checked once the document has loaded, so the error can list its workflows
-    const { workflowId } = opts;
     if (workflowId === undefined) {
       writeError('Error: a workflow id is required: give it with --workflow-id');
       writeError(workflowIds(runner));
@@ -310,7 +326,7 @@ const action = async (document: string, opts: RunWorkflowActionOptions): Promise
         runnerModule &&
         error instanceof runnerModule.ExecutionError &&
         error.reason === runnerModule.ExecutionError.WorkflowNotFound &&
-        !runner.document.workflowIndex.has(opts.workflowId ?? '')
+        !runner.document.workflowIndex.has(workflowId ?? '')
       ) {
         writeError(workflowIds(runner));
       }

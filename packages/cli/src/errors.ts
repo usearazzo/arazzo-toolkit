@@ -1,4 +1,4 @@
-import type { CommanderError } from 'commander';
+import { Command, type CommanderError, type Option } from 'commander';
 
 // how a command fails: what it says, and the code it exits with
 
@@ -35,3 +35,33 @@ export const COULD_NOT_RUN = 2;
 // not inherit it.
 export const exitOnUsageError = (error: CommanderError): never =>
   process.exit(error.exitCode === 0 ? SUCCEEDED : COULD_NOT_RUN);
+
+// commander's own method, which its typings do not declare: the override is written
+// against commander 14, and the `unknown option` tests of run-workflow pin it
+const { unknownOption } = Command.prototype as unknown as {
+  unknownOption: (this: Command, flag: string) => void;
+};
+
+// the options a command accepts, those of the commands above it and --help included
+const acceptedOptions = (command: Command | null): Option[] =>
+  command === null
+    ? []
+    : [...command.createHelp().visibleOptions(command), ...acceptedOptions(command.parent)];
+
+// an unknown option is reported by its name only: commander repeats the whole argument,
+// and the text joined to the name (--input='{"password":"..."}') can hold secrets. Set as
+// the unknownOption of a command, and on each one, as it is not inherited.
+export function unknownOptionByName(this: Command, flag: string): void {
+  const [name] = /^(?:--[a-z\d-]*|-[a-z\d]?)/i.exec(flag) ?? [''];
+  const option = acceptedOptions(this).find(({ long }) => name === long);
+  if (option === undefined) {
+    unknownOption.call(this, name);
+    return;
+  }
+  // the name is right, so what is wrong is the text joined to it
+  const message =
+    option.required || option.optional
+      ? `unknown option '${name}' with text joined to its name`
+      : `option '${name}' takes no value`;
+  this.error(`error: ${message}`, { code: 'commander.unknownOption' });
+}

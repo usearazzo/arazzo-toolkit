@@ -94,6 +94,12 @@ export const loadConfig = async ({
   config: configPath,
   allowJsConfig = true,
 }: LoadConfigOptions = {}): Promise<Config> => {
+  // the next option, taken as the value left out: not quoted, as it can hold the inputs
+  if (configPath?.startsWith('-')) {
+    throw new Error(
+      '--config needs a value: an option follows it (a file whose name starts with "-" is given as ./{name})',
+    );
+  }
   const jsConfigAllowed = isJsConfigOnByEnv() && allowJsConfig;
   const absPath = configPath !== undefined ? path.resolve(configPath) : discover(jsConfigAllowed);
 

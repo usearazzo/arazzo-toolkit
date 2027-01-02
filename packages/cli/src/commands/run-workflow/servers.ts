@@ -34,6 +34,10 @@ export const readServers = (
     const server: ServerOption = isNamed
       ? { source: name, url: value.slice(name.length + 1) }
       : { url: value };
+    // the next option, taken as the value left out: not quoted, as it can hold the inputs
+    if (!isNamed && value.startsWith('-')) {
+      throw new Error('--server needs a value: an option follows it');
+    }
     // not parsed: it can be the template of a server the description declares
     if (isNamed && !isHTTP(server.url)) {
       throw new Error(`--server "${value}" needs an HTTP(S) URL`);

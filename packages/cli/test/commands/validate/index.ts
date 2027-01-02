@@ -1057,5 +1057,15 @@ describe('usearazzo validate', function () {
       expect(code).to.equal(2);
       expect(stderr).to.include('unknown option');
     });
+
+    it('should report an unknown option by its name only', async function () {
+      const { stderr, code } = await runExpectFailure([
+        validYAML,
+        '--inputs={"password":"hunter2"}',
+      ]);
+      expect(code).to.equal(2);
+      expect(stderr).to.include("unknown option '--inputs'");
+      expect(stderr).to.not.include('hunter2');
+    });
   });
 });
