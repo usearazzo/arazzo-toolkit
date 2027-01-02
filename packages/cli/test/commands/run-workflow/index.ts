@@ -2591,6 +2591,7 @@ workflows:
         error: "error: unknown option '--inputs' with text joined to its name\n",
       },
       { arg: '-zhunter2', error: "error: unknown option '-z'\n" },
+      { arg: '-help', error: "error: unknown option '-h'\n" },
       { arg: '-\u001b[31mhunter2', error: "error: unknown option '-'\n" },
       { arg: '--verbose=hunter2', error: "error: option '--verbose' takes no value\n" },
       { arg: '--no-color=hunter2', error: "error: option '--no-color' takes no value\n" },

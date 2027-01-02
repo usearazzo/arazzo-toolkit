@@ -53,7 +53,7 @@ const acceptedOptions = (command: Command | null): Option[] =>
 // the unknownOption of a command, and on each one, as it is not inherited.
 export function unknownOptionByName(this: Command, flag: string): void {
   const [name] = /^(?:--[a-z\d-]*|-[a-z\d]?)/i.exec(flag) ?? [''];
-  const option = acceptedOptions(this).find(({ long, short }) => name === long || name === short);
+  const option = acceptedOptions(this).find(({ long }) => name === long);
   if (option === undefined) {
     unknownOption.call(this, name);
     return;

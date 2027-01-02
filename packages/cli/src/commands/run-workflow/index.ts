@@ -8,7 +8,8 @@ import action from './action.ts';
 import { defaultFormat, formatChoices } from './formatters/index.ts';
 
 // every value of an option, for the action to check: commander would print a value
-// refused here, secrets included
+// refused here, secrets included. Those of --server are taken apart once the document
+// has loaded and its source descriptions are known
 const collect = (value: string, previous: readonly string[] = []): string[] => [...previous, value];
 
 const command = new Command('run-workflow');
