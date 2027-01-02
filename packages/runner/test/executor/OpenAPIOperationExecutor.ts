@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import { assert } from 'chai';
@@ -15,6 +16,8 @@ import {
   ClientError,
   type HTTPClient,
   type OpenAPIOperationRequest,
+  type OpenAPIOperationExecuteOptionsBag,
+  type RequestInterceptor,
   type OpenAPIOperationExecutorOptions,
   type RequestContext,
   type OpenAPIOperationLocator,
@@ -1471,6 +1474,232 @@ describe('OpenAPIOperationExecutor', function () {
         'OpenAPI operation response could not be read',
       );
     });
+  });
+
+  context('redirects', function () {
+    const key = 'api-key-secret';
+    const securities = { authorized: { headerKey: key } };
+    const elsewhere = 'https://other.example/moved';
+    let document: OpenAPIDocument;
+
+    const redirectTo = (address: string, status = 302): Response =>
+      new Response(null, { status, headers: { location: address } });
+
+    /**
+     * Asserts that a request was refused after it was sent once, with an error that
+     * says how to allow the redirect and keeps the key to itself.
+     */
+    const refuses = async (
+      operationId: string,
+      respond: () => Response,
+      options: OpenAPIOperationExecuteOptionsBag = { securities },
+      owner = document,
+    ): Promise<ClientError> => {
+      const { executor, requests } = makeExecutor({ respond });
+      const target = locatorFor(owner, operationId);
+
+      const error = (await rejects(executor.execute(target, options), ClientError)) as ClientError;
+
+      assert.lengthOf(requests, 1);
+      assert.strictEqual(requests[0].redirect, 'manual');
+      assert.strictEqual(error.operationPath, target.jsonPointer);
+      assert.strictEqual(error.uri, owner.uri);
+      assert.include(error.message, "request.redirect = 'follow'");
+      assert.notInclude(error.message, key);
+      return error;
+    };
+
+    /**
+     * Asserts that a request was sent once with the given redirect mode, and that
+     * its response was handed back.
+     */
+    const resolves = async (
+      operationId: string,
+      respond: () => Response,
+      options: OpenAPIOperationExecuteOptionsBag,
+      redirect: string | undefined,
+    ): Promise<void> => {
+      const { executor, requests } = makeExecutor({ respond });
+
+      const response = await executor.execute(locatorFor(document, operationId), options);
+
+      assert.strictEqual(response.status, respond().status);
+      assert.lengthOf(requests, 1);
+      assert.strictEqual(requests[0].redirect, redirect);
+    };
+
+    before(async function () {
+      document = (await new DocumentRegistry().acquire(
+        path.join(fixturesPath, 'api-key-redirects.openapi-3-0.yaml'),
+      )) as OpenAPIDocument;
+    });
+
+    context('given an API key from securities in a header', function () {
+      for (const status of [301, 302, 303, 307, 308]) {
+        specify(`should refuse a ${status} to another host`, async function () {
+          const { message } = await refuses('header', () => redirectTo(elsewhere, status));
+
+          assert.include(message, `"${elsewhere}"`);
+        });
+      }
+
+      specify('should refuse a redirect to the same host', async function () {
+        const address = 'https://api.example.com/v1/header/';
+
+        const { message } = await refuses('header', () => redirectTo(address));
+
+        assert.include(message, `"${address}"`);
+      });
+
+      specify('should resolve a relative address against that of the request', async function () {
+        const { message } = await refuses('header', () => redirectTo('moved'));
+
+        assert.include(message, '"https://api.example.com/v1/moved"');
+      });
+
+      specify('should name the address without its secrets', async function () {
+        const { message } = await refuses('header', () =>
+          redirectTo('https://user:pass@other.example/a?token=t#f'),
+        );
+
+        assert.include(message, '"https://other.example/a"');
+        for (const secret of ['user', 'pass', 'token=t', '#f']) assert.notInclude(message, secret);
+      });
+
+      specify('should name no address when it cannot be read', async function () {
+        const { message } = await refuses('header', () => redirectTo('http://['));
+
+        assert.notInclude(message, 'http:');
+      });
+
+      specify('should cancel the body of the redirect', async function () {
+        let cancelled = false;
+        const body = new ReadableStream({
+          cancel() {
+            cancelled = true;
+          },
+        });
+
+        await refuses(
+          'header',
+          () => new Response(body, { status: 302, headers: { location: elsewhere } }),
+        );
+
+        assert.isTrue(cancelled);
+      });
+
+      specify('should refuse when the body is a Node.js stream', async function () {
+        await refuses('header', () =>
+          // as the Response of node-fetch has it
+          Object.defineProperty(redirectTo(elsewhere), 'body', { value: Readable.from(['moved']) }),
+        );
+      });
+
+      specify('should refuse the opaque redirect of a browser', async function () {
+        const { message } = await refuses('header', () =>
+          // what fetch resolves with there; no Response can be constructed like it
+          Object.defineProperties(new Response(null), {
+            type: { value: 'opaqueredirect' },
+            status: { value: 0 },
+          }),
+        );
+
+        assert.notInclude(message, 'http');
+      });
+
+      for (const [name, respond] of [
+        ['a 304', () => new Response(null, { status: 304 })],
+        ['a 300', () => redirectTo(elsewhere, 300)],
+        ['a 302 without Location', () => new Response(null, { status: 302 })],
+        ['a 200', () => jsonResponse([])],
+      ] as const) {
+        specify(`should hand back ${name}`, async function () {
+          await resolves('header', respond, { securities }, 'manual');
+        });
+      }
+
+      for (const redirect of ['follow', 'manual', 'error']) {
+        specify(`should leave redirect: '${redirect}' of an interceptor alone`, async function () {
+          const requestInterceptor: RequestInterceptor = (request) => {
+            request.redirect = redirect;
+          };
+
+          await resolves(
+            'header',
+            () => redirectTo(elsewhere),
+            { securities, requestInterceptor },
+            redirect,
+          );
+        });
+      }
+
+      specify('should refuse every time when an interceptor reuses its request', async function () {
+        const reused: OpenAPIOperationRequest = {
+          url: 'https://api.example.com/v1/header',
+          method: 'GET',
+          headers: {},
+        };
+        const options = { securities, requestInterceptor: () => reused };
+
+        await refuses('header', () => redirectTo(elsewhere), options);
+        await refuses('header', () => redirectTo(elsewhere), options);
+      });
+
+      specify('should refuse when only the document requires the key', async function () {
+        await refuses('inherited', () => redirectTo(elsewhere));
+      });
+
+      specify('should refuse when the key is one of several credentials', async function () {
+        await refuses('several', () => redirectTo(elsewhere), {
+          securities: { authorized: { bearer: 'token', headerKey: key } },
+        });
+      });
+
+      context('given OpenAPI 2.0', function () {
+        let swagger: OpenAPIDocument;
+
+        before(async function () {
+          swagger = (await new DocumentRegistry().acquire(
+            path.join(fixturesPath, 'api-key-redirects.openapi-2-0.yaml'),
+          )) as OpenAPIDocument;
+        });
+
+        specify('should refuse', async function () {
+          await refuses('header', () => redirectTo(elsewhere), { securities }, swagger);
+        });
+
+        specify('should refuse when `in` is mistyped, as the key is sent', async function () {
+          const options = { securities: { authorized: { mistypedKey: key } } };
+
+          await refuses('mistyped', () => redirectTo(elsewhere), options, swagger);
+        });
+      });
+    });
+
+    specify('should refuse for an API key from securities in a cookie', async function () {
+      await refuses('cookie', () => redirectTo(elsewhere), {
+        securities: { authorized: { cookieKey: key } },
+      });
+    });
+
+    for (const [name, operationId, options] of [
+      ['an operation without security', 'public', { securities }],
+      ['an operation that requires another scheme', 'bearer', { securities }],
+      ['an empty key', 'header', { securities: { authorized: { headerKey: '' } } }],
+      ['a key missing from securities', 'header', { securities: { authorized: { bearer: key } } }],
+      [
+        'an API key sent as Authorization',
+        'authorization',
+        { securities: { authorized: { authorizationKey: key } } },
+      ],
+      ['an API key in the query', 'query', { securities: { authorized: { queryKey: key } } }],
+      ['a bearer token', 'bearer', { securities: { authorized: { bearer: key } } }],
+      ['a key given as a parameter', 'header', { parameters: { 'header.X-Api-Key': key } }],
+    ] as const) {
+      specify(`should leave the redirect to the client for ${name}`, async function () {
+        await resolves(operationId, () => redirectTo(elsewhere), options, undefined);
+      });
+    }
   });
 
   context('request interceptors and capture', function () {

@@ -1,0 +1,92 @@
+openapi: 3.0.3
+info:
+  title: Operations that need an API key, in every place one can be
+  version: 1.0.0
+servers:
+  - url: https://api.example.com/v1
+security:
+  - headerKey: []
+components:
+  securitySchemes:
+    headerKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+    cookieKey:
+      type: apiKey
+      in: cookie
+      name: api_key
+    queryKey:
+      type: apiKey
+      in: query
+      name: api_key
+    authorizationKey:
+      type: apiKey
+      in: header
+      name: Authorization
+    bearer:
+      type: http
+      scheme: bearer
+paths:
+  /header:
+    get:
+      operationId: header
+      security:
+        - headerKey: []
+      responses:
+        '200':
+          description: ok
+  /inherited:
+    get:
+      operationId: inherited
+      responses:
+        '200':
+          description: ok
+  /public:
+    get:
+      operationId: public
+      security: []
+      responses:
+        '200':
+          description: ok
+  /cookie:
+    get:
+      operationId: cookie
+      security:
+        - cookieKey: []
+      responses:
+        '200':
+          description: ok
+  /query:
+    get:
+      operationId: query
+      security:
+        - queryKey: []
+      responses:
+        '200':
+          description: ok
+  /authorization:
+    get:
+      operationId: authorization
+      security:
+        - authorizationKey: []
+      responses:
+        '200':
+          description: ok
+  /several:
+    get:
+      operationId: several
+      security:
+        - bearer: []
+        - headerKey: []
+      responses:
+        '200':
+          description: ok
+  /bearer:
+    get:
+      operationId: bearer
+      security:
+        - bearer: []
+      responses:
+        '200':
+          description: ok

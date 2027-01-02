@@ -1545,6 +1545,33 @@ workflows:
       });
     }
 
+    it('should not follow a redirect with an API key', async function () {
+      const moved = http.createServer((_req, res) => {
+        res.writeHead(302, { location: '/moved?token=t0ken' }).end();
+      });
+      await withTmpDir(async (dir) => {
+        const authorized = { header: headerSecret };
+        fs.writeFileSync(
+          path.join(dir, 'usearazzo.config.mjs'),
+          `export default ${JSON.stringify({
+            runner: { execute: { executeOptions: { echo: { securities: { authorized } } } } },
+          })};`,
+        );
+        await withServer(moved, async (origin) => {
+          const { stdout, stderr, code } = await run(
+            [credentials, '-w', 'echo', '--server', origin],
+            dir,
+          );
+          expect(code).to.equal(2);
+          expect(stderr).to.include(`redirected to "${origin}/moved"`);
+          for (const output of [stdout, stderr]) {
+            expect(output).to.not.include('t0ken');
+            expect(output).to.not.include('cust0mer');
+          }
+        });
+      });
+    });
+
     it('should be masked on stderr too', async function () {
       await withTmpDir(async (dir) => {
         fs.writeFileSync(

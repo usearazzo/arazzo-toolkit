@@ -31,7 +31,7 @@ When a goal is finished, the next one becomes the current one and its tickets ar
 
 **Lifecycle:** the pull request that finishes a phase appends ` ✅` (a single space followed by the U+2705 checkmark) to its `## Phase N — Title` heading. The leading space is load-bearing — completion-verify steps `grep -F` for the exact ` ✅` suffix. Phase numbers are stable identifiers: never renumbered, never reused. A shipped phase may later be shortened to its goal and moved to Shipped Phases, since the feature specs and the git history keep the details. New work takes the next number after the largest existing phase, wherever in the order it is placed.
 
-## Phase 15 — Credentials stay where they belong
+## Phase 15 — Credentials stay where they belong ✅
 
 **Goal:** an API key does not follow a redirect, and the CLI does not print inputs it refuses.  
 **Depends on:** none  
