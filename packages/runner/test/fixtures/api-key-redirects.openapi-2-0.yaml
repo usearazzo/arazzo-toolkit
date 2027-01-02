@@ -11,12 +11,24 @@ securityDefinitions:
     type: apiKey
     in: header
     name: X-Api-Key
+  mistypedKey:
+    type: apiKey
+    in: Header
+    name: X-Api-Key
 paths:
   /header:
     get:
       operationId: header
       security:
         - headerKey: []
+      responses:
+        '200':
+          description: ok
+  /mistyped:
+    get:
+      operationId: mistyped
+      security:
+        - mistypedKey: []
       responses:
         '200':
           description: ok

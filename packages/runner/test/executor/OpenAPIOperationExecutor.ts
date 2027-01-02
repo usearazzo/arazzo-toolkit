@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import { assert } from 'chai';
@@ -1587,6 +1588,13 @@ describe('OpenAPIOperationExecutor', function () {
         assert.isTrue(cancelled);
       });
 
+      specify('should refuse when the body is a Node.js stream', async function () {
+        await refuses('header', () =>
+          // as the Response of node-fetch has it
+          Object.defineProperty(redirectTo(elsewhere), 'body', { value: Readable.from(['moved']) }),
+        );
+      });
+
       specify('should refuse the opaque redirect of a browser', async function () {
         const { message } = await refuses('header', () =>
           // what fetch resolves with there; no Response can be constructed like it
@@ -1641,12 +1649,30 @@ describe('OpenAPIOperationExecutor', function () {
         await refuses('inherited', () => redirectTo(elsewhere));
       });
 
-      specify('should refuse on OpenAPI 2.0', async function () {
-        const swagger = (await new DocumentRegistry().acquire(
-          path.join(fixturesPath, 'api-key-redirects.openapi-2-0.yaml'),
-        )) as OpenAPIDocument;
+      specify('should refuse when the key is one of several credentials', async function () {
+        await refuses('several', () => redirectTo(elsewhere), {
+          securities: { authorized: { bearer: 'token', headerKey: key } },
+        });
+      });
 
-        await refuses('header', () => redirectTo(elsewhere), { securities }, swagger);
+      context('given OpenAPI 2.0', function () {
+        let swagger: OpenAPIDocument;
+
+        before(async function () {
+          swagger = (await new DocumentRegistry().acquire(
+            path.join(fixturesPath, 'api-key-redirects.openapi-2-0.yaml'),
+          )) as OpenAPIDocument;
+        });
+
+        specify('should refuse', async function () {
+          await refuses('header', () => redirectTo(elsewhere), { securities }, swagger);
+        });
+
+        specify('should refuse when `in` is mistyped, as the key is sent', async function () {
+          const options = { securities: { authorized: { mistypedKey: key } } };
+
+          await refuses('mistyped', () => redirectTo(elsewhere), options, swagger);
+        });
       });
     });
 

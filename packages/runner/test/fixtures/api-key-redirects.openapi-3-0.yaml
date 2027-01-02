@@ -23,7 +23,7 @@ components:
     authorizationKey:
       type: apiKey
       in: header
-      name: authorization
+      name: Authorization
     bearer:
       type: http
       scheme: bearer
@@ -70,6 +70,15 @@ paths:
       operationId: authorization
       security:
         - authorizationKey: []
+      responses:
+        '200':
+          description: ok
+  /several:
+    get:
+      operationId: several
+      security:
+        - bearer: []
+        - headerKey: []
       responses:
         '200':
           description: ok

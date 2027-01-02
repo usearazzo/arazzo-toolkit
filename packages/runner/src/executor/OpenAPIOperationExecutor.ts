@@ -727,10 +727,10 @@ class OpenAPIOperationExecutor {
       if (!securities?.authorized?.[name]) return false;
       const scheme = schemes[name] as { type?: string; in?: string; name?: string };
       if (scheme.type !== 'apiKey') return false;
-      return (
-        scheme.in === 'cookie' ||
-        (scheme.in === 'header' && scheme.name?.toLowerCase() !== 'authorization')
-      );
+      if (scheme.in === 'cookie') return true;
+      // not `in: header` only: for OpenAPI 2.0, buildRequest sends a key with a mistyped
+      // or missing `in` as a header
+      return scheme.in !== 'query' && scheme.name?.toLowerCase() !== 'authorization';
     });
   }
 
@@ -745,8 +745,9 @@ class OpenAPIOperationExecutor {
     const isOpaque = response.type === 'opaqueredirect';
     if (!isOpaque && !(REDIRECT_STATUSES.has(response.status) && location !== null)) return;
 
-    // nobody reads the body: left open, it would hold the connection
-    response.body?.cancel().catch(() => {});
+    // nobody reads the body: left open, it would hold the connection. The body of a
+    // custom client can be a Node.js stream, which has no cancel
+    response.body?.cancel?.().catch(() => {});
 
     let address = '';
     if (location !== null) {
