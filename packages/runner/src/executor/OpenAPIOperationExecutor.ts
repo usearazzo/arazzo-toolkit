@@ -121,6 +121,9 @@ const UNDECLARED_LOCATIONS = new Set<string>(ParameterIdentity.LOCATIONS);
 // the header parameters OpenAPI 3 says SHALL be ignored, which buildRequest drops
 const IGNORED_HEADERS = new Set(['accept', 'authorization', 'content-type']);
 
+// the statuses fetch follows, when the response has a Location
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
 /**
  * The credential for one security scheme, in the form the vendored
  * swagger-client applies it: the key or token itself (or `{ value }`) for an
@@ -320,7 +323,9 @@ export interface OpenAPIOperationExecutorOptions {
  * `Response` into the runner's response model. A non-2xx status is a valid
  * outcome (judged by a step's `successCriteria`) and is returned, never
  * thrown; a transport failure, a response body that cannot be read in full
- * included, is wrapped as a {@link ClientError}.
+ * included, is wrapped as a {@link ClientError}. So is a redirect of a request
+ * that carries an API key from `securities` (see
+ * {@link OpenAPIOperationExecuteOptions.securities}).
  *
  * The executor is Arazzo-agnostic: it neither locates the operation (that is
  * the operation locator normalizer's concern) nor resolves parameters or
@@ -512,6 +517,17 @@ class OpenAPIOperationExecutor {
     this.#deliverHeadersAndCookies(request, undeclared);
     request = await this.#finalizeRequest(request, requestInterceptor, context);
 
+    // a redirect mode an interceptor has set is left alone. A copy, so that a request
+    // the interceptor reuses does not come back with the mode set here
+    const stopsAtRedirect =
+      request.redirect === undefined &&
+      this.#carriesAPIKey(
+        spec,
+        normalizedOperation,
+        buildOptions.securities as OpenAPIOperationSecurities | undefined,
+      );
+    if (stopsAtRedirect) request = { ...request, redirect: 'manual' };
+
     // capture the request as sent, so `$url` / `$method` / `$request.*` can be
     // evaluated after execution; headers are copied so a transport-side
     // mutation cannot rewrite the record
@@ -547,6 +563,8 @@ class OpenAPIOperationExecutor {
         cause: error,
       });
     }
+
+    if (stopsAtRedirect) this.#rejectRedirect(rawResponse, request.url, locator);
 
     // the transport resolves once the headers are in, so a connection lost
     // while the body streams fails here, inside the normalizer that reads it,
@@ -653,22 +671,95 @@ class OpenAPIOperationExecutor {
     locator: OpenAPIOperationLocator,
   ): void {
     const authorized = securities?.authorized ?? {};
-    const { components, securityDefinitions } = spec as {
-      components?: { securitySchemes?: Record<string, unknown> };
-      securityDefinitions?: Record<string, unknown>;
-    };
-    const schemes = components?.securitySchemes ?? securityDefinitions ?? {};
-    const requirements = (toValue(operation.security) ?? []) as Record<string, unknown>[];
+    const { names, schemes } = this.#requiredSchemes(spec, operation);
 
-    const key = requirements
-      .flatMap((requirement) => Object.keys(requirement))
-      .find((name) => Object.hasOwn(authorized, name) && !Object.hasOwn(schemes, name));
+    const key = names.find(
+      (name) => Object.hasOwn(authorized, name) && !Object.hasOwn(schemes, name),
+    );
     if (key === undefined) return;
 
     throw new ClientError(
       `Credentials were given for security scheme "${key}", which resolves to no ` +
         `Security Scheme Object in the OpenAPI document at "${locator.document.uri}"`,
       { operationPath: locator.jsonPointer },
+    );
+  }
+
+  /**
+   * The names of the security schemes the operation requires, its document's when
+   * it has no `security` of its own, and the Security Scheme Objects by name.
+   */
+  #requiredSchemes(
+    spec: unknown,
+    operation: OpenAPIOperationElement,
+  ): { names: string[]; schemes: Record<string, unknown> } {
+    const { components, securityDefinitions } = spec as {
+      components?: { securitySchemes?: Record<string, unknown> };
+      securityDefinitions?: Record<string, unknown>;
+    };
+    const requirements = (toValue(operation.security) ?? []) as Record<string, unknown>[];
+    return {
+      names: requirements.flatMap((requirement) => Object.keys(requirement)),
+      schemes: components?.securitySchemes ?? securityDefinitions ?? {},
+    };
+  }
+
+  /**
+   * Whether `buildRequest` applies an API key from `securities` that a redirect
+   * would pass on to another host: one in a header other than `Authorization`,
+   * which `fetch` drops on the way there, or in a cookie, which older Node.js
+   * releases such as 18.17 do not drop.
+   */
+  #carriesAPIKey(
+    spec: unknown,
+    operation: OpenAPIOperationElement,
+    securities: OpenAPIOperationSecurities | undefined,
+  ): boolean {
+    const { names, schemes } = this.#requiredSchemes(spec, operation);
+    return names.some((name) => {
+      // buildRequest skips an empty credential
+      if (!securities?.authorized?.[name]) return false;
+      const scheme = schemes[name] as { type?: string; in?: string; name?: string };
+      if (scheme.type !== 'apiKey') return false;
+      return (
+        scheme.in === 'cookie' ||
+        (scheme.in === 'header' && scheme.name?.toLowerCase() !== 'authorization')
+      );
+    });
+  }
+
+  /**
+   * Throws for a response that redirects the request. Any other `3xx` is left for
+   * the step to judge, as `fetch` leaves it. The address is named without the
+   * parts that can hold secrets, since the message ends up in logs.
+   */
+  #rejectRedirect(response: Response, requestURL: string, locator: OpenAPIOperationLocator): void {
+    const location = response.headers.get('location');
+    // a browser hides the status and the address
+    const isOpaque = response.type === 'opaqueredirect';
+    if (!isOpaque && !(REDIRECT_STATUSES.has(response.status) && location !== null)) return;
+
+    // nobody reads the body: left open, it would hold the connection
+    response.body?.cancel().catch(() => {});
+
+    let address = '';
+    if (location !== null) {
+      try {
+        const url = new URL(location, requestURL);
+        url.username = '';
+        url.password = '';
+        url.search = '';
+        url.hash = '';
+        address = ` to "${url.href}"`;
+      } catch {
+        // not an address, so there is none to name
+      }
+    }
+    throw new ClientError(
+      `OpenAPI operation request was redirected${address}, and stopped because it carries an ` +
+        `API key from "securities". To allow the redirect, set request.redirect = 'follow' in ` +
+        `a request interceptor`,
+      { operationPath: locator.jsonPointer, uri: locator.document.uri },
     );
   }
 

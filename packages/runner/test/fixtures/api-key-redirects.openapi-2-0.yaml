@@ -1,0 +1,22 @@
+swagger: '2.0'
+info:
+  title: An operation that needs an API key
+  version: 1.0.0
+host: api.example.com
+basePath: /v1
+schemes:
+  - https
+securityDefinitions:
+  headerKey:
+    type: apiKey
+    in: header
+    name: X-Api-Key
+paths:
+  /header:
+    get:
+      operationId: header
+      security:
+        - headerKey: []
+      responses:
+        '200':
+          description: ok
