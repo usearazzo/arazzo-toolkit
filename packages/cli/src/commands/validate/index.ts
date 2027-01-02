@@ -1,6 +1,6 @@
 import { Command, Option } from 'commander';
 
-import { exitOnUsageError } from '../../errors.ts';
+import { exitOnUsageError, unknownOptionByName } from '../../errors.ts';
 import { formatOption } from '../../format/option.ts';
 import { examples } from '../../help.ts';
 import { parsePositiveInteger } from '../../parse.ts';
@@ -40,5 +40,8 @@ command
   )
   .exitOverride(exitOnUsageError)
   .action(action);
+
+// an option of run-workflow given to validate by mistake is refused here
+Object.assign(command, { unknownOption: unknownOptionByName });
 
 export default command;
