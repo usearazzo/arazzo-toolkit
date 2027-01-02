@@ -98,12 +98,15 @@ describe('usearazzo run-workflow', function () {
   // lying around in the package directory can never leak into a test
   let emptyCwd: string;
 
-  const run = (args: string[], cwd = emptyCwd): Promise<RunResult> =>
+  const runProgram = (args: string[], cwd = emptyCwd): Promise<RunResult> =>
     new Promise((resolve) => {
-      execFile('node', [bin, 'run-workflow', ...args], { env, cwd }, (error, stdout, stderr) => {
+      execFile('node', [bin, ...args], { env, cwd }, (error, stdout, stderr) => {
         resolve({ stdout, stderr, code: error ? (error.code as number) : 0 });
       });
     });
+
+  const run = (args: string[], cwd?: string): Promise<RunResult> =>
+    runProgram(['run-workflow', ...args], cwd);
 
   const withTmpDir = async (body: (dir: string) => Promise<void>): Promise<void> => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usearazzo-'));
@@ -1851,19 +1854,31 @@ workflows:
       });
     });
 
-    it('should fail with exit code 2 when given twice', async function () {
-      const { stderr, code } = await run([
+    it('should fail with exit code 2 when given twice, without printing the value', async function () {
+      const { stdout, stderr, code } = await run([
         document,
-        '--workflow-id',
-        'adoptPet',
         '--inputs',
-        inline(inputs),
+        '{"a":1}',
         '--inputs',
-        inline(inputs),
+        '{"password":"hunter2"}',
       ]);
       expect(code).to.equal(2);
-      expect(stderr).to.include("option '--inputs <file|json>' argument");
+      expect(stdout).to.equal('');
+      expect(stderr).to.equal('Error: --inputs can be given only once\n');
+    });
+
+    it('should not print an escape sequence of a value when given twice', async function () {
+      const { stdout, stderr, code } = await run([
+        document,
+        '--inputs',
+        '{"a":1}',
+        '--inputs',
+        '\u001b[31m{"a":2}',
+      ]);
+      expect(code).to.equal(2);
+      expect(stdout).to.equal('');
       expect(stderr).to.include('can be given only once');
+      expect(stderr).to.not.include('\u001b');
     });
 
     it('should fail for invalid JSON and say how to name a file starting with "{"', async function () {
@@ -2521,10 +2536,16 @@ workflows:
     });
 
     it('should fail with exit code 2 for --workflow-id given twice', async function () {
-      const { stderr, code } = await run([document, '-w', 'adoptPet', '--workflow-id', 'other']);
+      const { stdout, stderr, code } = await run([
+        document,
+        '-w',
+        'adoptPet',
+        '--workflow-id',
+        'other',
+      ]);
       expect(code).to.equal(2);
-      expect(stderr).to.include("option '-w, --workflow-id <id>' argument");
-      expect(stderr).to.include('can be given only once');
+      expect(stdout).to.equal('');
+      expect(stderr).to.equal('Error: --workflow-id can be given only once\n');
     });
 
     it('should fail with exit code 2 for a document that does not exist', async function () {
@@ -2549,6 +2570,50 @@ workflows:
       const { stderr, code } = await run([document, '-w', 'adoptPet', '--security', 'x']);
       expect(code).to.equal(2);
       expect(stderr).to.include('unknown option');
+    });
+
+    // the text joined to an option can be the inputs, secrets included
+    for (const { arg, error } of [
+      {
+        arg: '--input={"password":"hunter2"}',
+        error: "error: unknown option '--input'\n(Did you mean --inputs?)\n",
+      },
+      {
+        arg: '--input:{"password":"hunter2"}',
+        error: "error: unknown option '--input'\n(Did you mean --inputs?)\n",
+      },
+      {
+        arg: '--inputs{"password":"hunter2"}',
+        error: "error: unknown option '--inputs' with text joined to its name\n",
+      },
+      {
+        arg: '--inputs {"password":"hunter2"}',
+        error: "error: unknown option '--inputs' with text joined to its name\n",
+      },
+      { arg: '-zhunter2', error: "error: unknown option '-z'\n" },
+      { arg: '-\u001b[31mhunter2', error: "error: unknown option '-'\n" },
+      { arg: '--verbose=hunter2', error: "error: option '--verbose' takes no value\n" },
+      { arg: '--no-color=hunter2', error: "error: option '--no-color' takes no value\n" },
+      { arg: '--help=hunter2', error: "error: option '--help' takes no value\n" },
+    ]) {
+      it(`should report an unknown option by its name only: ${JSON.stringify(arg)}`, async function () {
+        const { stdout, stderr, code } = await run([document, arg]);
+        expect(code).to.equal(2);
+        expect(stdout).to.equal('');
+        expect(stderr).to.equal(error);
+      });
+    }
+
+    it('should report an unknown option before the command name by its name only', async function () {
+      const { stdout, stderr, code } = await runProgram([
+        '--input={"password":"hunter2"}',
+        'run-workflow',
+        document,
+      ]);
+      expect(code).to.equal(2);
+      expect(stdout).to.equal('');
+      expect(stderr).to.include("unknown option '--input'");
+      expect(stderr).to.not.include('hunter2');
     });
 
     it('should exit 0 for --help', async function () {

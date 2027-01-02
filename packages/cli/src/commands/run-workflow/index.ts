@@ -1,23 +1,14 @@
-import { Command, InvalidArgumentError } from 'commander';
+import { Command } from 'commander';
 
-import { exitOnUsageError } from '../../errors.ts';
+import { exitOnUsageError, unknownOptionByName } from '../../errors.ts';
 import { formatOption } from '../../format/option.ts';
 import { examples } from '../../help.ts';
 import { parsePositiveInteger } from '../../parse.ts';
 import action from './action.ts';
 import { defaultFormat, formatChoices } from './formatters/index.ts';
 
-// --workflow-id and --inputs are given at most once: making them repeatable later
-// (several workflows, merged inputs) then breaks nobody, while "the last one wins"
-// turning into something else would
-const parseOnce = (value: string, previous: string | undefined): string => {
-  if (previous !== undefined) {
-    throw new InvalidArgumentError('can be given only once.');
-  }
-  return value;
-};
-
-// taken apart once the document has loaded and its source descriptions are known
+// every value of an option, for the action to check: commander would print a value
+// refused here, secrets included
 const collect = (value: string, previous: readonly string[] = []): string[] => [...previous, value];
 
 const command = new Command('run-workflow');
@@ -27,11 +18,11 @@ command
   .argument('<document>', 'path or URL to the Arazzo document (JSON or YAML)')
   // an option rather than a required one, so a missing id is reported once the
   // document has loaded, with the ids it has
-  .option('-w, --workflow-id <id>', 'the workflowId of the workflow to run', parseOnce)
+  .option('-w, --workflow-id <id>', 'the workflowId of the workflow to run', collect)
   .option(
     '--inputs <file|json>',
     'the workflow inputs: a JSON object if it starts with "{", else a JSON or YAML file',
-    parseOnce,
+    collect,
   )
   .option(
     '--server <[source=]url>',
@@ -81,5 +72,7 @@ command
   )
   .exitOverride(exitOnUsageError)
   .action(action);
+
+Object.assign(command, { unknownOption: unknownOptionByName });
 
 export default command;

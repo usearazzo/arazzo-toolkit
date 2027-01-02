@@ -3,7 +3,7 @@ import chalk, { chalkStderr } from 'chalk';
 import { Command } from 'commander';
 
 import { bannerText, turnBannerOff } from './banner.ts';
-import { COULD_NOT_RUN, exitOnUsageError } from './errors.ts';
+import { COULD_NOT_RUN, exitOnUsageError, unknownOptionByName } from './errors.ts';
 import { links } from './help.ts';
 import validate from './commands/validate/index.ts';
 import runWorkflow from './commands/run-workflow/index.ts';
@@ -57,6 +57,9 @@ program
   // a usage error, goes without it
   .addHelpText('beforeAll', ({ error }) => (error ? '' : bannerText()))
   .addHelpText('after', `\n${links}`);
+
+// an option of run-workflow written before the command name is refused here
+Object.assign(program, { unknownOption: unknownOptionByName });
 
 program.addCommand(validate);
 program.addCommand(runWorkflow);
